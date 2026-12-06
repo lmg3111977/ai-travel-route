@@ -1,29 +1,60 @@
 # AI 여행 루트 — 프로젝트 지침
 
-여행 경로를 쉽게 짤 수 있는 웹 서비스를 만드는 1인 프로젝트다. 지금은 **기획 단계**이고 기술스택은 정하지 않았다. Claude Code는 이 폴더(`ai여행루트`)에서 연다. 그래야 이 파일이 자동으로 읽힌다.
+일본(오사카 먼저, 도쿄 다음) AI 여행 루트 추천 웹서비스를 만드는 1인 프로젝트다(대상: 해외 가는 한국인 여행자). **설계는 끝났고(5단계 ✅ D-029) 구현 중이다.** Claude Code는 이 폴더(`ai여행루트`)에서 연다. 그래야 이 파일이 자동으로 읽힌다.
 
-## 시작할 때
-- `설계/00_INDEX.md`만 먼저 읽고, 거기 적힌 "지금 단계" 문서의 요약 블록만 연다. `설계/참고자료/`는 필요할 때 해당 절만 읽는다.
-- 문서를 읽고 고치는 세부 규칙은 `00_INDEX.md`의 "문서 사용 규칙"이 기준이다. 여기에 다시 적지 않는다.
-- 바뀐 결론은 단계 문서 요약 블록을 고치고 단계를 🔁로 표시한다. 결정기록의 옛 항목은 지우지 말고 "대체됨(D-xxx)"으로 바꾼다.
+## 시작할 때 (이 순서로 읽기)
+1. `설계/00_INDEX.md` — 현재 상태와 다음 할 일.
+2. `docs/대화요약_2026-12-06.md` — 지금까지의 맥락(기술 스택 설명, 실수, 헷갈린 점).
+3. 지금 조각의 표 줄과 "S0 후 검토 반영"·"다각도 검토 반영" 절: `설계/단계/5_구현계획.md`. **다각도 검토 반영 절이 본문보다 우선**한다.
+4. 계약·스키마·API가 필요할 때만 `설계/단계/4_설계.md`의 해당 절("다각도 검토 반영" > "초안 검토 반영" > 본문 순으로 우선).
+- 결정의 이유는 `설계/결정기록.md`(D-000~)에서 필요한 번호만 찾는다. `설계/참고자료/`는 필요한 절만 읽는다.
+- 문서 고치는 세부 규칙은 `00_INDEX.md`의 "문서 사용 규칙"이 기준이다. 옛 결정은 지우지 말고 "대체됨(D-xxx)"으로 바꾼다.
 
-## 전역지침과의 관계 (기획 단계 한정)
-전역지침(`~/.claude/CLAUDE.md`)은 코드 작업용으로 쓰였다. 이 프로젝트가 기획 단계인 동안:
-- 코드가 없으므로 테스트·코드리뷰 절차는 생략한다. 문서 검토는 전역 검토기준대로 한다.
-- 무엇을 왜 만들지(문제·사용자·범위)는 사용자의 제품 결정이다. 선택지를 한 줄씩 보여 주고 추천을 붙인다.
-- 기술스택(4단계 설계)은 Claude가 추천하고 이유를 결정기록에 남긴다. 돈이 드는 선택(유료 API, 호스팅)은 사용자에게 묻는다.
-- 2단계 검증의 실험 코드는 `spike/` 폴더에 두고 버리는 것을 전제로 한다. 제품 코드로 옮길 때는 전역 코드 절차를 따른다.
-- 승인·비밀정보·되돌리기 어려운 동작 규칙은 전역지침 그대로 따른다.
-- 5단계(구현 계획)가 끝나고 첫 구현 작업을 시작할 때 이 절을 지우고 스택에 맞는 실행·검사 명령을 적는다.
+## 지금 할 일
+- **S1a: 가짜 장소가 배포된 지도에 하나씩 뜬다.** 끝 기준: workers.dev 주소에서 핀 5개가 1초 간격으로 뜨고(`curl -N`으로도 1초 간격 확인), core 단위 테스트가 브라우저 없이 통과.
+- S1a 첫 30분: A-9 GCP 점검(키가 browser·server 2개뿐인지, 켜진 API 목록을 민규에게 캡처 요청). Cloud Run 지출 캡도 S1a에서 건다.
+- S1a 추가 작업(D-035): `contract.py` 정본, 첫 이벤트 `accepted {rec_id}`, `badges` 코드.
+- 조각 순서: S1a → S1b → S2a → S2b → S3 → S4 → S5. 각 조각은 끝까지 동작하게 만들고 다음으로 간다.
 
-## Claude Code 기능 사용
-- 하위 에이전트 등은 Claude가 판단해 쓴다. 워크플로우·agent teams·반복 실행은 사용자가 요청할 때만 쓴다(필요해 보이면 제안).
-- 넓은 조사·독립 작업 병렬·긴 작업 분리·반복 실행이 필요할 때 `docs/claude-code-기능활용.md`를 읽고 그 기준을 따른다(평소에는 읽지 않는다).
+## 기술 스택 (확정 D-020, D-030)
+| 영역 | 선택 |
+|---|---|
+| 프론트 | Vue 3 + Vite + TypeScript (`web-vue/`). 화면과 무관한 로직은 `core/`(vue·react 의존성 금지). 마지막에 React 버전 `web-react/` 추가(D-017) |
+| 프론트 배포 | Cloudflare Workers 정적 자산, `wrangler deploy`(git 연동 없음). `web-vue/wrangler.jsonc`에 assets.directory=./dist, not_found_handling=single-page-application. 주소 `*.cacarun37.workers.dev` |
+| 백엔드 | FastAPI 0.135 이상(내장 SSE `fastapi.sse.EventSourceResponse`), Python 3.11, Cloud Run(asia-northeast1). 이미지는 Artifact Registry `web` |
+| DB | Supabase PostgreSQL(도쿄) + PostGIS. pgvector는 2차. session pooler 주소 + prepared statement 캐시 끔 |
+| AI | Claude API 구조화 출력, 후보 별칭 c01~c20 enum(D-037). 개발 기본은 FakeLLM(녹화 응답) |
+| 지도 | 구글 Maps JS(Advanced Marker, Map ID) · Routes · Places(New). 프론트가 Cloud Run 주소를 직접 호출(D-036), CORS는 배포 주소 + localhost:5173만 |
+| GCP 프로젝트 ID | `ai-travel-route-516913` (이름 ai-travel-route와 다름) |
+
+폴더 구조(5_구현계획 [제안]): `backend/`(app/, scripts/, tests/fixtures/) · `core/` · `web-vue/` · `web-react/`(4차) · `data/`(git 제외 원본) · `설계/` · `docs/`.
+
+## 실행·검사 명령 (S1a에서 실제로 만든 뒤 이 절을 확정한다)
+- 백엔드: `cd backend` → 가상환경 `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt` → `uvicorn app.main:app --reload --port 8000` / 테스트 `pytest` (실제 Claude 호출은 `pytest -m live`만)
+- 스트림 확인: `curl -N -X POST http://localhost:8000/api/routes -H "Content-Type: application/json" -d "{}"`
+- core: `cd core` → `npm install` → `npm test`(브라우저 없이) / `npx tsc --noEmit`
+- 프론트: `cd web-vue` → `npm install` → `npm run dev`(http://localhost:5173) / `npm run build` / 배포 `npx wrangler deploy`
+- 백엔드 배포: `gcloud run deploy ... --project ai-travel-route-516913 --region asia-northeast1`
+- 작업 하나는 1시간 이하, 확인 명령 하나로 끝낸다. 확인 출력을 본 뒤 커밋한다.
+
+## 꼭 지킬 규칙
+- **비밀정보:** 키·비밀번호는 `backend/.env`에만 있다(gitignore). Claude는 `.env` 값을 읽거나 출력하거나 옮기지 않는다. 코드는 환경변수 이름만 쓴다: `GOOGLE_MAPS_SERVER_KEY`, `VITE_GOOGLE_MAPS_BROWSER_KEY`, `VITE_GOOGLE_MAP_ID`, `ANTHROPIC_API_KEY`, `DATABASE_URL`. 필요하면 `.env.example`(값 없음)을 만든다.
+- **비용:** 설계·개발은 Claude 구독으로 한다. Claude API 크레딧은 사이트 동작 시험 때만 쓴다. 실제 Claude 호출(S1b 시험, `pytest -m live`, 배포 확인)은 **민규에게 먼저 묻고**, 호출 수·비용을 INDEX에 남긴다. Claude 월 지출 한도는 현재 $1이고 S1b·S3 직전에 민규가 올린다. 구글은 무료 구간 + 일일 쿼터(GetPlace 150·SearchText 150·ComputeRoutes 300·지도 로드 300)만 쓴다.
+- **구글 데이터:** 장소 정보·경로 결과를 저장하지 않는다. 영구 저장은 place_id만, 좌표는 30일 캐시(D-025). 구글 displayName은 매칭 판정·저장에 쓰지 않는다(D-035).
+- **날짜는 목표일 뿐(D-033):** 날짜 계획을 만들지 않고, 날짜나 크레딧 만료 때문에 조각 순서·범위를 바꾸자고 제안하지 않는다. 범위는 줄이지 않는다(D-016). 시간이 모자란 부분은 `~`로 다음 차수에 미룬다.
+- **결정:** 제품 결정(무엇을 왜)은 민규가 한다. 선택지를 한 줄씩 보여 주고 추천을 붙인다. 돈이 드는 선택은 묻는다. Claude 제안은 문서에 [제안]으로 표시한다.
+- **민규에게 안내할 때:** 콘솔 설정은 사이트별로 묶어 직접 주소 + 클릭 순서 + "끝나면 n번 완료"로. "무료 맞아?"에는 무료 횟수·한도를 표로, 예산(알림만)과 실제 차단(쿼터·한도)을 구분해 답한다. 질문은 파일을 가리키지 말고 채팅에 직접 쓴다.
+
+## 코드 작업 절차
+- 기능은 테스트 먼저(core·backend), 버그는 원인부터 찾고 고친다. 완료라고 말하기 전에 확인 명령 출력을 본다.
+- 하위 에이전트 등 기능 사용은 `docs/claude-code-기능활용.md` 기준(넓은 조사·병렬·긴 작업일 때만 읽음). 워크플로우·agent teams·반복 실행은 민규가 요청할 때만.
+- 승인·비밀정보·되돌리기 어려운 동작은 전역지침(`~/.claude/CLAUDE.md`) 그대로 따른다.
 
 ## 실수와 교훈
-- 실수를 발견하면 `docs/ops/pitfalls-and-lessons.md`에 적고 같은 커밋에 넣는다. 반복되면 이 파일 규칙으로 올린다.
+- 실수를 발견하면 그때 바로 `docs/ops/pitfalls-and-lessons.md`에 적고 같은 커밋에 넣는다(모아서 적으면 빠진다). 반복되면 이 파일 규칙으로 올린다.
 - 다른 프로젝트에도 쓸 교훈은 `docs/next-project/README.md`에 적는다.
+- 조각이 끝나면 `설계/00_INDEX.md` 현재 상태를 고친다.
 
 ## Git
 - 원격: GitHub `lmg3111977/ai-travel-route` (private), 기본 브랜치 main.
-- 검증된 작업 단위로 커밋한다. push는 사용자가 요청할 때만 한다.
+- 검증된 작업 단위로 커밋한다. **push는 민규가 요청할 때만** 한다.
