@@ -1,0 +1,11 @@
+// Cloudflare Workers 정적 자산(D-030). 배포: npm run build → npx wrangler deploy
+// 주소: https://ai-travel-route.cacarun37.workers.dev (백엔드 ALLOWED_ORIGINS와 같아야 함)
+{
+  "name": "ai-travel-route",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // 없으면 /attributions 같은 화면 주소로 바로 들어갈 때 404
+    "not_found_handling": "single-page-application"
+  }
+}

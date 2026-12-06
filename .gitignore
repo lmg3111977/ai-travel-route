@@ -26,3 +26,4 @@ __pycache__/
 node_modules/
 dist/
 .wrangler/
+.ruff_cache/
