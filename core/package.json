@@ -1,0 +1,20 @@
+{
+  "name": "@ai-travel/core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "프레임워크 무관 TS 코어(D-017). vue·react 의존성 금지.",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/google.maps": "^3.67.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@googlemaps/js-api-loader": "^2.1.3"
+  }
+}
