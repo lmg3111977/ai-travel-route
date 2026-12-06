@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSseParser, streamRoute } from "../src/sse-client";
+import { createSseParser, streamRoute, StreamEndedError } from "../src/sse-client";
 import type { RouteEvent, RouteRequest } from "../src/contract";
 
 const enc = new TextEncoder();
@@ -67,6 +67,19 @@ describe("streamRoute", () => {
     expect(calls[0].url).toBe("https://api.example/api/routes");
     expect(calls[0].init.method).toBe("POST");
     expect(JSON.parse(calls[0].init.body as string)).toEqual(REQ);
+  });
+
+  it("rejects when the stream ends without done or error", async () => {
+    const { fn } = fakeFetch(200, ['data: {"type":"accepted","rec_id":"r1"}\n\n']);
+    await expect(streamRoute("https://api.example", REQ, () => {}, { fetch: fn }))
+      .rejects.toBeInstanceOf(StreamEndedError);
+  });
+
+  it("treats an error event as a normal end of stream", async () => {
+    const { fn } = fakeFetch(200, ['data: {"type":"error","code":"INTERNAL","hint":""}\n\n']);
+    const got: string[] = [];
+    await streamRoute("https://api.example", REQ, (e) => got.push(e.type), { fetch: fn });
+    expect(got).toEqual(["error"]);
   });
 
   it("rejects with the HTTP status when the stream is refused", async () => {

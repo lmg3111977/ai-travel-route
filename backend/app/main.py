@@ -22,10 +22,18 @@ def parse_origins(raw: str) -> list[str]:
     return [o.strip() for o in raw.split(",") if o.strip()]
 
 
+def allowed_origins(env) -> list[str]:
+    """Cloud Run(K_SERVICE가 있음)에서 ALLOWED_ORIGINS를 빠뜨리면 조용히 localhost로 바뀌지 않게 시작을 막는다."""
+    raw = env.get("ALLOWED_ORIGINS", "")
+    if not raw and env.get("K_SERVICE"):
+        raise RuntimeError("ALLOWED_ORIGINS must be set on Cloud Run")
+    return parse_origins(raw or "http://localhost:5173")
+
+
 app = FastAPI(title="AI 여행 루트 API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=parse_origins(os.getenv("ALLOWED_ORIGINS", "http://localhost:5173")),
+    allow_origins=allowed_origins(os.environ),
     allow_methods=["GET", "POST"],
     allow_headers=["content-type"],
 )

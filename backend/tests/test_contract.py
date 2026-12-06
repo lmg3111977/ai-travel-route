@@ -72,3 +72,12 @@ def test_rec_id_is_uuidv7_and_time_ordered():
     assert uuid.UUID(a).version == 7
     assert a != b
     assert a[:8] <= b[:8]  # 앞 48비트가 밀리초 시각
+
+
+def test_leg_serializes_with_contract_name_from():
+    from app.contract import Leg, RouteEvent
+    leg = Leg(**{"from": "start", "to": "pl_1", "mode": "walk", "minutes": 5,
+                 "meters": 400, "estimated": False})
+    ev = RouteEvent(order=["pl_1"], legs=[leg], timeline=[])
+    assert '"from":"start"' in ev.model_dump_json()
+    assert "from_" not in ev.model_dump_json()

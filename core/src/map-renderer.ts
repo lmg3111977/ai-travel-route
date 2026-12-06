@@ -9,8 +9,12 @@ export interface MapRenderer {
 /** 구글 지도 JS API를 직접 쓰는 지도 그리기(D-017: Vue·React가 같이 씀). Advanced Marker는 Map ID가 필요하다. */
 export async function createMapRenderer(
   el: HTMLElement,
-  opts: { apiKey: string; mapId: string; center: google.maps.LatLngLiteral; zoom?: number },
+  opts: {
+    apiKey: string; mapId: string; center: google.maps.LatLngLiteral; zoom?: number;
+    onAuthFailure?: () => void; // 키·리퍼러 문제는 importLibrary가 실패하지 않고 이 전역 콜백만 불린다
+  },
 ): Promise<MapRenderer> {
+  if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
   setOptions({ key: opts.apiKey, v: "weekly", language: "ko", region: "JP" });
   const [{ Map }, { AdvancedMarkerElement, PinElement }] = await Promise.all([
     importLibrary("maps"),

@@ -61,3 +61,26 @@ def test_cors_allows_only_listed_origins(client):
 def test_allowed_origins_parsing():
     assert main.parse_origins(" https://a.dev , http://localhost:5173 ,") == [
         "https://a.dev", "http://localhost:5173"]
+
+
+def test_route_event_over_sse_uses_from():
+    from fastapi import FastAPI
+    from fastapi.sse import EventSourceResponse
+    from app.contract import Leg, RouteEvent
+    probe = FastAPI()
+
+    @probe.get("/s", response_class=EventSourceResponse)
+    async def s():
+        yield main.sse(RouteEvent(order=["a"], legs=[Leg(**{
+            "from": "start", "to": "a", "mode": "walk", "minutes": 1,
+            "meters": 1, "estimated": False})], timeline=[]))
+
+    (_, data), = parse_sse(TestClient(probe).get("/s").text)
+    assert data["legs"][0]["from"] == "start"
+
+
+def test_cloud_run_requires_allowed_origins():
+    with pytest.raises(RuntimeError):
+        main.allowed_origins({"K_SERVICE": "api"})
+    assert main.allowed_origins({"K_SERVICE": "api", "ALLOWED_ORIGINS": "https://a.dev"}) == ["https://a.dev"]
+    assert main.allowed_origins({}) == ["http://localhost:5173"]

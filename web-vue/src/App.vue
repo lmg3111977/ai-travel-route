@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { createMapRenderer, streamRoute, HttpError, type MapRenderer, type Place } from "@ai-travel/core";
+import { createMapRenderer, streamRoute, HttpError, StreamEndedError, type MapRenderer, type Place } from "@ai-travel/core";
 
 const NAMBA = { lat: 34.6662, lng: 135.5013 };
 const env = import.meta.env;
@@ -12,6 +12,7 @@ const places = ref<Place[]>([]);
 const status = ref("지도를 불러오는 중…");
 const busy = ref(false);
 let renderer: MapRenderer | undefined;
+let authFailed = false;
 
 onMounted(async () => {
   if (!env.VITE_GOOGLE_MAPS_BROWSER_KEY || !env.VITE_GOOGLE_MAP_ID || !apiBase) {
@@ -21,8 +22,10 @@ onMounted(async () => {
   try {
     renderer = await createMapRenderer(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: NAMBA,
+      onAuthFailure: () => { authFailed = true; renderer = undefined; status.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
-    status.value = "준비됨";
+    if (authFailed) renderer = undefined; // 로드 중에 인증 실패가 먼저 온 경우
+    else status.value = "준비됨";
   } catch (e) {
     status.value = `지도를 불러오지 못했습니다: ${(e as Error).message}`;
   }
@@ -45,7 +48,9 @@ async function run() {
       else if (e.type === "error") status.value = `오류: ${e.code}`;
     });
   } catch (e) {
-    status.value = e instanceof HttpError ? `서버 응답 ${e.status}` : `연결 실패: ${(e as Error).message}`;
+    status.value = e instanceof HttpError ? `서버 응답 ${e.status}`
+      : e instanceof StreamEndedError ? "연결이 중간에 끊겼습니다. 다시 시도해 주세요."
+      : `연결 실패: ${(e as Error).message}`;
   } finally {
     busy.value = false;
   }

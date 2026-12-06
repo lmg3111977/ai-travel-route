@@ -42,11 +42,26 @@ export async function streamRoute(
     signal: opts.signal,
   });
   if (!res.ok || !res.body) throw new HttpError(res.status, await res.text());
-  const parser = createSseParser(onEvent);
+  let ended = false; // done·error 중 하나가 와야 정상 종료
+  const parser = createSseParser((e) => {
+    if (e.type === "done" || e.type === "error") ended = true;
+    onEvent(e);
+  });
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    parser.feed(value);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parser.feed(value);
+    }
+  } finally {
+    reader.cancel().catch(() => {}); // 해석 오류로 빠져나가도 연결을 닫는다
+  }
+  if (!ended) throw new StreamEndedError();
+}
+
+export class StreamEndedError extends Error {
+  constructor() {
+    super("stream ended before done");
   }
 }

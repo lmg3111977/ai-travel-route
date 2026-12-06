@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 JST = timezone(timedelta(hours=9))  # 일본은 서머타임이 없다
 
@@ -108,6 +108,9 @@ class PlaceRemovedEvent(BaseModel):
 
 
 class Leg(BaseModel):
+    # 파이썬 예약어라 from_로 받지만, 보낼 때는 계약 이름 "from"으로 내보낸다
+    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+
     from_: str = Field(alias="from")  # 'start' 또는 장소 id
     to: str
     mode: Literal["walk", "transit_est"]
