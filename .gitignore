@@ -1,0 +1,14 @@
+# 비밀정보
+.env
+.env.*
+!.env.example
+
+# OS·편집기
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# 개인 Claude 설정
+.claude/settings.local.json
