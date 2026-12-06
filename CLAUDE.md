@@ -6,7 +6,7 @@
 1. `설계/00_INDEX.md` — 현재 상태와 다음 할 일.
 2. `docs/대화요약_2026-12-06.md` — 지금까지의 맥락(기술 스택 설명, 실수, 헷갈린 점).
 3. 지금 조각의 표 줄과 "S0 후 검토 반영"·"다각도 검토 반영" 절: `설계/단계/5_구현계획.md`. **다각도 검토 반영 절이 본문보다 우선**한다.
-4. 계약·스키마·API가 필요할 때만 `설계/단계/4_설계.md`의 해당 절("다각도 검토 반영" > "초안 검토 반영" > 본문 순으로 우선).
+4. `설계/단계/4_설계.md` 맨 위 **"S1a~S5 정본"(D-040)** — 계약·추천 규칙·스키마·환경변수. 이 절이 가장 우선이고, 그 밖에는 "다각도 검토 반영" > "초안 검토 반영" > 본문.
 - 결정의 이유는 `설계/결정기록.md`(D-000~)에서 필요한 번호만 찾는다. `설계/참고자료/`는 필요한 절만 읽는다.
 - 문서 고치는 세부 규칙은 `00_INDEX.md`의 "문서 사용 규칙"이 기준이다. 옛 결정은 지우지 말고 "대체됨(D-xxx)"으로 바꾼다.
 
@@ -22,7 +22,7 @@
 | 프론트 | Vue 3 + Vite + TypeScript (`web-vue/`). 화면과 무관한 로직은 `core/`(vue·react 의존성 금지). 마지막에 React 버전 `web-react/` 추가(D-017) |
 | 프론트 배포 | Cloudflare Workers 정적 자산, `wrangler deploy`(git 연동 없음). `web-vue/wrangler.jsonc`에 assets.directory=./dist, not_found_handling=single-page-application. 주소 `*.cacarun37.workers.dev` |
 | 백엔드 | FastAPI 0.135 이상(내장 SSE `fastapi.sse.EventSourceResponse`), Python 3.11, Cloud Run(asia-northeast1). 이미지는 Artifact Registry `web` |
-| DB | Supabase PostgreSQL(도쿄) + PostGIS. pgvector는 2차. session pooler 주소 + prepared statement 캐시 끔 |
+| DB | Supabase PostgreSQL(도쿄) + PostGIS. pgvector는 2차. session pooler 주소(prepared statement 캐시 끔은 트랜잭션 풀러일 때만) |
 | AI | Claude API 구조화 출력, 후보 별칭 c01~c20 enum(D-037). 개발 기본은 FakeLLM(녹화 응답) |
 | 지도 | 구글 Maps JS(Advanced Marker, Map ID) · Routes · Places(New). 프론트가 Cloud Run 주소를 직접 호출(D-036), CORS는 배포 주소 + localhost:5173만 |
 | GCP 프로젝트 ID | `ai-travel-route-516913` (이름 ai-travel-route와 다름) |
@@ -38,9 +38,9 @@
 - 작업 하나는 1시간 이하, 확인 명령 하나로 끝낸다. 확인 출력을 본 뒤 커밋한다.
 
 ## 꼭 지킬 규칙
-- **비밀정보:** 키·비밀번호는 `backend/.env`에만 있다(gitignore). Claude는 `.env` 값을 읽거나 출력하거나 옮기지 않는다. 코드는 환경변수 이름만 쓴다: `GOOGLE_MAPS_SERVER_KEY`, `VITE_GOOGLE_MAPS_BROWSER_KEY`, `VITE_GOOGLE_MAP_ID`, `ANTHROPIC_API_KEY`, `DATABASE_URL`. 필요하면 `.env.example`(값 없음)을 만든다.
+- **비밀정보:** 키·비밀번호는 `backend/.env`와 `web-vue/.env`에만 있다(gitignore). Claude는 `.env` 값을 읽거나 출력하거나 옮기지 않는다. 코드는 환경변수 이름만 쓴다(목록은 `설계/단계/4_설계.md` 정본 "환경변수"): 프론트 `VITE_API_BASE_URL`, `VITE_GOOGLE_MAPS_BROWSER_KEY`, `VITE_GOOGLE_MAP_ID` / 백엔드 `GOOGLE_MAPS_SERVER_KEY`, `ANTHROPIC_API_KEY`, `DATABASE_URL`, `ALLOWED_ORIGINS`, `LLM_MODE`, `DAILY_REC_CAP`, `TURNSTILE_SECRET`(S5). 두 폴더에 `.env.example`(값 없음)을 둔다.
 - **비용:** 설계·개발은 Claude 구독으로 한다. Claude API 크레딧은 사이트 동작 시험 때만 쓴다. 실제 Claude 호출(S1b 시험, `pytest -m live`, 배포 확인)은 **민규에게 먼저 묻고**, 호출 수·비용을 INDEX에 남긴다. Claude 월 지출 한도는 현재 $1이고 S1b·S3 직전에 민규가 올린다. 구글은 무료 구간 + 일일 쿼터(GetPlace 150·SearchText 150·ComputeRoutes 300·지도 로드 300)만 쓴다.
-- **구글 데이터:** 장소 정보·경로 결과를 저장하지 않는다. 영구 저장은 place_id만, 좌표는 30일 캐시(D-025). 구글 displayName은 매칭 판정·저장에 쓰지 않는다(D-035).
+- **구글 데이터:** 장소 정보·경로 결과를 저장하지 않는다. 영구 저장은 place_id만, 좌표는 30일 캐시(D-025). 갤러리 장소는 구글 장소가 기준이고, 구글 displayName은 place_id 확인에만 쓰고 버린다(D-038).
 - **날짜는 목표일 뿐(D-033):** 날짜 계획을 만들지 않고, 날짜나 크레딧 만료 때문에 조각 순서·범위를 바꾸자고 제안하지 않는다. 범위는 줄이지 않는다(D-016). 시간이 모자란 부분은 `~`로 다음 차수에 미룬다.
 - **결정:** 제품 결정(무엇을 왜)은 민규가 한다. 선택지를 한 줄씩 보여 주고 추천을 붙인다. 돈이 드는 선택은 묻는다. Claude 제안은 문서에 [제안]으로 표시한다.
 - **민규에게 안내할 때:** 콘솔 설정은 사이트별로 묶어 직접 주소 + 클릭 순서 + "끝나면 n번 완료"로. "무료 맞아?"에는 무료 횟수·한도를 표로, 예산(알림만)과 실제 차단(쿼터·한도)을 구분해 답한다. 질문은 파일을 가리키지 말고 채팅에 직접 쓴다.
