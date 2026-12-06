@@ -1,0 +1,74 @@
+import uuid
+from datetime import timedelta
+
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
+from app.contract import (
+    ErrorCode,
+    Event,
+    RouteRequest,
+    jst_today,
+    new_rec_id,
+)
+
+VALID = {"duration": "full", "start_point": "namba", "budget": "mid",
+         "companion": "solo", "themes": ["sight"], "lesser_known": "mid"}
+
+
+def test_defaults_fill_city_date_and_time():
+    req = RouteRequest(**VALID)
+    assert req.city == "osaka"
+    assert req.trip_date == jst_today() + timedelta(days=1)
+    assert req.start_time == "10:00"
+    assert req.seed is None and req.turnstile_token is None
+
+
+@pytest.mark.parametrize("patch", [
+    {"city": "tokyo"},
+    {"themes": []},
+    {"themes": ["sight", "sight"]},
+    {"themes": ["shopping"]},
+    {"start_time": "05:59"},
+    {"start_time": "20:01"},
+    {"start_time": "9:00"},
+    {"trip_date": "2000-01-01"},
+])
+def test_invalid_requests_are_rejected(patch):
+    with pytest.raises(ValidationError):
+        RouteRequest(**{**VALID, **patch})
+
+
+def test_trip_date_window_is_today_to_90_days():
+    today = jst_today()
+    RouteRequest(**VALID, trip_date=today)
+    RouteRequest(**VALID, trip_date=today + timedelta(days=90))
+    with pytest.raises(ValidationError):
+        RouteRequest(**VALID, trip_date=today + timedelta(days=91))
+
+
+def test_events_are_discriminated_by_type():
+    adapter = TypeAdapter(Event)
+    ev = adapter.validate_python({
+        "type": "place", "id": "pl_1", "name_ko": "a", "name_local": "b",
+        "theme": "food", "lat": 34.6, "lng": 135.5,
+        "badges": ["community_pick"], "stay_min": 60, "price_band": None,
+        "closed_unknown": False, "google_place_id": None})
+    assert type(ev).__name__ == "PlaceEvent"
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"type": "place", "id": "x", "badges": ["일관갤"]})
+    with pytest.raises(ValidationError):
+        adapter.validate_python({"type": "unknown"})
+
+
+def test_error_codes_are_fixed():
+    assert {c.value for c in ErrorCode} == {
+        "RATE_LIMITED", "DAILY_CAP", "INVALID_REQUEST",
+        "NOT_ENOUGH_CANDIDATES", "UPSTREAM_TIMEOUT", "INTERNAL"}
+
+
+def test_rec_id_is_uuidv7_and_time_ordered():
+    a, b = new_rec_id(), new_rec_id()
+    assert uuid.UUID(a).version == 7
+    assert a != b
+    assert a[:8] <= b[:8]  # 앞 48비트가 밀리초 시각

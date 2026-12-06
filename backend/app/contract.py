@@ -1,0 +1,164 @@
+"""API 계약 정본(D-035·D-040). 설계 문서와 다르면 이 파일이 정본이다.
+
+프론트 타입은 core/src/contract.ts에 손으로 맞춰 둔다(자동 생성은 `~`).
+"""
+import os
+import re
+import time
+import uuid
+from datetime import date, datetime, timedelta, timezone
+from enum import StrEnum
+from typing import Annotated, Literal, Union
+
+from pydantic import BaseModel, Field, field_validator
+
+JST = timezone(timedelta(hours=9))  # 일본은 서머타임이 없다
+
+Theme = Literal["sight", "food", "cafe"]
+Badge = Literal["community_pick", "lesser_known"]
+
+
+def jst_today() -> date:
+    return datetime.now(JST).date()
+
+
+def new_rec_id() -> str:
+    """UUIDv7(RFC 9562): 앞 48비트 = 유닉스 밀리초, 나머지는 무작위."""
+    ms = time.time_ns() // 1_000_000
+    b = bytearray(ms.to_bytes(6, "big") + os.urandom(10))
+    b[6] = (b[6] & 0x0F) | 0x70  # version 7
+    b[8] = (b[8] & 0x3F) | 0x80  # variant 10
+    return str(uuid.UUID(bytes=bytes(b)))
+
+
+class RouteRequest(BaseModel):
+    city: Literal["osaka"] = "osaka"
+    trip_date: date = Field(default_factory=lambda: jst_today() + timedelta(days=1))
+    duration: Literal["half", "full"]
+    start_time: str = "10:00"
+    start_point: Literal["namba", "umeda"]
+    budget: Literal["low", "mid", "high"]
+    companion: Literal["solo", "friends", "couple", "family"]
+    themes: list[Theme] = Field(min_length=1, max_length=3)
+    lesser_known: Literal["low", "mid", "high"]
+    seed: int | None = None
+    turnstile_token: str | None = None  # S5부터 검사
+
+    @field_validator("trip_date")
+    @classmethod
+    def _date_window(cls, v: date) -> date:
+        today = jst_today()
+        if not today <= v <= today + timedelta(days=90):
+            raise ValueError("trip_date must be within today..today+90 (JST)")
+        return v
+
+    @field_validator("start_time")
+    @classmethod
+    def _time_window(cls, v: str) -> str:
+        if not re.fullmatch(r"\d{2}:\d{2}", v) or not "06:00" <= v <= "20:00" or int(v[3:]) > 59:
+            raise ValueError("start_time must be HH:MM between 06:00 and 20:00")
+        return v
+
+    @field_validator("themes")
+    @classmethod
+    def _unique_themes(cls, v: list[str]) -> list[str]:
+        if len(set(v)) != len(v):
+            raise ValueError("themes must not repeat")
+        return v
+
+
+class ErrorCode(StrEnum):
+    RATE_LIMITED = "RATE_LIMITED"            # 429, 스트림 열기 전
+    DAILY_CAP = "DAILY_CAP"                  # 429, 스트림 열기 전
+    INVALID_REQUEST = "INVALID_REQUEST"      # 422
+    NOT_ENOUGH_CANDIDATES = "NOT_ENOUGH_CANDIDATES"
+    UPSTREAM_TIMEOUT = "UPSTREAM_TIMEOUT"    # 서버 마감 50초
+    INTERNAL = "INTERNAL"
+
+
+class AcceptedEvent(BaseModel):
+    type: Literal["accepted"] = "accepted"
+    rec_id: str
+
+
+class StageEvent(BaseModel):
+    type: Literal["stage"] = "stage"
+    name: Literal["filtering", "selecting", "checking", "routing", "writing"]
+
+
+class PlaceEvent(BaseModel):
+    type: Literal["place"] = "place"
+    id: str
+    name_ko: str
+    name_local: str
+    theme: Theme
+    lat: float
+    lng: float
+    badges: list[Badge] = []
+    stay_min: int
+    price_band: int | None = None
+    closed_unknown: bool = False
+    google_place_id: str | None = None
+
+
+class PlaceRemovedEvent(BaseModel):
+    type: Literal["place_removed"] = "place_removed"
+    id: str
+    reason: Literal["closed", "time"]
+
+
+class Leg(BaseModel):
+    from_: str = Field(alias="from")  # 'start' 또는 장소 id
+    to: str
+    mode: Literal["walk", "transit_est"]
+    minutes: int
+    meters: int
+    polyline: str | None = None
+    estimated: bool
+    maps_url: str | None = None
+
+
+class TimelineItem(BaseModel):
+    id: str
+    arrive: str
+    depart: str
+
+
+class RouteEvent(BaseModel):
+    type: Literal["route"] = "route"
+    order: list[str]
+    legs: list[Leg]
+    timeline: list[TimelineItem]
+
+
+class Attribution(BaseModel):
+    url: str
+    license: str
+    modified: bool
+
+
+class IntroEvent(BaseModel):
+    type: Literal["intro"] = "intro"
+    id: str
+    text: str
+    basis: Literal["wikivoyage", "template"]
+    attribution: Attribution | None = None
+
+
+class DoneEvent(BaseModel):
+    type: Literal["done"] = "done"
+    rec_id: str
+    fallback: bool = False
+
+
+class ErrorEvent(BaseModel):
+    type: Literal["error"] = "error"
+    code: ErrorCode
+    hint: str = ""
+
+
+Event = Annotated[
+    Union[AcceptedEvent, StageEvent, PlaceEvent, PlaceRemovedEvent,
+          RouteEvent, IntroEvent, DoneEvent, ErrorEvent],
+    Field(discriminator="type"),
+]
