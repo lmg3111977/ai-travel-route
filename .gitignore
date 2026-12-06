@@ -15,3 +15,6 @@ desktop.ini
 
 # 지울 후보(원본은 첫 커밋 896bd44에 있음)
 _to_delete/
+
+# 원본 데이터
+data/
