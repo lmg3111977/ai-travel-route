@@ -6,14 +6,14 @@
 1. `설계/00_INDEX.md` — 현재 상태와 다음 할 일.
 2. `docs/대화요약_2026-12-06.md` — 지금까지의 맥락(기술 스택 설명, 실수, 헷갈린 점).
 3. 지금 조각의 표 줄과 "S0 후 검토 반영"·"다각도 검토 반영" 절: `설계/단계/5_구현계획.md`. **다각도 검토 반영 절이 본문보다 우선**한다.
-4. `설계/단계/4_설계.md` 맨 위 **"S1a~S5 정본"(D-040)** — 계약·추천 규칙·스키마·환경변수. 이 절이 가장 우선이고, 그 밖에는 "다각도 검토 반영" > "초안 검토 반영" > 본문.
+4. `설계/단계/4_설계.md` 맨 위 **"S1a~S5 정본"(D-040)** — 계약·추천 규칙·스키마·환경변수. 이 절이 가장 우선이고(단 계약은 S1a부터 `backend/app/contract.py`가 정본), 그 밖에는 "다각도 검토 반영" > "초안 검토 반영" > 본문.
 - 결정의 이유는 `설계/결정기록.md`(D-000~)에서 필요한 번호만 찾는다. `설계/참고자료/`는 필요한 절만 읽는다.
 - 문서 고치는 세부 규칙은 `00_INDEX.md`의 "문서 사용 규칙"이 기준이다. 옛 결정은 지우지 말고 "대체됨(D-xxx)"으로 바꾼다.
 
 ## 지금 할 일
-- **S1a: 가짜 장소가 배포된 지도에 하나씩 뜬다.** 끝 기준: workers.dev 주소에서 핀 5개가 1초 간격으로 뜨고(`curl -N`으로도 1초 간격 확인), core 단위 테스트가 브라우저 없이 통과.
-- S1a 첫 30분: A-9 GCP 점검(키가 browser·server 2개뿐인지, 켜진 API 목록을 민규에게 캡처 요청). Cloud Run 지출 캡도 S1a에서 건다.
-- S1a 추가 작업(D-035): `contract.py` 정본, 첫 이벤트 `accepted {rec_id}`, `badges` 코드.
+- **S1a ✅(2026-12-07):** 배포 주소 https://ai-travel-route.cacarun37.workers.dev 에서 핀 5개 1초 간격 확인. 남은 것: Cloud Run 지출 캡(spend cap 예산, Cloud Run 지원을 공식 문서로 확인 2026-12-07 — `참고자료/S0후_설계평가.md` d행 "캡 없음"은 낡은 내용). 민규가 콘솔에서 설정.
+- **다음: S1b — Claude가 별칭으로 몇 초 만에 첫 장소를 고르는지 안다.** 실제 Claude 호출(약 15회·약 $1)은 민규에게 먼저 묻고, 그 전에 민규가 Claude 월 한도를 올린다(`5_구현계획.md` S1b 줄).
+- 계약 정본은 이제 `backend/app/contract.py`(프론트 타입 `core/src/contract.ts`는 손으로 맞춤).
 - 조각 순서: S1a → S1b → S2a → S2b → S3 → S4 → S5. 각 조각은 끝까지 동작하게 만들고 다음으로 간다.
 
 ## 기술 스택 (확정 D-020, D-030)
@@ -29,12 +29,14 @@
 
 폴더 구조(5_구현계획 [제안]): `backend/`(app/, scripts/, tests/fixtures/) · `core/` · `web-vue/` · `web-react/`(4차) · `data/`(git 제외 원본) · `설계/` · `docs/`.
 
-## 실행·검사 명령 (S1a에서 실제로 만든 뒤 이 절을 확정한다)
-- 백엔드: `cd backend` → 가상환경 `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt` → `uvicorn app.main:app --reload --port 8000` / 테스트 `pytest` (실제 Claude 호출은 `pytest -m live`만)
-- 스트림 확인: `curl -N -X POST http://localhost:8000/api/routes -H "Content-Type: application/json" -d "{}"`
-- core: `cd core` → `npm install` → `npm test`(브라우저 없이) / `npx tsc --noEmit`
-- 프론트: `cd web-vue` → `npm install` → `npm run dev`(http://localhost:5173) / `npm run build` / 배포 `npx wrangler deploy`
-- 백엔드 배포: `gcloud run deploy ... --project ai-travel-route-516913 --region asia-northeast1`
+## 실행·검사 명령 (S1a에서 확정)
+- 백엔드: `cd backend` → `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt -r requirements-dev.txt` → `uvicorn app.main:app --reload --port 8000 --env-file .env`(`.env`는 이 옵션으로만 읽힘. 활성화가 막히면 `.venv\Scripts\python -m uvicorn …`) / 테스트 `pytest` (기본으로 `live` 제외. 실제 Claude 호출은 `pytest -m live`만)
+- 스트림 확인(`backend`에서, PowerShell·bash 공통): `curl.exe -N -X POST http://localhost:8000/api/routes -H "Content-Type: application/json" --data-binary "@scripts/sample_request.json"` (빈 `{}`는 422)
+- core: `cd core` → `npm install` → `npm test`(vitest, 브라우저 없이) / `npx tsc --noEmit`
+- 프론트: `cd web-vue` → `npm install` → `npm run dev`(http://localhost:5173, `VITE_API_BASE_URL`이 비면 localhost:8000) / `npm run build`(vue-tsc 포함)
+- 프론트 배포: `web-vue/.env`에 `VITE_API_BASE_URL`이 있으면 `npm run build` → `npx wrangler deploy`. 없으면 빌드 때만 넘김(PowerShell: `$env:VITE_API_BASE_URL="https://api-368650278995.asia-northeast1.run.app"; npm run build` — 그 창을 닫을 때까지 남음). 주소 https://ai-travel-route.cacarun37.workers.dev
+- 백엔드 배포(Docker 없이 Cloud Build): `cd backend` → `gcloud builds submit . --tag asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backend:s1a-3 --project ai-travel-route-516913`(태그는 배포마다 새 이름) → `gcloud run deploy api --image asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backend:s1a-3 --project ai-travel-route-516913 --region asia-northeast1 --allow-unauthenticated --max-instances 2 --concurrency 20 --timeout 120 --cpu-boost --memory 512Mi --set-env-vars "^@^ALLOWED_ORIGINS=https://ai-travel-route.cacarun37.workers.dev,http://localhost:5173@LLM_MODE=fake"`. 주소 https://api-368650278995.asia-northeast1.run.app (`.gcloudignore`가 `.env` 업로드를 막음. Cloud Run에서 `ALLOWED_ORIGINS`가 비면 서버가 시작하지 않음)
+- gcloud 기본 프로젝트가 이름(`ai-travel-route`)으로 잡혀 있으니 명령마다 `--project ai-travel-route-516913`을 붙인다.
 - 작업 하나는 1시간 이하, 확인 명령 하나로 끝낸다. 확인 출력을 본 뒤 커밋한다.
 
 ## 꼭 지킬 규칙

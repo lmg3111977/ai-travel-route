@@ -3,9 +3,11 @@
 > 새 대화는 이 파일만 먼저 읽고, "지금 단계" 문서의 요약만 연다. 70줄 이내 유지.
 
 ## 현재 상태
-- **지금 단계:** 설계 완료(5단계 ✅ D-029) → 구현 1차, S0 ✅ → **S1a**
-- **다음 할 일:** S1a 시작(PC Claude Code, 시작 문장 `../docs/claude-code-시작.md`). 구현 기준은 `단계/4_설계.md` 맨 위 "S1a~S5 정본"(D-040: 계약·추천 규칙·스키마·환경변수). 기록 `../docs/ops/S0_진행기록.md`
-- **마지막 업데이트:** 2026-12-06
+- **지금 단계:** 구현 1차, S0 ✅ → **S1a ✅(2026-12-07)** → **S1b**
+- **S1a 한 일:** `backend/app/contract.py` 계약 정본(accepted·badges·UUIDv7 rec_id), 가짜 SSE → Cloud Run `api`(https://api-368650278995.asia-northeast1.run.app, 최대 인스턴스 2·동시성 20·타임아웃 120초·CPU boost, 이미지 정리 정책 7일/최근 3개), core sse-client·map-renderer, Vue 화면 → Workers(https://ai-travel-route.cacarun37.workers.dev). 배포 주소에서 핀 5개 1초 간격 확인. A-9: 키 2개·지도 API 4개만 켜짐(gcloud 조회). Cloud Build 기본 계정에 빌드 권한 부여(민규 승인)
+- **막힌 것·메모:** Cloud Run 지출 캡(spend cap 예산, Cloud Run 지원 공식 문서 확인)은 민규가 콘솔에서 설정할 차례. S0후 평가 d행 "캡 없음"은 낡음. 콜드 스타트 약 3초(첫 핀 4.4초) → S3 "첫 place ≤15초" 측정에 포함해 본다. 실제 Claude·구글 유료 호출 0회
+- **다음 첫 작업:** S1b(민규가 Claude 월 한도를 올린 뒤, 실제 호출 약 15회 승인 받고 시작)
+- **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
 | # | 단계 | 문서 | 상태 | 끝났다의 기준 |
