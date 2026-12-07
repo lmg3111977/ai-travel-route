@@ -1,5 +1,6 @@
 """S2a 적재 스크립트 공통: 오사카 bbox, 이름 정규화, 장소 ID, DB 실행."""
 import hashlib
+import math
 import re
 import sys
 import unicodedata
@@ -12,6 +13,8 @@ if str(BACKEND) not in sys.path:
 CITY = "osaka"
 # S0 집계(내 지도 오사카 48곳)를 다시 만드는 범위. app/schema.sql의 city 시드와 같아야 한다(시험이 검사).
 OSAKA_BBOX = {"min_lat": 34.55, "max_lat": 34.78, "min_lng": 135.35, "max_lng": 135.62}
+# 출발 지점(app/schema.sql city 시드와 같아야 한다, 시험이 검사).
+START_POINTS = {"namba": {"lat": 34.6664, "lng": 135.5010}, "umeda": {"lat": 34.7025, "lng": 135.4959}}
 
 _JA = re.compile(r"[぀-ヿ一-鿿]")
 
@@ -20,6 +23,14 @@ def in_bbox(lat, lng, bbox=OSAKA_BBOX) -> bool:
     if lat is None or lng is None:
         return False
     return bbox["min_lat"] <= lat <= bbox["max_lat"] and bbox["min_lng"] <= lng <= bbox["max_lng"]
+
+
+def distance_m(lat1, lng1, lat2, lng2) -> float:
+    """두 점 사이 직선(대원) 거리, 미터."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    h = (math.sin((p2 - p1) / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lng2 - lng1) / 2) ** 2)
+    return 2 * 6_371_000 * math.asin(math.sqrt(h))
 
 
 def name_norm(name: str) -> str:

@@ -216,10 +216,10 @@ def test_wv_pages_request_has_generic_user_agent():
 # ---------- Overture ----------
 
 def ovrow(gid, name, primary, hierarchy, conf=0.9, brand=None, lat=34.67, lng=135.50,
-          datasets=("meta",)):
+          datasets=("meta",), n_sources=1):
     return {"id": gid, "name": name, "primary": primary, "hierarchy": list(hierarchy),
             "confidence": conf, "brand": brand, "lat": lat, "lng": lng,
-            "datasets": list(datasets)}
+            "datasets": list(datasets), "n_sources": n_sources}
 
 
 def test_overture_theme_from_taxonomy():
@@ -273,6 +273,46 @@ def test_overture_upsert_sql():
     assert "WHEN place.coord_source IS NULL OR place.coord_source = 'overture'" in sql
     for col in ("theme", "active", "gers_id", "lesser_known"):
         assert f"{col} = EXCLUDED" not in sql, col
+
+
+CAFE = ("cafe", ["food_and_drink", "cafe"])
+FOOD = ("restaurant", ["food_and_drink", "restaurant"])
+NAMBA = common.START_POINTS["namba"]
+UMEDA = common.START_POINTS["umeda"]
+
+
+def test_start_points_match_schema_seed():
+    import json
+    sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
+    seed = re.search(r"'(\{\"namba\".*?\}\})'", sql).group(1)
+    assert json.loads(seed) == common.START_POINTS
+
+
+def test_overture_cap_per_start_point_and_theme(monkeypatch):
+    monkeypatch.setattr(ov, "CAP_PER_CELL", 2)
+    rows = [
+        # 난바 바로 옆 카페 3곳: 출처 수 → confidence → gers_id 순으로 2곳만
+        ovrow("c-b", "B", *CAFE, conf=0.8, lat=NAMBA["lat"], lng=NAMBA["lng"], n_sources=2),
+        ovrow("c-a", "A", *CAFE, conf=0.8, lat=NAMBA["lat"], lng=NAMBA["lng"], n_sources=2),
+        ovrow("c-z", "Z", *CAFE, conf=0.99, lat=NAMBA["lat"], lng=NAMBA["lng"], n_sources=1),
+        # 난바 식당 1곳
+        ovrow("f-1", "F", *FOOD, lat=NAMBA["lat"], lng=NAMBA["lng"]),
+        # 두 출발 지점 사이(둘 다 3km 안) 카페: 우메다 칸에서 뽑혀도 한 번만
+        ovrow("c-mid", "Mid", *CAFE, conf=0.95, lat=34.684, lng=135.498, n_sources=3),
+        # 3km 밖(두 출발 지점 모두에서)
+        ovrow("c-far", "Far", *CAFE, conf=1.0, lat=34.60, lng=135.42, n_sources=5),
+    ]
+    picked, cells = ov.cap_rows(rows)
+    ids = [r["id"] for r in picked]
+    assert "c-far" not in ids
+    assert ids.count("c-mid") == 1
+    assert cells == {"namba/cafe": 2, "namba/food": 1, "umeda/cafe": 1, "umeda/food": 0}
+    # 난바 카페 칸 = c-mid(출처 3) 다음 c-a(출처 2, 같은 confidence면 gers_id 순)
+    assert set(ids) == {"c-mid", "c-a", "f-1"}
+
+
+def test_overture_cap_constants():
+    assert ov.RADIUS_M == 3000 and ov.CAP_PER_CELL == 15
 
 
 def test_overture_release_pinned():

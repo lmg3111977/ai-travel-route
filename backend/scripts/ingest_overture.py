@@ -8,14 +8,20 @@
 분류: 2026-09 릴리스에서 categories(primary)가 없어져 taxonomy로 같은 뜻을 고른다.
   카페 = taxonomy.primary 또는 hierarchy에 cafe·coffee_shop / 식당 = restaurant가 있거나 primary가 *_restaurant.
 필터 순서: bbox → 이름 있음 → 분류 → confidence ≥ 0.7 → 체인 제외(같은 brand가 bbox 안 3곳 이상, 분류·confidence와 무관하게 셈).
+상한(D-032 "30~60곳"): 출발 지점(난바·우메다) × 테마(cafe·food) 칸마다 직선 3km 안에서
+  출처 수(sources 개수) ↓ → confidence ↓ → gers_id 순으로 상위 15곳, 두 출발 지점에서 겹치면 한 번만 → 최대 60곳.
 """
 import argparse
 import time
 
-from ingest_common import CITY, OSAKA_BBOX, has_japanese, in_bbox, place_id, print_stats, run_db
+from ingest_common import (CITY, OSAKA_BBOX, START_POINTS, distance_m, has_japanese, in_bbox, place_id,
+                           print_stats, run_db)
 
 MIN_CONFIDENCE = 0.7   # [조정] D-040
 CHAIN_MIN = 3
+RADIUS_M = 3000        # [조정] 출발 지점에서 직선 거리(정본 half 반경)
+CAP_PER_CELL = 15      # [조정] 출발 지점 × 테마 칸마다 고르는 수
+THEMES = ("cafe", "food")
 RELEASE = "2026-11-18.0"  # S2a 시점 최신(STAC catalog latest)
 S3 = "s3://overturemaps-us-west-2/release/{release}/theme=places/type=place/*"
 
@@ -54,6 +60,23 @@ def filter_rows(rows: list[dict]):
     stats["chain_excluded"] = len(conf) - len(kept)
     stats["rows"] = len(kept)
     return kept, stats
+
+
+def cap_rows(rows: list[dict]):
+    """필터를 통과한 행에서 칸(출발 지점 × 테마)마다 상위 CAP_PER_CELL곳. 반환 (고른 행, 칸별 고른 수)."""
+    picked, seen, cells = [], set(), {}
+    for sp_name, sp in START_POINTS.items():
+        for theme in THEMES:
+            cand = [r for r in rows if theme_for(r["primary"], r["hierarchy"]) == theme
+                    and distance_m(sp["lat"], sp["lng"], r["lat"], r["lng"]) <= RADIUS_M]
+            cand.sort(key=lambda r: (-(r["n_sources"] or 0), -(r["confidence"] or 0), r["id"]))
+            top = cand[:CAP_PER_CELL]
+            cells[f"{sp_name}/{theme}"] = len(top)
+            for r in top:
+                if r["id"] not in seen:
+                    seen.add(r["id"])
+                    picked.append(r)
+    return picked, cells
 
 
 def to_place(r: dict) -> dict:
@@ -98,7 +121,7 @@ def fetch_rows(release: str):
         SELECT id, names.primary AS name, taxonomy.primary AS "primary",
                taxonomy.hierarchy AS hierarchy, confidence, brand.names.primary AS brand,
                bbox.ymin AS lat, bbox.xmin AS lng,
-               list_distinct([s.dataset FOR s IN sources]) AS datasets
+               list_distinct([s.dataset FOR s IN sources]) AS datasets, len(sources) AS n_sources
         FROM read_parquet('{S3.format(release=release)}', hive_partitioning = true)
         WHERE bbox.xmin BETWEEN {b['min_lng']} AND {b['max_lng']}
           AND bbox.ymin BETWEEN {b['min_lat']} AND {b['max_lat']}
@@ -123,7 +146,10 @@ def main(argv=None):
     kept, stats = filter_rows(raw)
     print(f"[overture] release={release} 읽기 {time.monotonic() - t0:.0f}초")
     print_stats("overture", stats)
-    places = [to_place(r) for r in kept]
+    picked, cells = cap_rows(kept)
+    print_stats("overture 칸별", cells)
+    print(f"[overture] 상한 적용 후 최종 {len(picked)}행 (두 출발 지점 중복 {sum(cells.values()) - len(picked)}곳 제외)")
+    places = [to_place(r) for r in picked]
     themes = {}
     for p in places:
         themes[p["theme"]] = themes.get(p["theme"], 0) + 1
