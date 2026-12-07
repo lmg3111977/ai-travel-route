@@ -34,6 +34,18 @@ def test_bbox_matches_schema_seed():
         assert re.search(rf'"{key}"\s*:\s*{b[key]}\b', sql), key
 
 
+def test_schema_locks_out_data_api_roles():
+    """L1: Supabase Data API 롤(anon·authenticated)은 어떤 테이블도 못 쓰게. 서버 롤 postgres는 bypassrls라 영향 없음."""
+    sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
+    tables = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql)
+    assert len(tables) == 7
+    for t in tables:
+        assert f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;" in sql, t
+    assert "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;" in sql
+    assert "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;" in sql
+    assert "CREATE POLICY" not in sql  # 정책이 없어야 RLS가 Data API 롤을 전부 막는다
+
+
 def test_in_bbox_edges():
     b = common.OSAKA_BBOX
     assert common.in_bbox(34.6664, 135.5010)          # 난바
