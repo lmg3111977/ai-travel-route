@@ -8,7 +8,7 @@ Vue 3 + Vite 화면. 화면과 무관한 로직은 모두 `core/`(`@ai-travel/co
 | 화면(컴포넌트) | 하는 일 | 쓰는 core 함수·타입 |
 |---|---|---|
 | `App.vue` | 도시 목록, 스트림 열기(Turnstile 토큰 포함), 이벤트마다 상태 갱신·지도 갱신, 화면 전환(조건 → 대기 → 결과), 스트림 전 거절(403·429) 본문 읽기, 조건 완화 적용, [다시 추천](본 장소를 sessionStorage에 모아 `exclude_ids`로)·[다른 곳으로 바꾸기](`/api/routes/replace`, 늦게 온 옛 응답은 버림)·본 장소 초기화, `/attributions` 경로 나누기(라우터 없음) | `fetchCities`, `defaultTripDate`, `streamRoute`(+ `HttpError`·`StreamEndedError`), `initialRouteState`·`reduceRoute`(route-reducer), `createMapRenderer`(`addPlace`·`removePlace`·`showRoute`·`clear`), `legPaths`, `ErrorBody`·`ErrorCode`·`RelaxSuggestion`, `addSeen`·`loadSeen`·`saveSeen`·`replaceRoute`·`applyReplace`·`replaceErrorText`(replace) |
-| `ConditionForm.vue` | 조건 입력(날짜·기간·출발 시각·지점·칩) | `minTripDate`, `maxTripDate`, `RouteRequest`·`City`·`Theme` |
+| `ConditionForm.vue` | 조건 입력(날짜·기간·출발 시각·지점·칩), 자유 입력 1줄 "하고 싶은 것"(선택, 글자 수 카운터·`maxlength`, [다시 추천] 때도 같은 값을 보냄) | `minTripDate`, `maxTripDate`, `NOTE_MAX`, `RouteRequest`·`City`·`Theme` |
 | `WaitingPanel.vue` | 단계 표시, 핀이 오는 대로 장소 목록, 오류·거절 안내(`NoticeBox`), 빠진 장소 | `STAGES`, `stageLabel`, `RouteState`, `RelaxForm` |
 | `NoticeBox.vue` | 오류·거절 안내: 한도 초과(429 종류별 문구, 구글 한도는 hint로 구분)·사람 확인 실패(403)·후보 부족이면 조건 완화 버튼 | `errorNotice`(`Notice`), `relaxSuggestions` |
 | `TurnstileBox.vue` | Turnstile 위젯(`VITE_TURNSTILE_SITE_KEY`가 있을 때만). 토큰은 한 번만 쓰므로 조건 화면을 떠나면 지우고 돌아오면 새로 그림 | `renderTurnstile` |

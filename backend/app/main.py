@@ -85,7 +85,8 @@ def error_response(status: int, code: ErrorCode, hint: str = "", cap: str | None
 FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간", "start_time": "출발 시각",
             "start_point": "출발 지점", "budget": "예산", "companion": "동행", "themes": "테마",
             "lesser_known": "덜 알려진 곳 비율", "seed": "seed", "turnstile_token": "확인 토큰",
-            "exclude_ids": "이미 본 장소", "rec_id": "추천 번호", "replace_id": "바꿀 장소", "kept_ids": "지금 루트"}
+            "exclude_ids": "이미 본 장소", "rec_id": "추천 번호", "replace_id": "바꿀 장소", "kept_ids": "지금 루트",
+            "note": "하고 싶은 것"}
 
 
 @app.exception_handler(RequestValidationError)

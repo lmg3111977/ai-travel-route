@@ -106,6 +106,13 @@ def test_invalid_request_hint_names_fields_in_korean(client):
     assert "trip_date" not in hint and "themes" not in hint
 
 
+def test_note_over_80_chars_is_422_naming_screen_field(client):
+    r = client.post("/api/routes", json={**BODY, "note": "가" * 81})
+    assert r.status_code == 422 and r.json()["code"] == "INVALID_REQUEST"
+    assert r.json()["hint"] == "다시 확인할 항목: 하고 싶은 것"
+    assert "가" * 10 not in r.text  # 입력 원문을 되돌려 보내지 않는다
+
+
 def use_guard(**caps):
     """S5: 일일 상한은 rate_limit 카운터(guard). 시험마다 새 메모리 카운터."""
     from app import guard

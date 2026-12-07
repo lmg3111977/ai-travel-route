@@ -5,6 +5,7 @@
 import os
 import re
 import time
+import unicodedata
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
@@ -40,6 +41,22 @@ def _dedupe(v: list[str]) -> list[str]:
     return list(dict.fromkeys(v))
 
 
+NOTE_MAX = 80  # R3 자유 입력 1줄(정리한 뒤 글자 수)
+_URL_RE = re.compile(r"(?:https?://|www\.)\S*", re.IGNORECASE)
+
+
+def clean_note(v: str | None) -> str | None:
+    """R3: 제어문자·줄바꿈 → 공백, 보이지 않는 서식 문자(Cf) 삭제, URL 삭제, 연속 공백 하나로. 비면 None."""
+    if v is None:
+        return None
+    v = "".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in v
+                if unicodedata.category(ch) != "Cf")
+    v = re.sub(r"\s+", " ", _URL_RE.sub(" ", v)).strip()
+    if len(v) > NOTE_MAX:
+        raise ValueError(f"note must be at most {NOTE_MAX} characters after cleaning")
+    return v or None
+
+
 # D-043: 일정이 자정을 넘지 않도록 길이별 시작 시각 상한(하루 8시간·반나절 4시간 + 여유)
 START_TIME_LATEST = {"full": "14:00", "half": "18:00"}
 
@@ -58,6 +75,10 @@ class RouteRequest(BaseModel):
     turnstile_token: str | None = None  # S5부터 검사
     # R2a: 이미 본 장소(브라우저 메모리에만 있음, D-018). 추천 필터에서 뺀다. rec_log에는 개수만 남긴다
     exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
+    # R3: 자유 입력 1줄(선호). 프롬프트에는 지시가 아닌 데이터 블록으로만 넣고, rec_log에는 길이만 남긴다
+    note: str | None = None
+
+    _clean_note = field_validator("note")(clean_note)
 
     @field_validator("trip_date")
     @classmethod

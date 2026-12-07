@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { clampStartTime, latestStartTime, maxTripDate, minTripDate, type City, type RouteRequest, type Theme } from "@ai-travel/core";
+import { NOTE_MAX, clampStartTime, latestStartTime, maxTripDate, minTripDate, type City, type RouteRequest, type Theme } from "@ai-travel/core";
 
 const props = defineProps<{ cities: City[]; disabled: boolean }>();
 const form = defineModel<Required<Omit<RouteRequest, "seed" | "turnstile_token" | "exclude_ids">>>({ required: true });
@@ -76,6 +76,11 @@ function toggleTheme(t: Theme) {
       <button v-for="[v, l] in chips.lesser_known" :key="v" type="button" class="chip" :class="{ on: form.lesser_known === v }"
               @click="form.lesser_known = v">{{ l }}</button>
     </fieldset>
+    <label>하고 싶은 것 (선택)
+      <input v-model="form.note" type="text" :maxlength="NOTE_MAX" placeholder="예: 비 오는 날이라 실내 위주, 야경 좋아함"
+             data-testid="note" />
+      <small>{{ (form.note ?? "").length }}/{{ NOTE_MAX }}자 · 장소 고르기와 소개에만 참고해요</small>
+    </label>
     <button class="primary" type="submit" :disabled="!canSubmit" data-testid="submit">루트 만들기</button>
   </form>
 </template>

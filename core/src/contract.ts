@@ -16,6 +16,7 @@ export interface RouteRequest {
   seed?: number | null; // 0 이상 2^31 미만 정수(rec_log.seed int4)
   turnstile_token?: string | null;
   exclude_ids?: string[]; // R2a 이미 본 장소(pl_ 형식, 최대 40개). 브라우저 sessionStorage에만 둔다(D-018)
+  note?: string | null; // R3 자유 입력 1줄(선호). 서버가 제어문자·URL을 지우고 정리 후 80자(NOTE_MAX) 초과면 422, 비면 null
 }
 
 export interface LatLng {
