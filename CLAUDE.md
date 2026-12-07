@@ -31,7 +31,7 @@
 | 백엔드 | FastAPI 0.135 이상(내장 SSE `fastapi.sse.EventSourceResponse`), Python 3.11, Cloud Run(asia-northeast1). 이미지는 Artifact Registry `web` |
 | DB | Supabase PostgreSQL(도쿄) + PostGIS. pgvector는 2차. session pooler 주소(prepared statement 캐시 끔은 트랜잭션 풀러일 때만) |
 | AI | Claude API 구조화 출력, 후보 별칭 c01~c20 enum(D-037). 개발 기본은 FakeLLM(녹화 응답) |
-| 지도 | 구글 Maps JS(Advanced Marker, Map ID) · Routes · Places(New). 프론트가 Cloud Run 주소를 직접 호출(D-036), CORS는 배포 주소 + localhost:5173만 |
+| 지도 | 구글 Maps Static(결과 화면 기본 이미지, D-044) · Maps JS(Advanced Marker, Map ID — [상세 지도 보기] 때만) · Routes · Places(New). 프론트가 Cloud Run 주소를 직접 호출(D-036), CORS는 배포 주소 + localhost:5173만 |
 | GCP 프로젝트 ID | `ai-travel-route-516913` (이름 ai-travel-route와 다름) |
 
 폴더 구조(5_구현계획 [제안]): `backend/`(app/, scripts/, tests/fixtures/) · `core/` · `web-vue/` · `web-react/`(4차) · `data/`(git 제외 원본) · `설계/` · `docs/`.
@@ -58,7 +58,7 @@
 ## 꼭 지킬 규칙
 - **비밀정보:** 키·비밀번호는 `backend/.env`와 `web-vue/.env`에만 있다(gitignore). Claude는 `.env` 값을 읽거나 출력하거나 옮기지 않는다. 코드는 환경변수 이름만 쓴다(목록은 `설계/단계/4_설계.md` 정본 "환경변수"): 프론트 `VITE_API_BASE_URL`, `VITE_GOOGLE_MAPS_BROWSER_KEY`, `VITE_GOOGLE_MAP_ID` / 백엔드 `GOOGLE_MAPS_SERVER_KEY`, `ANTHROPIC_API_KEY`, `DATABASE_URL`, `ALLOWED_ORIGINS`, `LLM_MODE`, `GOOGLE_MODE`(S3, 기본 fake), `DAILY_REC_CAP`, `TURNSTILE_SECRET`(S5). 두 폴더에 `.env.example`(값 없음)을 둔다.
 - S5 새 환경변수: 프론트 `VITE_TURNSTILE_SITE_KEY`(공개 값, 비면 위젯 없음) / 백엔드 `JOB_SECRET`(매일 작업·배포 확인 우회 공유 비밀이자 IP 해시 키의 원천, Secret Manager, Cloud Run 필수), `GOOGLE_PLACE_DAILY_CAP`·`GOOGLE_ROUTES_DAILY_CAP`(선택, 배포 후 초과 확인 때 잠시 낮춤). Turnstile 테스트 키: 사이트 `1x00000000000000000000AA`(항상 통과)·`2x00000000000000000000AB`(항상 실패), 비밀 `1x0000000000000000000000000000000AA`·`2x0000000000000000000000000000000AA` / 매일 작업 OIDC `JOB_OIDC_AUDIENCE`·`JOB_INVOKER_EMAIL`(비밀 아님, 둘 다 있어야 Scheduler 토큰을 받음)
-- **비용:** 설계·개발은 Claude 구독으로 한다. Claude API 크레딧은 사이트 동작 시험 때만 쓴다. 실제 Claude 호출(S1b 시험, `pytest -m live`, 배포 확인)은 **민규에게 먼저 묻고**, 호출 수·비용을 INDEX에 남긴다. Claude 월 지출 한도는 현재 $1이고 S1b·S3 직전에 민규가 올린다. 구글은 무료 구간 + 일일 쿼터(GetPlace 150·SearchText 150·ComputeRoutes 300·지도 로드 300)만 쓴다.
+- **비용:** 설계·개발은 Claude 구독으로 한다. Claude API 크레딧은 사이트 동작 시험 때만 쓴다. 실제 Claude 호출(S1b 시험, `pytest -m live`, 배포 확인)은 **민규에게 먼저 묻고**, 호출 수·비용을 INDEX에 남긴다. Claude 월 지출 한도는 현재 $1이고 S1b·S3 직전에 민규가 올린다. 구글은 무료 구간 + 일일 쿼터(GetPlace 150·SearchText 150·ComputeRoutes 300·지도 로드 300·정적 지도 300 [제안, 민규 콘솔 설정 대기])만 쓴다.
 - **구글 데이터:** 장소 정보·경로 결과를 저장하지 않는다. 영구 저장은 place_id만, 좌표는 30일 캐시(D-025). 갤러리 장소는 구글 장소가 기준이고, 구글 displayName은 place_id 확인에만 쓰고 버린다(D-038).
 - **날짜는 목표일 뿐(D-033):** 날짜 계획을 만들지 않고, 날짜나 크레딧 만료 때문에 조각 순서·범위를 바꾸자고 제안하지 않는다. 범위는 줄이지 않는다(D-016). 시간이 모자란 부분은 `~`로 다음 차수에 미룬다.
 - **결정:** 제품 결정(무엇을 왜)은 민규가 한다. 선택지를 한 줄씩 보여 주고 추천을 붙인다. 돈이 드는 선택은 묻는다. Claude 제안은 문서에 [제안]으로 표시한다.
