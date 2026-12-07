@@ -20,6 +20,9 @@ export const latestStartTime = (duration: "half" | "full") => START_TIME_LATEST[
 export const clampStartTime = (time: string, duration: "half" | "full") =>
   time > latestStartTime(duration) ? latestStartTime(duration) : time;
 
+/** R3 자유 입력 최대 글자 수(서버 contract.py NOTE_MAX와 같게). */
+export const NOTE_MAX = 80;
+
 export async function fetchCities(baseUrl: string, opts: { fetch?: typeof fetch } = {}): Promise<City[]> {
   const res = await (opts.fetch ?? fetch)(`${baseUrl.replace(/\/+$/, "")}/api/cities`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

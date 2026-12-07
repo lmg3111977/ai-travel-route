@@ -203,3 +203,13 @@ def test_route_place_gone_from_data_is_404_not_422(client, svc):
     svc.repo._places = [p for p in places if p.id != gone]  # 데이터를 다시 적재해 그 장소가 빠진 경우
     r = client.post("/api/routes/replace", json=body(rec, order[0]))
     assert r.status_code == 404 and r.json()["code"] == "REC_NOT_FOUND"
+
+
+def test_replace_works_after_recommend_with_note(client, svc):
+    """R3: rec_log.conditions에는 note가 없다 → 바꾸기는 note 없이 그 조건으로 동작한다."""
+    events = parse_sse(client.post("/api/routes", json={**BODY, "note": "야경 좋아함"}).text)
+    assert events[-1][0] == "done"
+    rec = svc.repo.rec_logs[-1]
+    assert "note" not in rec["conditions"]
+    r = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
+    assert r.status_code == 200, r.text

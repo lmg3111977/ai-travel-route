@@ -109,9 +109,24 @@ def template_intro(row: PlaceRow) -> str:
     return f"{theme} · {row.area}의 {row.name_ko}" if row.area else f"{theme} · {row.name_ko}"
 
 
-def acceptable_intro(text: str) -> bool:
+NOTE_ECHO_MIN = 6  # R3: 공백을 뺀 note의 이만큼 이어진 조각이 소개에 있으면 옮겨 적은 것으로 본다
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"\s+", "", s).casefold()
+
+
+def echoes_note(text: str, note: str | None) -> bool:
+    """소개가 note를 옮겨 적었는지(주입 문장이 화면·rec_log.result에 새어 나오지 않게)."""
+    if not note:
+        return False
+    n, t = _squash(note), _squash(text)
+    return any(n[i:i + NOTE_ECHO_MIN] in t for i in range(len(n) - NOTE_ECHO_MIN + 1))
+
+
+def acceptable_intro(text: str, note: str | None = None) -> bool:
     text = text.strip()
-    return 0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text)
+    return 0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text) and not echoes_note(text, note)
 
 
 def stay_minutes(row: PlaceRow, ai_value: int | None) -> int:

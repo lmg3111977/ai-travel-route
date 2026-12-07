@@ -34,7 +34,7 @@ const token = ref<string | null>(null);
 const busy = ref(false);
 const form = ref<Required<Omit<RouteRequest, "seed" | "turnstile_token" | "exclude_ids">>>({
   city: "osaka", trip_date: defaultTripDate(), duration: "full", start_time: "10:00", start_point: "namba",
-  budget: "mid", companion: "solo", themes: ["sight", "food"], lesser_known: "mid",
+  budget: "mid", companion: "solo", themes: ["sight", "food"], lesser_known: "mid", note: "",
 });
 // R2a: 이미 본 장소 id(이 탭의 sessionStorage에만, 서버에 사용자별로 남기지 않음 D-018)
 const sessionStore = (() => { try { return window.sessionStorage; } catch { return undefined; } })();

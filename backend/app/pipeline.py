@@ -99,10 +99,10 @@ def _place_event(p: Pick) -> PlaceEvent:
                       closed_unknown=recommend.closed_unknown(r), google_place_id=r.google_place_id)
 
 
-def _intro(p: Pick) -> IntroEvent:
+def _intro(p: Pick, note: str | None = None) -> IntroEvent:
     r = p.row
-    # A-5: 근거 글(위키보이지)이 있는 장소만 AI 소개를 쓰고, 나머지는 템플릿
-    if r.excerpt and p.ai_intro and recommend.acceptable_intro(p.ai_intro):
+    # A-5: 근거 글(위키보이지)이 있는 장소만 AI 소개를 쓰고, 나머지는 템플릿. R3: note를 옮겨 적은 소개도 템플릿
+    if r.excerpt and p.ai_intro and recommend.acceptable_intro(p.ai_intro, note):
         attribution = Attribution(url=r.source_url, license=r.license or WIKIVOYAGE_LICENSE, modified=True) \
             if r.source_url else None
         return IntroEvent(id=r.id, text=p.ai_intro.strip(), basis="wikivoyage", attribution=attribution)
@@ -118,6 +118,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     """Claude로 고르고, 실패하면 대체. (고른 곳, 예비) — 고른 곳은 이미 place로 보냈다."""
     by_alias = {a: r for a, r in zip(llm.ALIASES, cands)}
     user = llm.build_user_prompt([_candidate(a, r) for a, r in by_alias.items()], req)
+    system = llm.system_prompt(req)
     hi = llm.PICK_RANGE[req.duration][1]
     chosen: list[Pick] = []
     spare_aliases: list[str] | None = None
@@ -140,7 +141,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         parser = llm.PickStreamParser()
         finished = False
         try:
-            async for chunk in svc.llm.stream(svc.model, llm.SYSTEM_PROMPT, user):
+            async for chunk in svc.llm.stream(svc.model, system, user):
                 for item in parser.feed(chunk):
                     accept(item)
             finished = True
@@ -277,7 +278,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
 
     emit(StageEvent(name="writing"))
     by_id = {p.row.id: p for p in chosen}
-    intros = [_intro(by_id[pid]) for pid in plan.order]
+    intros = [_intro(by_id[pid], req.note) for pid in plan.order]
     for i in intros:
         emit(i)
     st.result = {"order": plan.order, "picks": [
@@ -335,7 +336,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         task.cancel()
         rec = {
             "id": rec_id, "created_at": started_at, "status": status, "is_test": is_test,
-            "conditions": req.model_dump(mode="json", exclude={"turnstile_token", "seed", "exclude_ids"}),
+            "conditions": req.model_dump(mode="json", exclude={"turnstile_token", "seed", "exclude_ids", "note"}),
             "seed": st.seed, "candidate_ids": st.candidate_ids, "picked_ids": st.picked_ids,
             "result": st.result, "fallback_reason": st.fallback_reason, "model": svc.llm_label,
             "prompt_version": llm.PROMPT_VERSION, "data_release": DATA_RELEASE,
@@ -347,6 +348,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                      "walk_calls": st.walk_calls, "walk_failures": st.walk_failures,
                      "tokens_partial": st.tokens_partial,
                      "exclude_count": len(req.exclude_ids),  # 본 장소 목록 자체는 남기지 않는다(D-018)
+                     "note_len": len(req.note or ""),  # R3: 자유 입력 원문은 남기지 않는다(개인정보 최소)
                      "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
         if on_finish:
