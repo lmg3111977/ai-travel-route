@@ -30,7 +30,7 @@
 폴더 구조(5_구현계획 [제안]): `backend/`(app/, scripts/, tests/fixtures/) · `core/` · `web-vue/` · `web-react/`(4차) · `data/`(git 제외 원본) · `설계/` · `docs/`.
 
 ## 실행·검사 명령 (S1a에서 확정)
-- 백엔드: `cd backend` → `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt -r requirements-dev.txt` → `uvicorn app.main:app --reload --port 8000 --env-file .env`(`.env`는 이 옵션으로만 읽힘. 활성화가 막히면 `.venv\Scripts\python -m uvicorn …`) / 테스트 `pytest` (기본으로 `live` 제외. 실제 Claude 호출은 `pytest -m live`만)
+- 백엔드: `cd backend` → `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt -r requirements-dev.txt` → `uvicorn app.main:app --reload --port 8000 --env-file .env`(`.env`는 이 옵션으로만 읽힘. 활성화가 막히면 `.venv\Scripts\python -m uvicorn …`) / 테스트 `pytest` (기본으로 `live` 제외. 실제 Claude 호출은 `pytest -m live`만. 이 PC는 pytest 기본 임시 폴더 권한이 없어 `tmp_path` 테스트가 실패하면 `--basetemp <임시 폴더>`를 붙인다) / S1b 첫 장소 측정 `.venv\Scripts\python scripts\measure_first_pick.py --fake`(실제는 `--live --runs 5` = 15회, 민규 승인 후)
 - 스트림 확인(`backend`에서, PowerShell·bash 공통): `curl.exe -N -X POST http://localhost:8000/api/routes -H "Content-Type: application/json" --data-binary "@scripts/sample_request.json"` (빈 `{}`는 422)
 - core: `cd core` → `npm install` → `npm test`(vitest, 브라우저 없이) / `npx tsc --noEmit`
 - 프론트: `cd web-vue` → `npm install` → `npm run dev`(http://localhost:5173, `VITE_API_BASE_URL`이 비면 localhost:8000) / `npm run build`(vue-tsc 포함)
