@@ -1,0 +1,244 @@
+"""Claude 장소 선택(S1b). 4_설계 정본 "1차 추천 규칙" 3·4번.
+
+입력: 후보(별칭 c01~c20) + 조건 → 출력: {picks:[{alias, stay_min, intro}], spares:[alias, alias]}.
+스트리밍 중 picks 항목 객체가 닫힐 때마다 PickStreamParser가 그 항목을 내보낸다.
+개수·중복·별칭은 형식으로 강제되지 않으므로 validate_result로 서버에서 검사한다.
+라우트(/api/routes) 연결은 S3에서 한다.
+"""
+import asyncio
+import itertools
+import json
+import os
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.contract import RouteRequest, Theme
+
+ALIASES = [f"c{i:02d}" for i in range(1, 21)]  # 후보가 12~19곳이어도 enum은 고정(형식 캐시 유지)
+PICK_RANGE = {"half": (3, 4), "full": (5, 7)}
+SPARE_COUNT = 2
+PROMPT_VERSION = "s1b-1"
+SAMPLE_FIXTURE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "llm" / "sample.json"
+
+
+class Candidate(BaseModel):
+    alias: Literal[tuple(ALIASES)]  # type: ignore[valid-type]
+    name_ko: str
+    theme: Theme
+    price_band: int | None
+    lesser_known: bool
+    excerpt: str | None = Field(default=None, max_length=300)  # 위키보이지 발췌만(구글 콘텐츠 금지)
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    model_id: str
+    effort: str
+    thinking: dict | None  # None이면 보내지 않음(그 모델의 기본 동작)
+    usd_per_mtok_in: float
+    usd_per_mtok_out: float
+
+    def cost(self, usage: dict) -> float:
+        return (usage["input_tokens"] * self.usd_per_mtok_in
+                + usage["output_tokens"] * self.usd_per_mtok_out) / 1_000_000
+
+
+# claude-api 스킬(2026-11 기준)로 확인한 설정. 가격은 $/100만 토큰.
+MODELS = {
+    # Opus 5.5는 생각을 끌 수 없다(disabled는 400). effort만 낮춘다.
+    "opus": ModelConfig("claude-opus-5-5", "low", None, 4.0, 20.0),
+    # Sonnet 5.5는 disabled가 400. 생각 끔은 between_tools(effort high 이하).
+    "sonnet": ModelConfig("claude-sonnet-5-5", "low", {"type": "between_tools"}, 2.0, 10.0),
+    # Haiku 5.5는 effort high 이하에서 disabled 허용. 가격은 입력 10만 토큰 이하 기준.
+    "haiku": ModelConfig("claude-haiku-5-5", "low", {"type": "disabled"}, 0.10, 0.50),
+}
+
+
+def output_schema() -> dict:
+    alias = {"type": "string", "enum": ALIASES}
+    return {
+        "type": "object",
+        "properties": {
+            "picks": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "alias": alias,
+                        "stay_min": {"type": "integer"},
+                        "intro": {"type": "string"},
+                    },
+                    "required": ["alias", "stay_min", "intro"],
+                    "additionalProperties": False,
+                },
+            },
+            "spares": {"type": "array", "items": alias},
+        },
+        # picks를 먼저 써야 첫 장소가 빨리 나온다
+        "required": ["picks", "spares"],
+        "additionalProperties": False,
+    }
+
+
+SYSTEM_PROMPT = """너는 일본 오사카 당일 여행 루트를 고르는 한국어 여행 도우미다.
+주어진 후보 목록에서만 장소를 고른다. 후보에 없는 별칭은 절대 쓰지 않는다.
+- picks: 조건에 맞는 장소를 지정한 개수만큼 고른다. 같은 별칭을 두 번 쓰지 않는다.
+- stay_min: 그 장소의 체류 시간(분, 정수).
+- intro: 한국어 한 문장(60자 이내). 후보에 적힌 정보(이름·테마·발췌)만 근거로 쓰고, 영업시간·가격 같은 사실을 지어내지 않는다.
+- spares: picks와 겹치지 않는 예비 장소 2곳의 별칭.
+방문 순서는 서버가 정하므로 picks 순서는 신경 쓰지 않는다."""
+
+
+def build_user_prompt(candidates: Sequence[Candidate], req: RouteRequest) -> str:
+    lo, hi = PICK_RANGE[req.duration]
+    conditions = {
+        "duration": req.duration, "start_point": req.start_point, "start_time": req.start_time,
+        "budget": req.budget, "companion": req.companion, "themes": req.themes,
+        "lesser_known": req.lesser_known,
+    }
+    rows = [c.model_dump(exclude_none=True) for c in candidates]
+    return (f"조건: {json.dumps(conditions, ensure_ascii=False)}\n"
+            f"고를 개수: picks {lo}~{hi}곳, spares {SPARE_COUNT}곳\n"
+            f"후보 {len(rows)}곳:\n" + "\n".join(json.dumps(r, ensure_ascii=False) for r in rows))
+
+
+class PickStreamParser:
+    """조각난 JSON 텍스트를 받아 최상위 "picks" 배열의 항목 객체가 닫힐 때마다 dict로 내보낸다."""
+
+    def __init__(self) -> None:
+        self.text = ""
+        self._stack: list[str] = []  # 열린 컨테이너 '{' / '['
+        self._in_string = False
+        self._escape = False
+        self._string_start = 0
+        self._last_top_string = ""   # 최상위 객체에서 마지막으로 닫힌 문자열(= 다음 배열의 키)
+        self._picks_depth = 0        # picks 배열이 열린 깊이(0이면 아직/이미 아님)
+        self._item_start = -1
+
+    def feed(self, chunk: str) -> list[dict]:
+        out = []
+        base = len(self.text)
+        self.text += chunk
+        for offset, ch in enumerate(chunk):
+            i = base + offset
+            if self._in_string:
+                if self._escape:
+                    self._escape = False
+                elif ch == "\\":
+                    self._escape = True
+                elif ch == '"':
+                    self._in_string = False
+                    if len(self._stack) == 1:
+                        self._last_top_string = json.loads(self.text[self._string_start:i + 1])
+                continue
+            if ch == '"':
+                self._in_string = True
+                self._string_start = i
+            elif ch in "{[":
+                self._stack.append(ch)
+                depth = len(self._stack)
+                if ch == "[" and depth == 2 and self._last_top_string == "picks":
+                    self._picks_depth = depth
+                elif ch == "{" and self._picks_depth and depth == self._picks_depth + 1:
+                    self._item_start = i
+            elif ch in "}]":
+                depth = len(self._stack)
+                self._stack.pop()
+                if ch == "}" and self._picks_depth and depth == self._picks_depth + 1:
+                    out.append(json.loads(self.text[self._item_start:i + 1]))
+                elif ch == "]" and depth == self._picks_depth:
+                    self._picks_depth = 0
+        return out
+
+
+def validate_result(result: object, duration: str, candidate_aliases: Sequence[str]) -> list[str]:
+    """빈 목록이면 통과. 오류 문구에 문제 필드·별칭을 넣는다."""
+    if not isinstance(result, dict) or not isinstance(result.get("picks"), list) \
+            or not isinstance(result.get("spares"), list):
+        return ["shape: picks/spares 배열이 아님"]
+    picks, spares = result["picks"], result["spares"]
+    if not all(isinstance(p, dict) and isinstance(p.get("alias"), str) for p in picks) \
+            or not all(isinstance(s, str) for s in spares):
+        return ["shape: 항목 형식이 맞지 않음"]
+    errors = []
+    lo, hi = PICK_RANGE[duration]
+    if not lo <= len(picks) <= hi:
+        errors.append(f"picks 개수 {len(picks)} (허용 {lo}~{hi})")
+    if len(spares) != SPARE_COUNT:
+        errors.append(f"spares 개수 {len(spares)} (허용 {SPARE_COUNT})")
+    allowed = set(candidate_aliases)
+    seen = set()
+    for a in [p["alias"] for p in picks] + spares:
+        if a not in allowed:
+            errors.append(f"후보에 없는 별칭 {a}")
+        if a in seen:
+            errors.append(f"중복 별칭 {a}")
+        seen.add(a)
+    return errors
+
+
+class FakeLLM:
+    """녹화 응답(fixture)을 실제와 같은 스트리밍 인터페이스로 재생한다. 호출마다 다음 fixture로 넘어간다."""
+
+    def __init__(self, fixtures: Sequence[Path], chunk_delay_s: float = 0.0) -> None:
+        if not fixtures:
+            raise ValueError("fixture가 하나 이상 필요하다")
+        self._cycle = itertools.cycle([json.loads(Path(p).read_text(encoding="utf-8")) for p in fixtures])
+        self._delay = chunk_delay_s
+        self.last_usage: dict | None = None
+        self.last_stop_reason: str | None = None
+
+    async def stream(self, model: ModelConfig, system: str, user: str) -> AsyncIterator[str]:
+        rec = next(self._cycle)
+        for chunk in rec["chunks"]:
+            if self._delay:
+                await asyncio.sleep(self._delay)
+            yield chunk
+        self.last_usage = rec["usage"]
+        self.last_stop_reason = rec.get("stop_reason")
+
+
+class AnthropicLLM:
+    """실제 Claude 호출. 유료라 민규 승인 후에만 쓴다(LLM_MODE=live)."""
+
+    def __init__(self, api_key: str | None = None, max_tokens: int = 16000, client=None,
+                 max_retries: int = 2) -> None:
+        import anthropic
+
+        self._client = client or anthropic.AsyncAnthropic(api_key=api_key, max_retries=max_retries)
+        self._max_tokens = max_tokens
+        self.last_usage: dict | None = None
+        self.last_stop_reason: str | None = None
+
+    async def stream(self, model: ModelConfig, system: str, user: str) -> AsyncIterator[str]:
+        kwargs = {}
+        if model.thinking is not None:
+            kwargs["thinking"] = model.thinking
+        async with self._client.messages.stream(
+            model=model.model_id,
+            max_tokens=self._max_tokens,
+            system=system,
+            messages=[{"role": "user", "content": user}],
+            output_config={"effort": model.effort,
+                           "format": {"type": "json_schema", "schema": output_schema()}},
+            **kwargs,
+        ) as stream:
+            async for text in stream.text_stream:
+                yield text
+            final = await stream.get_final_message()
+        self.last_usage = {"input_tokens": final.usage.input_tokens,
+                           "output_tokens": final.usage.output_tokens}
+        self.last_stop_reason = final.stop_reason
+
+
+def get_llm(env=os.environ) -> FakeLLM | AnthropicLLM:
+    mode = env.get("LLM_MODE", "fake")
+    if mode == "fake":
+        return FakeLLM([SAMPLE_FIXTURE])
+    if mode == "live":
+        return AnthropicLLM()
+    raise ValueError(f"LLM_MODE must be fake or live, got {mode!r}")
