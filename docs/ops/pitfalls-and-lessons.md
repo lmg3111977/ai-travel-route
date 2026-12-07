@@ -43,3 +43,4 @@
 - 2026-12-07 · R2 하위 세션 워크트리가 main(8f0e453)이 아니라 S1a 시점 커밋(0f96662)에서 만들어짐(세션이 알아채고 main으로 fast-forward) · start_session이 고르는 기준 브랜치가 main이라는 가정 · brief에 "시작하면 `git log -1 main`과 HEAD가 같은지 확인, 다르면 커밋 전이면 `git merge --ff-only main`"을 넣는다(역할 문서 3절, r2-replace 보고) · 이 커밋
 - 2026-12-07 · 동시 세션이 8000·5173 포트를 겹쳐 씀 · 고정 포트 · 다른 포트에 띄울 때는 `ALLOWED_ORIGINS`·`VITE_API_BASE_URL`로 맞춘다(r2-replace 보고, CLAUDE.md 반영) · 이 커밋
 - 2026-12-07 · CLAUDE.md의 인라인 JSON curl 예시가 PowerShell에서 깨짐 · 셸마다 따옴표 규칙이 다름 · 명령 예시는 실제로 실행해 확인하고, PowerShell용은 `Invoke-RestMethod`나 `--data-binary @파일`로(r2-replace 보고) · 이 커밋
+- 2026-12-07 · 문서 커밋에 다른 세션의 미커밋 절(5_구현계획 "시각 디자인 V")이 섞임(push 전에 알아채 soft reset 후 내 줄만 다시 커밋, 남의 변경은 작업 파일에 그대로) · 같은 main 폴더를 여러 세션이 함께 고치는데 `git add <파일>`로 파일 통째로 올림 · main 폴더에서 커밋할 때는 add 뒤 `git diff --cached`의 줄 수가 내 변경과 같은지 보고, 다르면 내 줄만 index에 올린다 · 이 커밋
