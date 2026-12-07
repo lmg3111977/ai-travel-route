@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import { createMapRenderer, streamRoute, HttpError, StreamEndedError, type MapRenderer, type Place } from "@ai-travel/core";
+import {
+  createMapRenderer, defaultTripDate, fetchCities, initialRouteState, reduceRoute, streamRoute,
+  errorMessage, HttpError, StreamEndedError, type City, type ErrorBody, type MapRenderer, type RouteRequest,
+} from "@ai-travel/core";
+import ConditionForm from "./ConditionForm.vue";
+import WaitingPanel from "./WaitingPanel.vue";
 
 const NAMBA = { lat: 34.6662, lng: 135.5013 };
 const env = import.meta.env;
@@ -8,47 +13,72 @@ const env = import.meta.env;
 const apiBase = env.VITE_API_BASE_URL || (env.DEV ? "http://localhost:8000" : "");
 
 const mapEl = ref<HTMLElement>();
-const places = ref<Place[]>([]);
-const status = ref("지도를 불러오는 중…");
+const mapNote = ref("지도를 불러오는 중…");
+const cities = ref<City[]>([]);
+const loadError = ref("");
+const screen = ref<"form" | "waiting">("form");
+const state = ref(initialRouteState());
+const connError = ref("");
 const busy = ref(false);
+const form = ref<Required<Omit<RouteRequest, "seed" | "turnstile_token">>>({
+  city: "osaka", trip_date: defaultTripDate(), duration: "full", start_time: "10:00", start_point: "namba",
+  budget: "mid", companion: "solo", themes: ["sight", "food"], lesser_known: "mid",
+});
 let renderer: MapRenderer | undefined;
 let authFailed = false;
 
-onMounted(async () => {
-  if (!env.VITE_GOOGLE_MAPS_BROWSER_KEY || !env.VITE_GOOGLE_MAP_ID || !apiBase) {
-    status.value = "환경변수가 비어 있습니다(web-vue/.env 확인).";
+async function loadMap() {
+  if (!env.VITE_GOOGLE_MAPS_BROWSER_KEY || !env.VITE_GOOGLE_MAP_ID) {
+    mapNote.value = "지도 키가 없어 목록만 보여 줍니다(web-vue/.env).";
     return;
   }
   try {
     renderer = await createMapRenderer(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: NAMBA,
-      onAuthFailure: () => { authFailed = true; renderer = undefined; status.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
+      onAuthFailure: () => { authFailed = true; renderer = undefined; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
     if (authFailed) renderer = undefined; // 로드 중에 인증 실패가 먼저 온 경우
-    else status.value = "준비됨";
+    else mapNote.value = "";
   } catch (e) {
-    status.value = `지도를 불러오지 못했습니다: ${(e as Error).message}`;
+    mapNote.value = `지도를 불러오지 못했습니다: ${(e as Error).message}`;
+  }
+}
+
+onMounted(async () => {
+  if (!apiBase) {
+    loadError.value = "VITE_API_BASE_URL이 비어 있습니다(web-vue/.env 확인).";
+    return;
+  }
+  loadMap();
+  try {
+    cities.value = await fetchCities(apiBase);
+  } catch (e) {
+    loadError.value = `도시 목록을 불러오지 못했습니다: ${(e as Error).message}`;
   }
 });
 
-async function run() {
-  if (!renderer) return;
-  busy.value = true;
-  renderer.clear();
-  places.value = [];
-  status.value = "요청 중…";
+function httpErrorText(e: HttpError): string {
   try {
-    await streamRoute(apiBase, {
-      duration: "full", start_point: "namba", budget: "mid",
-      companion: "solo", themes: ["sight", "food", "cafe"], lesser_known: "mid",
-    }, (e) => {
-      if (e.type === "place") { renderer!.addPlace(e); places.value.push(e); }
-      else if (e.type === "stage") status.value = "장소 고르는 중…";
-      else if (e.type === "done") status.value = `완료 (${places.value.length}곳)`;
-      else if (e.type === "error") status.value = `오류: ${e.code}`;
+    const body = JSON.parse(e.body) as ErrorBody;
+    if (body.type === "error") return errorMessage(body.code, body.hint);
+  } catch { /* JSON이 아니면 상태 코드만 */ }
+  return `서버 응답 ${e.status}`;
+}
+
+async function run() {
+  busy.value = true;
+  screen.value = "waiting";
+  state.value = initialRouteState();
+  connError.value = "";
+  renderer?.clear();
+  try {
+    await streamRoute(apiBase, { ...form.value, themes: [...form.value.themes] }, (e) => {
+      state.value = reduceRoute(state.value, e);
+      if (e.type === "place") renderer?.addPlace(e);
+      else if (e.type === "place_removed") renderer?.removePlace(e.id);
     });
   } catch (e) {
-    status.value = e instanceof HttpError ? `서버 응답 ${e.status}`
+    connError.value = e instanceof HttpError ? httpErrorText(e)
       : e instanceof StreamEndedError ? "연결이 중간에 끊겼습니다. 다시 시도해 주세요."
       : `연결 실패: ${(e as Error).message}`;
   } finally {
@@ -60,29 +90,54 @@ async function run() {
 <template>
   <main class="layout">
     <section class="panel">
-      <h1>AI 여행 루트 <small>S1a 가짜 데이터</small></h1>
-      <button :disabled="busy || !renderer" @click="run">추천 받기</button>
-      <p class="status" data-testid="status">{{ status }}</p>
-      <ol>
-        <li v-for="p in places" :key="p.id">{{ p.name_ko }} <span class="theme">{{ p.theme }}</span></li>
-      </ol>
+      <h1>AI 여행 루트</h1>
+      <p v-if="loadError" class="status error">{{ loadError }}</p>
+      <ConditionForm v-if="screen === 'form'" v-model="form" :cities="cities" :disabled="busy || !apiBase" @submit="run" />
+      <WaitingPanel v-else :state="state" :conn-error="connError" @back="screen = 'form'" />
     </section>
-    <div ref="mapEl" class="map" />
+    <div class="map-wrap">
+      <div ref="mapEl" class="map" />
+      <p v-if="mapNote" class="map-note">{{ mapNote }}</p>
+    </div>
   </main>
 </template>
 
 <style>
 html, body, #app { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
 .layout { display: flex; height: 100%; }
-.panel { width: 260px; padding: 16px; box-sizing: border-box; overflow-y: auto; }
+.panel { width: 340px; padding: 16px; box-sizing: border-box; overflow-y: auto; }
 .panel h1 { font-size: 18px; margin: 0 0 12px; }
-.panel small { color: #888; font-weight: normal; font-size: 12px; }
-.panel button { padding: 8px 16px; font-size: 15px; }
+.conditions { display: flex; flex-direction: column; gap: 12px; }
+.conditions label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #444; }
+.conditions fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.conditions legend { font-size: 13px; color: #444; margin-bottom: 4px; padding: 0; }
+.conditions input, .conditions select { padding: 6px; font-size: 14px; }
+.chip { padding: 5px 12px; border: 1px solid #bbb; border-radius: 999px; background: #fff; cursor: pointer; font-size: 13px; }
+.chip.on { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+.primary { padding: 10px; font-size: 15px; background: #1a73e8; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+.primary:disabled { background: #9bb8e8; cursor: default; }
+.stages { list-style: none; padding: 0; margin: 0 0 12px; font-size: 13px; color: #999; }
+.stages li::before { content: "○ "; }
+.stages li.done { color: #1a7f37; }
+.stages li.done::before { content: "● "; }
+.stages li.now { color: #1a73e8; font-weight: 600; }
+.stages li.now::before { content: "◐ "; }
 .status { color: #555; }
-.theme { color: #888; font-size: 12px; }
-.map { flex: 1; }
+.status.error { color: #c5221f; }
+.places { padding-left: 20px; }
+.places li { margin-bottom: 10px; }
+.places .name small { color: #888; }
+.places .time { color: #1a73e8; font-variant-numeric: tabular-nums; margin-right: 4px; }
+.places .meta { font-size: 12px; color: #777; }
+.badge { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #fef7e0; color: #8a5a00; }
+.intro { font-size: 13px; margin: 4px 0 0; color: #333; }
+.intro a { font-size: 11px; color: #888; margin-left: 4px; }
+.removed { font-size: 12px; color: #888; }
+.map-wrap { flex: 1; position: relative; }
+.map { position: absolute; inset: 0; }
+.map-note { position: absolute; top: 8px; left: 8px; margin: 0; padding: 6px 10px; background: #fffc; border-radius: 4px; font-size: 13px; }
 @media (max-width: 640px) {
   .layout { flex-direction: column-reverse; }
-  .panel { width: 100%; height: 40%; }
+  .panel { width: 100%; height: 55%; }
 }
 </style>

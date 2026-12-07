@@ -3,6 +3,7 @@ import type { Place } from "./contract";
 
 export interface MapRenderer {
   addPlace(p: Place): void;
+  removePlace(id: string): void;
   clear(): void;
 }
 
@@ -16,23 +17,30 @@ export async function createMapRenderer(
 ): Promise<MapRenderer> {
   if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
   setOptions({ key: opts.apiKey, v: "weekly", language: "ko", region: "JP" });
-  const [{ Map }, { AdvancedMarkerElement, PinElement }] = await Promise.all([
+  const [{ Map: GoogleMap }, { AdvancedMarkerElement, PinElement }] = await Promise.all([
     importLibrary("maps"),
     importLibrary("marker"),
   ]);
-  const map = new Map(el, { center: opts.center, zoom: opts.zoom ?? 13, mapId: opts.mapId });
-  let markers: google.maps.marker.AdvancedMarkerElement[] = [];
+  const map = new GoogleMap(el, { center: opts.center, zoom: opts.zoom ?? 13, mapId: opts.mapId });
+  let markers = new Map<string, google.maps.marker.AdvancedMarkerElement>();
+  let added = 0; // 핀 번호는 도착 순서(방문 순서 번호는 S4 결과 화면)
 
   return {
     addPlace(p) {
-      const pin = new PinElement({ glyphText: String(markers.length + 1) });
-      markers.push(new AdvancedMarkerElement({
+      const pin = new PinElement({ glyphText: String(++added) });
+      markers.set(p.id, new AdvancedMarkerElement({
         map, position: { lat: p.lat, lng: p.lng }, title: p.name_ko, content: pin,
       }));
     },
+    removePlace(id) {
+      const m = markers.get(id);
+      if (m) m.map = null;
+      markers.delete(id);
+    },
     clear() {
       markers.forEach((m) => (m.map = null));
-      markers = [];
+      markers = new Map();
+      added = 0;
     },
   };
 }
