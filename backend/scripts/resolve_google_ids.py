@@ -1,0 +1,529 @@
+"""구글 place_id·위치(30일 캐시) 받기 — S2b 앞부분(D-038·A-2·D-040).
+
+  python -X utf8 scripts/resolve_google_ids.py --phase gallery --dry-run --offline   → DB·구글 없이 할 일·예상 호출 수
+  python -X utf8 scripts/resolve_google_ids.py --phase gallery [--limit 140]          → 갤러리(내 지도) 장소
+  python -X utf8 scripts/match_places.py                                               → 짝짓기·병합
+  python -X utf8 scripts/resolve_google_ids.py --phase others [--limit 140]           → 그 밖의 장소
+  python -X utf8 scripts/resolve_google_ids.py --phase gallery --review                → 수동 확인(1시간 상자)
+
+갤러리 장소: Text Search Pro(id·displayName·location), 핀은 locationBias 힌트. 핀과 구글 위치가 100m 안이고
+  이름이 맞으면 place(origin=mymaps, geom NULL, coord_source=google_cache) + place_geo_cache.
+  100m 초과·이름 다름·결과 없음·애매하면 match_status='manual'로 두고 후보를 seed/mymaps_manual.csv에 적는다.
+  검색이 끝난 행(짝·수동 모두)의 핀 lat·lng는 NULL. displayName은 짝 확인에만 쓰고 저장하지 않는다.
+  수동 결정(decision 열: accept | reject | 다른 place_id)은 다음 --phase gallery 실행 때 반영한다(Place Details Essentials).
+그 밖의 장소: geom 없음 → Text Search Pro(id·displayName·location, 오사카 bbox 안) → place_id + 캐시.
+  geom 있음 → Text Search IDs Only(id만, geom 둘레 150m 사각형 안) → place_id만.
+  받은 place_id를 이미 다른 장소가 갖고 있으면 같은 구글 장소 → 이름이 비슷하면 병합(match_places 규칙), 아니면 목록 출력.
+쿼터: SearchText 하루 150(SKU 무관). --limit(기본 140, 최대 150)만큼만 부르고, 이미 끝난 행은 건너뛰어 나눠 돌린다.
+  --limit은 한 번 실행 기준이다. 같은 날 다시 돌리면 남은 수(150 − 오늘 부른 수)만큼만 준다.
+키: GOOGLE_MAPS_SERVER_KEY(환경변수 또는 backend/.env). 키는 헤더로만 보내고 출력하지 않는다.
+"""
+import argparse
+import csv
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from ingest_common import (BACKEND, CITY, OSAKA_BBOX, distance_m, env_value, in_bbox, place_id,
+                           print_stats)
+from name_match import name_score
+
+SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
+DETAILS_URL = "https://places.googleapis.com/v1/places/{pid}"
+MASK_PRO = "places.id,places.displayName,places.location"  # Text Search Pro
+MASK_IDS = "places.id"                                     # Text Search Essentials (IDs Only)
+MASK_DETAILS = "id,location"                               # Place Details Essentials
+SKU = {MASK_PRO: "search_pro", MASK_IDS: "search_ids"}
+
+DAILY_SEARCH_QUOTA = 150
+DEFAULT_LIMIT = 140
+MATCH_M = 100          # 핀 ↔ 구글 위치 허용 거리(D-038)
+BIAS_RADIUS_M = 500    # 핀 둘레 검색 힌트 반경
+IDS_BOX_M = 150        # IDs Only 검색을 geom 둘레 이 사각형 안으로 제한
+NAME_OK = 60           # [조정] 이름 점수 이상이면 같은 이름으로 본다
+GALLERY_PAGE = 5
+
+SEED = BACKEND / "seed"
+NAMES_CSV = SEED / "mymaps_names.csv"
+MANUAL_CSV = SEED / "mymaps_manual.csv"
+MANUAL_FIELDS = ["map_id", "layer", "name_norm", "candidate_place_id", "reason", "distance_m", "decision"]
+REVIEW_SECONDS = 3600  # 수동 확인 1시간 상자
+PLACE_ID_RE = re.compile(r"[A-Za-z0-9_-]{10,}")
+
+
+# ---------- 구글 Places API (New) ----------
+
+class PlacesError(RuntimeError):
+    def __init__(self, code: int, status: str = ""):
+        super().__init__(f"Places API 오류 {code} {status}".strip())
+        self.code, self.status = code, status
+
+
+def urllib_transport(method, url, headers, body):
+    req = urllib.request.Request(url, data=body.encode("utf-8") if body else None, method=method,
+                                 headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        status = ""
+        try:
+            err = json.load(e).get("error", {})
+            status = f"{err.get('status', '')} {err.get('message', '')[:200]}"  # 구글 메시지엔 키가 없다
+        except (ValueError, AttributeError):
+            pass
+        raise PlacesError(e.code, status) from None
+    except (urllib.error.URLError, TimeoutError) as e:
+        raise PlacesError(0, f"NETWORK {getattr(e, 'reason', e)}") from None
+
+
+class PlacesClient:
+    def __init__(self, api_key: str, transport=urllib_transport):
+        self._key = api_key
+        self._transport = transport
+        self.calls: dict[str, int] = {}
+
+    def __repr__(self):
+        return f"PlacesClient(calls={self.calls})"
+
+    def _count(self, sku):
+        self.calls[sku] = self.calls.get(sku, 0) + 1
+
+    def _headers(self, mask):
+        return {"Content-Type": "application/json", "X-Goog-Api-Key": self._key, "X-Goog-FieldMask": mask}
+
+    def search(self, text, mask, *, bias=None, restriction=None, page_size=1, language="ja"):
+        body = {"textQuery": text, "pageSize": page_size, "languageCode": language, "regionCode": "JP"}
+        if bias:
+            body["locationBias"] = bias
+        if restriction:
+            body["locationRestriction"] = restriction
+        self._count(SKU[mask])
+        data = self._transport("POST", SEARCH_URL, self._headers(mask), json.dumps(body, ensure_ascii=False))
+        return data.get("places", [])
+
+    def get_location(self, pid):
+        """30일 캐시 재조회·수동 확정용. Place Details Essentials(id·location)."""
+        self._count("details_essentials")
+        data = self._transport("GET", DETAILS_URL.format(pid=pid), self._headers(MASK_DETAILS), None)
+        loc = data["location"]
+        return loc["latitude"], loc["longitude"]
+
+
+def circle(lat, lng, radius_m):
+    return {"circle": {"center": {"latitude": lat, "longitude": lng}, "radius": float(radius_m)}}
+
+
+def rect_around(lat, lng, half_m):
+    import math
+
+    dlat = half_m / 111_000
+    dlng = half_m / (111_000 * math.cos(math.radians(lat)))
+    return {"rectangle": {"low": {"latitude": lat - dlat, "longitude": lng - dlng},
+                          "high": {"latitude": lat + dlat, "longitude": lng + dlng}}}
+
+
+def bbox_rect(b=OSAKA_BBOX):
+    return {"rectangle": {"low": {"latitude": b["min_lat"], "longitude": b["min_lng"]},
+                          "high": {"latitude": b["max_lat"], "longitude": b["max_lng"]}}}
+
+
+def _loc(p):
+    loc = p.get("location") or {}
+    return loc.get("latitude"), loc.get("longitude")
+
+
+def _display(p):
+    return (p.get("displayName") or {}).get("text")
+
+
+# ---------- 판정(순수 함수) ----------
+
+def judge_gallery(pin, our_names, results):
+    """반환: status(matched|manual)·reason·google_place_id·lat·lng(캐시용)·distance_m. displayName은 담지 않는다."""
+    out = {"status": "manual", "reason": "no_result", "google_place_id": None,
+           "lat": None, "lng": None, "distance_m": None}
+    if not results:
+        return out
+    scored = []
+    for p in results:
+        lat, lng = _loc(p)
+        dist = distance_m(pin[0], pin[1], lat, lng) if pin and pin[0] is not None and lat is not None else None
+        scored.append((p, lat, lng, dist, name_score(our_names, [_display(p)])))
+    top, lat, lng, dist, score = scored[0]
+    out.update(google_place_id=top["id"], lat=lat, lng=lng,
+               distance_m=None if dist is None else round(dist, 1))
+    if dist is None:
+        out["reason"] = "no_pin"
+    elif dist > MATCH_M:
+        out["reason"] = "far"
+    elif score < NAME_OK:
+        out["reason"] = "name"
+    elif any(d is not None and d <= MATCH_M and s >= NAME_OK and s >= score and p["id"] != top["id"]
+             for p, _, _, d, s in scored[1:]):
+        out["reason"] = "ambiguous"
+    else:
+        out.update(status="matched", reason="ok")
+    return out
+
+
+def judge_other(our_names, results):
+    """geom 없는 장소: 첫 결과가 오사카 bbox 안이고 이름이 맞을 때만."""
+    out = {"google_place_id": None, "lat": None, "lng": None}
+    if results:
+        top = results[0]
+        lat, lng = _loc(top)
+        if in_bbox(lat, lng) and name_score(our_names, [_display(top)]) >= NAME_OK:
+            out.update(google_place_id=top["id"], lat=lat, lng=lng)
+    return out
+
+
+def gallery_place_row(names, decision):
+    gid = decision["google_place_id"]
+    return {"id": place_id("mm", gid), "city": CITY, "name_ja": names.get("name_ja") or None,
+            "name_en": names.get("name_en") or None, "coord_source": "google_cache", "origin": "mymaps",
+            "is_community_pick": True, "lesser_known": False, "google_place_id": gid}
+
+
+def mymaps_update(row, decision, place_id=None):
+    return {"map_id": row["map_id"], "layer": row["layer"], "name_norm": row["name_norm"],
+            "match_status": decision["status"], "place_id": place_id, "lat": None, "lng": None}
+
+
+def manual_candidate(row, decision):
+    d = decision.get("distance_m")
+    return {"map_id": row["map_id"], "layer": row["layer"], "name_norm": row["name_norm"],
+            "candidate_place_id": decision.get("google_place_id") or "", "reason": decision["reason"],
+            "distance_m": "" if d is None else str(round(d)), "decision": ""}
+
+
+def decision_place_id(c):
+    """수동 결정 → 쓸 place_id, 'reject', 또는 None(아직 안 정함)."""
+    d = (c.get("decision") or "").strip()
+    if not d:
+        return None
+    if d == "reject":
+        return "reject"
+    if d == "accept":
+        return c.get("candidate_place_id") or None
+    return d
+
+
+def plan(gallery, nogeom, geom, phase, limit=DEFAULT_LIMIT):
+    if limit > DAILY_SEARCH_QUOTA:
+        raise ValueError(f"--limit은 SearchText 하루 쿼터 {DAILY_SEARCH_QUOTA} 이하여야 합니다.")
+    out = {"gallery": [], "nogeom": [], "geom": []}
+    if phase == "gallery":
+        out["gallery"] = gallery[:limit]
+        total = len(gallery)
+    else:
+        out["nogeom"] = nogeom[:limit]
+        out["geom"] = geom[:max(0, limit - len(out["nogeom"]))]
+        total = len(nogeom) + len(geom)
+    out["calls"] = {"search_pro": len(out["gallery"]) + len(out["nogeom"]), "search_ids": len(out["geom"])}
+    out["left"] = total - sum(out["calls"].values())
+    return out
+
+
+# ---------- 파일 ----------
+
+def load_names(path=NAMES_CSV):
+    with Path(path).open(encoding="utf-8") as f:
+        return {(r["map_id"], r["layer"], r["name_norm"]): r for r in csv.DictReader(f)}
+
+
+def load_manual(path=MANUAL_CSV):
+    path = Path(path)
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def save_manual(path, rows):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=MANUAL_FIELDS)
+        w.writeheader()
+        w.writerows(rows)
+
+
+def _key(r):
+    return (r["map_id"], r["layer"], r["name_norm"])
+
+
+def upsert_manual(path, cand):
+    rows = [r for r in load_manual(path) if _key(r) != _key(cand)]
+    save_manual(path, rows + [cand])
+
+
+# ---------- DB ----------
+
+GALLERY_SQL = """
+SELECT map_id, layer, name_norm, name, lat, lng FROM mymaps_row
+WHERE match_status = 'pending' ORDER BY map_id, layer, name_norm
+"""
+OTHERS_SQL = """
+SELECT id, name_ja, name_en, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lng FROM place
+WHERE active AND city = %s AND google_place_id IS NULL AND NOT is_community_pick
+ORDER BY id
+"""
+MANUAL_ROWS_SQL = "SELECT map_id, layer, name_norm, name FROM mymaps_row WHERE match_status = 'manual'"
+HOLDER_SQL = """
+SELECT COALESCE(merged_into, id) FROM place WHERE google_place_id = %(gid)s OR id = %(id)s
+ORDER BY (google_place_id = %(gid)s) DESC NULLS LAST LIMIT 1
+"""
+INSERT_GALLERY_SQL = """
+INSERT INTO place (id, city, name_ja, name_en, geom, coord_source, origin, is_community_pick,
+                   lesser_known, google_place_id, updated_at)
+VALUES (%(id)s, %(city)s, %(name_ja)s, %(name_en)s, NULL, %(coord_source)s, %(origin)s,
+        %(is_community_pick)s, %(lesser_known)s, %(google_place_id)s, now())
+"""
+# 이미 있는 장소가 같은 구글 장소면 갤러리 장소가 된다 → 위치는 구글 캐시만(D-038).
+MARK_COMMUNITY_SQL = """
+UPDATE place SET is_community_pick = true, lesser_known = false, geom = NULL,
+       coord_source = 'google_cache', name_ja = COALESCE(name_ja, %(name_ja)s),
+       name_en = COALESCE(name_en, %(name_en)s), updated_at = now()
+WHERE id = %(id)s
+"""
+UPSERT_CACHE_SQL = """
+INSERT INTO place_geo_cache (google_place_id, lat, lng, fetched_at) VALUES (%(gid)s, %(lat)s, %(lng)s, now())
+ON CONFLICT (google_place_id) DO UPDATE SET lat = EXCLUDED.lat, lng = EXCLUDED.lng, fetched_at = now()
+"""
+UPDATE_MYMAPS_SQL = """
+UPDATE mymaps_row SET match_status = %(match_status)s, place_id = %(place_id)s, lat = NULL, lng = NULL
+WHERE map_id = %(map_id)s AND layer = %(layer)s AND name_norm = %(name_norm)s
+"""
+SET_GID_SQL = """
+UPDATE place SET google_place_id = %(gid)s,
+       coord_source = CASE WHEN %(cache)s THEN 'google_cache' ELSE coord_source END, updated_at = now()
+WHERE id = %(id)s
+"""
+
+
+def save_gallery_place(cur, names, decision):
+    """갤러리 장소를 만들거나(같은 구글 장소가 이미 있으면 그 장소를 갤러리 장소로) 캐시를 넣는다. 반환 place id."""
+    p = gallery_place_row(names, decision)
+    holder = cur.execute(HOLDER_SQL, {"gid": p["google_place_id"], "id": p["id"]}).fetchone()
+    if holder:
+        cur.execute(MARK_COMMUNITY_SQL, {**p, "id": holder[0]})
+        pid = holder[0]
+    else:
+        cur.execute(INSERT_GALLERY_SQL, p)
+        pid = p["id"]
+    cur.execute(UPSERT_CACHE_SQL, {"gid": p["google_place_id"], "lat": decision["lat"], "lng": decision["lng"]})
+    return pid
+
+
+def run_gallery(conn, client, names, todo, manual_path, stats):
+    for row in todo:
+        our = names.get(_key(row), {})
+        query = our.get("name_ja") or row["name"]
+        pin = (row["lat"], row["lng"])
+        bias = circle(row["lat"], row["lng"], BIAS_RADIUS_M) if row["lat"] is not None else bbox_rect()
+        results = client.search(query, MASK_PRO, bias=bias, page_size=GALLERY_PAGE)
+        d = judge_gallery(pin, [our.get("name_ja"), our.get("name_en"), row["name"]], results)
+        del results  # displayName은 여기서 버린다
+        if d["status"] == "manual":  # CSV를 먼저(쓰기 실패 시 DB는 pending으로 남아 다음에 다시)
+            upsert_manual(manual_path, manual_candidate(row, d))
+        with conn.transaction(), conn.cursor() as cur:
+            pid = save_gallery_place(cur, our, d) if d["status"] == "matched" else None
+            cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, d, pid))
+        stats[d["status"]] = stats.get(d["status"], 0) + 1
+
+
+def apply_manual(conn, client, names, manual_path):
+    """수동 결정 반영. accept·다른 place_id → Place Details Essentials로 위치 → 갤러리 장소."""
+    stats = {"accepted": 0, "rejected": 0, "undecided": 0}
+    with conn.cursor() as cur:
+        waiting = {(r[0], r[1], r[2]): r[3] for r in cur.execute(MANUAL_ROWS_SQL).fetchall()}
+    manual = load_manual(manual_path)
+    missing = len(set(waiting) - {_key(c) for c in manual})
+    if missing:
+        print(f"[resolve] 경고: DB의 manual {missing}건이 {manual_path.name}에 없습니다(다른 폴더에서 실행했나 확인).")
+    for c in manual:
+        if _key(c) not in waiting:
+            continue
+        gid = decision_place_id(c)
+        row = dict(zip(("map_id", "layer", "name_norm"), _key(c)))
+        if gid is None:
+            stats["undecided"] += 1
+            continue
+        if gid == "reject":
+            with conn.transaction(), conn.cursor() as cur:
+                cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, {"status": "rejected"}))
+            stats["rejected"] += 1
+            continue
+        try:
+            lat, lng = client.get_location(gid)
+        except PlacesError as e:
+            if e.code != 404:
+                raise
+            print(f"[resolve] 수동 결정의 place_id를 구글에서 못 찾음(건너뜀, CSV 고치기): {c['name_norm']}")
+            stats["undecided"] += 1
+            continue
+        d = {"status": "matched", "google_place_id": gid, "lat": lat, "lng": lng}
+        with conn.transaction(), conn.cursor() as cur:
+            pid = save_gallery_place(cur, names.get(_key(c), {}), d)
+            cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, d, pid))
+        stats["accepted"] += 1
+    return stats
+
+
+def handle_same_google_place(cur, place, holder_id):
+    """이미 다른 장소가 같은 place_id를 가짐 → 이름이 비슷하면 병합, 아니면 목록 출력."""
+    import match_places as mp
+
+    rows = mp.fetch_places(cur, [place["id"], holder_id])
+    holder = next(r for r in rows if r["id"] == holder_id)
+    score = name_score([place["name_ja"], place["name_en"]], [holder["name_ja"], holder["name_en"]])
+    clash = any(len({r[k] for r in rows if r[k]}) > 1 for k in mp.EXTERNAL_IDS)
+    if score >= mp.NEAR_MERGE and not clash:  # match_places 자동 병합과 같은 기준
+        plan = mp.merge_ids(cur, [place["id"], holder_id])
+        print(f"[resolve] 같은 구글 장소 병합: 남김 {plan['survivor']} ← {', '.join(plan['losers'])}")
+        return "merged"
+    print(f"[resolve] 같은 구글 장소지만 자동 병합 안 함(수동 확인): {place['id']} ↔ {holder_id} "
+          f"(이름 점수 {score:.0f}{', 외부 ID 충돌' if clash else ''})")
+    return "conflict"
+
+
+def run_others(conn, client, todo_nogeom, todo_geom, stats):
+    for place, mask in [(p, MASK_PRO) for p in todo_nogeom] + [(p, MASK_IDS) for p in todo_geom]:
+        query = place["name_ja"] or place["name_en"]
+        if mask == MASK_PRO:
+            d = judge_other([place["name_ja"], place["name_en"]],
+                            client.search(query, MASK_PRO, restriction=bbox_rect()))
+        else:
+            res = client.search(query, MASK_IDS, restriction=rect_around(place["lat"], place["lng"], IDS_BOX_M))
+            d = {"google_place_id": res[0]["id"] if res else None}
+        gid = d["google_place_id"]
+        if not gid:
+            print(f"[resolve] 못 찾음(다음 실행에서 다시 검색): {place['id']} {query}")
+            stats["not_found"] = stats.get("not_found", 0) + 1
+            continue
+        with conn.transaction(), conn.cursor() as cur:
+            holder = cur.execute(HOLDER_SQL, {"gid": gid, "id": ""}).fetchone()
+            if holder and holder[0] != place["id"]:
+                kind = handle_same_google_place(cur, place, holder[0])
+                stats[kind] = stats.get(kind, 0) + 1
+                continue
+            cache = mask == MASK_PRO
+            cur.execute(SET_GID_SQL, {"gid": gid, "cache": cache, "id": place["id"]})
+            if cache:
+                cur.execute(UPSERT_CACHE_SQL, {"gid": gid, "lat": d["lat"], "lng": d["lng"]})
+        kind = "cached" if cache else "ids_only"
+        stats[kind] = stats.get(kind, 0) + 1
+
+
+# ---------- 수동 확인 CLI ----------
+
+def review(names, manual_path, seconds=REVIEW_SECONDS, ask=input):
+    rows = load_manual(manual_path)
+    start = time.monotonic()
+    pending = [r for r in rows if not r["decision"]]
+    for i, r in enumerate(pending):
+        if time.monotonic() - start > seconds:
+            print(f"[review] 1시간 상자 끝. 남은 {len(pending) - i}건:")
+            for x in pending[i:]:
+                print(f"  {x['name_norm']} ({x['reason']})")
+            break
+        our = names.get(_key(r), {})
+        link = (f"https://www.google.com/maps/place/?q=place_id:{r['candidate_place_id']}"
+                if r["candidate_place_id"] else "(후보 없음)")
+        print(f"\n[{i + 1}/{len(pending)}] {r['name_norm']} / {our.get('name_ja')} / {our.get('name_en')}")
+        print(f"  사유 {r['reason']} · 핀과 거리 {r['distance_m'] or '-'}m · 후보 {link}")
+        ans = ask("  y=후보 맞음, n=버림, s=건너뜀, 또는 올바른 place_id 붙여넣기 > ").strip()
+        if ans == "y" and r["candidate_place_id"]:
+            r["decision"] = "accept"
+        elif ans == "n":
+            r["decision"] = "reject"
+        elif PLACE_ID_RE.fullmatch(ans):
+            r["decision"] = ans
+        save_manual(manual_path, rows)
+    print("[review] 결정은 다음 --phase gallery 실행 때 DB에 반영됩니다.")
+
+
+# ---------- 실행 ----------
+
+def parse_args(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--phase", choices=("gallery", "others"), required=True)
+    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="이번 실행 SearchText 최대 호출 수(≤150)")
+    ap.add_argument("--dry-run", action="store_true", help="구글 호출·DB 쓰기 없이 할 일·예상 호출 수")
+    ap.add_argument("--offline", action="store_true", help="--dry-run에서 DB도 읽지 않음(갤러리=seed CSV 48곳)")
+    ap.add_argument("--review", action="store_true", help="갤러리 수동 확인(1시간 상자, 구글·DB 안 씀)")
+    ap.add_argument("--manual-csv", type=Path, default=MANUAL_CSV)
+    return ap.parse_args(argv)
+
+
+def print_plan(p, phase, manual_ready=0):
+    print_stats(f"resolve {phase} 계획", {"갤러리": len(p["gallery"]), "위치없음": len(p["nogeom"]),
+                                          "위치있음": len(p["geom"]), "다음으로_미룸": p["left"]})
+    print(f"[resolve] 예상 호출: SearchText Pro {p['calls']['search_pro']} · SearchText IDs Only "
+          f"{p['calls']['search_ids']} · Place Details Essentials(수동 확정) {manual_ready} "
+          f"(SearchText 합계 {sum(p['calls'].values())}/하루 {DAILY_SEARCH_QUOTA})")
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    names = load_names()
+    if args.review:
+        review(names, args.manual_csv)
+        return
+    if args.dry_run and args.offline:
+        if args.phase == "others":
+            print("[resolve] others 단계는 DB의 place 목록이 필요합니다(--offline 불가).")
+            return
+        gallery = [{"map_id": k[0], "layer": k[1], "name_norm": k[2]} for k in names]
+        ready = sum(decision_place_id(c) not in (None, "reject") for c in load_manual(args.manual_csv))
+        print("[resolve] --offline: 갤러리 = seed/mymaps_names.csv 48곳을 모두 pending으로 가정")
+        print_plan(plan(gallery, [], [], "gallery", args.limit), "gallery", ready)
+        return
+
+    from psycopg.rows import dict_row, tuple_row
+
+    from app.db import connect
+
+    with connect() as conn:
+        conn.row_factory = dict_row
+        with conn.cursor() as cur:
+            gallery = cur.execute(GALLERY_SQL).fetchall() if args.phase == "gallery" else []
+            others = cur.execute(OTHERS_SQL, [CITY]).fetchall() if args.phase == "others" else []
+            waiting = {(r["map_id"], r["layer"], r["name_norm"]) for r in cur.execute(MANUAL_ROWS_SQL)}
+        nogeom = [o for o in others if o["lat"] is None]
+        geom = [o for o in others if o["lat"] is not None]
+        p = plan(gallery, nogeom, geom, args.phase, args.limit)
+        ready = sum(_key(c) in waiting and decision_place_id(c) not in (None, "reject")
+                    for c in load_manual(args.manual_csv)) if args.phase == "gallery" else 0
+        print_plan(p, args.phase, ready)
+        conn.commit()
+        if args.dry_run:
+            return
+        # autocommit: 읽기가 암묵 트랜잭션을 열지 않아, 행마다의 conn.transaction()이 바로 커밋된다(중간에 멈춰도 진행분 저장)
+        conn.autocommit = True
+        conn.row_factory = tuple_row  # 아래 쓰기 단계는 튜플로 읽는다
+        client = PlacesClient(env_value("GOOGLE_MAPS_SERVER_KEY"))
+        stats = {}
+        try:
+            if args.phase == "gallery":
+                print_stats("resolve 수동 반영", apply_manual(conn, client, names, args.manual_csv))
+                run_gallery(conn, client, names, p["gallery"], args.manual_csv, stats)
+            else:
+                run_others(conn, client, p["nogeom"], p["geom"], stats)
+        except PlacesError as e:
+            hint = "쿼터 소진 — 한국 17시 이후 같은 명령으로 이어서" if e.code == 429 else "키·API 설정·네트워크 확인"
+            print(f"[resolve] 중단: {e} — 끝난 행은 저장됨. {hint}.")
+            raise SystemExit(1)
+        finally:
+            print_stats(f"resolve {args.phase} 처리", stats)
+            print_stats("resolve 실제 호출", client.calls)
+        if p["left"]:
+            print(f"[resolve] 남은 {p['left']}곳은 다음 실행(쿼터 초기화 뒤)에서 이어집니다.")
+
+
+if __name__ == "__main__":
+    main()

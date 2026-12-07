@@ -1,0 +1,28 @@
+{
+  "_note": "S2b --sample dry-run용 가짜 입력. 이름은 실제 장소를 흉내 냈지만 좌표·거리·ID는 모두 지어낸 값(갤러리 핀·구글 값 아님).",
+  "now": "2026-12-07T00:00:00+00:00",
+  "places": [
+    {"id": "pl_mm_a", "origin": "mymaps", "name_ja": "通天閣", "name_en": "Tsutenkaku Tower", "google_place_id": "FAKE_G1",
+     "is_community_pick": true, "coord_source": "google_cache", "has_geom": false},
+    {"id": "pl_wv_a", "origin": "wikivoyage", "name_ja": null, "name_en": "Tsutenkaku", "wikivoyage_key": "FAKE_Q1",
+     "in_wikivoyage": true, "area": null, "theme": "sight", "coord_source": "wikivoyage", "has_geom": true},
+    {"id": "pl_mm_b", "origin": "mymaps", "name_ja": "黒門市場", "name_en": "Kuromon Market", "google_place_id": "FAKE_G2",
+     "is_community_pick": true, "coord_source": "google_cache", "has_geom": false},
+    {"id": "pl_wv_b", "origin": "wikivoyage", "name_ja": null, "name_en": "Kuromon Ichiba Market", "wikivoyage_key": "FAKE_Q2",
+     "in_wikivoyage": true, "area": "Minami", "theme": "food", "coord_source": "wikivoyage", "has_geom": true},
+    {"id": "pl_ov_a", "origin": "overture", "name_ja": "喫茶サンプル", "name_en": null, "gers_id": "FAKE_X1",
+     "theme": "cafe", "coord_source": "overture", "has_geom": true, "lesser_known": true},
+    {"id": "pl_ov_b", "origin": "overture", "name_ja": "食堂サンプル", "name_en": null, "gers_id": "FAKE_X2",
+     "theme": "food", "coord_source": "overture", "has_geom": true, "lesser_known": true}
+  ],
+  "pairs": [["pl_mm_a", "pl_wv_a", 40.0], ["pl_mm_b", "pl_wv_b", 60.0], ["pl_ov_a", "pl_ov_b", 30.0]],
+  "geo_cache": [
+    {"google_place_id": "FAKE_G1", "fetched_at": "2026-11-01T00:00:00+00:00"},
+    {"google_place_id": "FAKE_G2", "fetched_at": "2026-12-01T00:00:00+00:00"}
+  ],
+  "mymaps_rows": [
+    {"name_norm": "츠텐카쿠", "match_status": "matched", "has_pin": false, "retrieved_at": "2026-12-01T00:00:00+00:00"},
+    {"name_norm": "쿠로몬시장", "match_status": "pending", "has_pin": true, "retrieved_at": "2026-11-01T00:00:00+00:00"},
+    {"name_norm": "도톤보리", "match_status": "manual", "has_pin": false, "retrieved_at": "2026-12-01T00:00:00+00:00"}
+  ]
+}
