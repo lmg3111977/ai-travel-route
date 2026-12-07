@@ -82,7 +82,8 @@ class City(BaseModel):
 
 class ErrorCode(StrEnum):
     RATE_LIMITED = "RATE_LIMITED"            # 429, 스트림 열기 전
-    DAILY_CAP = "DAILY_CAP"                  # 429, 스트림 열기 전
+    DAILY_CAP = "DAILY_CAP"                  # 429, 스트림 열기 전(서비스 일일 상한·구글 호출 카운터)
+    BOT_CHECK_FAILED = "BOT_CHECK_FAILED"    # 403, 스트림 열기 전(Turnstile 실패·토큰 없음, S5)
     INVALID_REQUEST = "INVALID_REQUEST"      # 422
     NOT_ENOUGH_CANDIDATES = "NOT_ENOUGH_CANDIDATES"
     UPSTREAM_TIMEOUT = "UPSTREAM_TIMEOUT"    # 서버 마감 50초

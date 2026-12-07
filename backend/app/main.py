@@ -1,21 +1,23 @@
 import asyncio
+import hmac
 import logging
 import os
 from collections.abc import AsyncIterable
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app import llm, pipeline, routing
-from app.contract import City, ErrorCode, ErrorEvent, RouteRequest, jst_today
+from app import guard, jobs, llm, pipeline, routing
+from app.contract import City, ErrorCode, ErrorEvent, RouteRequest
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import FakeStatusChecker, GooglePlaceStatus
 
-DEFAULT_DAILY_REC_CAP = 15
 PIPELINE_MODEL = "haiku"  # D-041
 
 logging.basicConfig(level=logging.INFO)
@@ -96,43 +98,119 @@ async def cities(svc: pipeline.Services = Depends(get_services)) -> list[City]:
     return [City(code=c.code, name_ko=c.name_ko, bbox=c.bbox, start_points=c.start_points) for c in rows]
 
 
-class DailyCapExceeded(Exception):
-    pass
+class Refused(Exception):
+    """스트림을 열기 전 거절(429·403). 본문은 스트림 안 error 이벤트와 같은 모양."""
+
+    def __init__(self, status: int, code: ErrorCode, hint: str) -> None:
+        self.status, self.code, self.hint = status, code, hint
 
 
-# rec_log 저장이 계속 실패해도 상한이 열리지 않게 프로세스 안에서도 센다(JST 날짜별, DB 계산과 같은 조건)
-_local_count: dict = {"day": None, "n": 0}
+@app.exception_handler(Refused)
+async def refused(request: Request, exc: Refused) -> JSONResponse:
+    return error_response(exc.status, exc.code, exc.hint)
 
 
-def _local_today() -> dict:
-    today = jst_today()
-    if _local_count["day"] != today:
-        _local_count.update(day=today, n=0)
-    return _local_count
+@lru_cache(maxsize=1)
+def get_guard() -> guard.Guard:
+    return guard.build_guard(os.environ)
 
 
-def _count_local(rec: dict) -> None:
-    if not rec["is_test"] and rec["model"] != "fake" and rec["meta"]["llm_calls"] > 0:
-        _local_today()["n"] += 1
+get_guard()  # Cloud Run에서 TURNSTILE_SECRET이 비면 서버 시작에서 멈춘다
+
+GOOGLE_CAP_HINT = "지도 서비스의 하루 사용량을 다 썼습니다. 한국 시간 오후 4~5시(미국 서부 자정)에 다시 열립니다"
 
 
-async def check_daily_cap(svc: pipeline.Services = Depends(get_services)) -> None:
-    """전역 일일 상한(실제 Claude 호출만, 시험 호출 is_test는 따로 센다 A-1). 스트림을 열기 전에 검사한다.
-    동시 요청이 겹치면 한두 번 넘을 수 있다 — 원자적 카운터는 S5(rate_limit)."""
-    if svc.llm_label == "fake":
-        return
-    cap = int(os.environ.get("DAILY_REC_CAP", DEFAULT_DAILY_REC_CAP))
-    if max(_local_today()["n"], await asyncio.to_thread(svc.repo.count_service_recs_today)) >= cap:
-        raise DailyCapExceeded
+@dataclass
+class Admission:
+    req: RouteRequest
+    rec_day: datetime
+    google_day: datetime
+    rec: int = 0       # global:rec에 잡은 수
+    place: int = 0     # google:place에 미리 잡은 최악 값
+    routes: int = 0    # google:routes에 미리 잡은 최악 값
 
 
-@app.exception_handler(DailyCapExceeded)
-async def daily_cap(request: Request, exc: DailyCapExceeded) -> JSONResponse:
-    return error_response(429, ErrorCode.DAILY_CAP, "오늘 추천 횟수를 다 썼습니다. 내일 다시 시도해 주세요")
+def _give_back(g: guard.Guard, adm: Admission, rec_n: int, place_n: int, routes_n: int) -> None:
+    for key, day, n in (("global:rec", adm.rec_day, rec_n), ("google:place", adm.google_day, place_n),
+                        ("google:routes", adm.google_day, routes_n)):
+        if n > 0:
+            try:
+                g.limiter.give_back(key, day, n)
+            except Exception:
+                logging.getLogger(__name__).warning("카운터 돌려주기 실패(%s)", key, exc_info=True)
 
 
-@app.post("/api/routes", response_class=EventSourceResponse, dependencies=[Depends(check_daily_cap)],
-          responses={422: {}, 429: {}})
-async def routes(req: RouteRequest, svc: pipeline.Services = Depends(get_services)) -> AsyncIterable[ServerSentEvent]:
-    async for event in pipeline.run_route(req, svc, on_finish=_count_local):
-        yield sse(event)
+async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = Depends(get_services),
+                g: guard.Guard = Depends(get_guard)) -> Admission:
+    """스트림 열기 전 검사: IP 속도 제한(429 RATE_LIMITED) → Turnstile(403 BOT_CHECK_FAILED) →
+    서비스 일일 상한(실제 Claude일 때만, 429 DAILY_CAP) → 구글 호출 카운터(실제 구글일 때만, 429 DAILY_CAP)."""
+    now = datetime.now(timezone.utc)
+    take = lambda key, day, n, cap: asyncio.to_thread(g.limiter.take, key, day, n, cap)  # noqa: E731
+    ip = guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
+    if not await take(guard.ip_key(ip), guard.hour_start(now), 1, g.ip_cap):
+        raise Refused(429, ErrorCode.RATE_LIMITED, "요청이 너무 잦습니다. 한 시간쯤 뒤에 다시 시도해 주세요")
+    if g.turnstile and not (req.turnstile_token and await g.turnstile.verify(req.turnstile_token, ip)):
+        raise Refused(403, ErrorCode.BOT_CHECK_FAILED, "자동 요청 확인에 실패했습니다. 확인 상자를 다시 체크해 주세요")
+    adm = Admission(req=req, rec_day=guard.jst_day_start(now), google_day=guard.la_day_start(now))
+    if svc.llm_label != "fake":
+        if not await take("global:rec", adm.rec_day, 1, g.daily_rec_cap):
+            raise Refused(429, ErrorCode.DAILY_CAP, "오늘 추천 횟수를 다 썼습니다. 내일(한국 시간 자정 이후) 다시 시도해 주세요")
+        adm.rec = 1
+    wants = (("google:place", guard.PLACE_PER_REQUEST if getattr(svc.status, "real_calls", False) else 0,
+              g.google_place_cap),
+             ("google:routes", guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0,
+              g.google_routes_cap))
+    for key, n, cap in wants:
+        if n and not await take(key, adm.google_day, n, cap):
+            await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.place, adm.routes)
+            raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT)
+        setattr(adm, key.split(":")[1], n)
+    return adm
+
+
+def _release_unused(g: guard.Guard, svc: pipeline.Services, adm: Admission, rec: dict) -> None:
+    """끝난 요청의 rec_log 행으로 미리 잡은 몫 중 안 쓴 만큼 돌려준다. Claude를 안 불렀으면(후보 부족 등) 일일 상한도."""
+    if not rec:
+        return  # 결과를 모르면 잡은 그대로 둔다(넘치는 쪽보다 모자라는 쪽)
+    walk = rec["meta"]["walk_calls"] if getattr(svc.walker, "real_calls", False) else 0
+    _give_back(g, adm, adm.rec if rec["meta"]["llm_calls"] == 0 else 0,
+               adm.place - (rec["google_calls"] - walk) if adm.place else 0,
+               adm.routes - walk if adm.routes else 0)
+
+
+@app.post("/api/routes", response_class=EventSourceResponse, responses={403: {}, 422: {}, 429: {}})
+async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depends(get_services),
+                 g: guard.Guard = Depends(get_guard)) -> AsyncIterable[ServerSentEvent]:
+    finished: dict = {}
+    try:
+        async for event in pipeline.run_route(adm.req, svc, on_finish=finished.update):
+            yield sse(event)
+    finally:
+        # 연결이 끊겨 이 생성기가 취소돼도 돌려주기는 끝까지 한다(pipeline의 rec_log 저장과 같은 방식)
+        task = asyncio.create_task(asyncio.to_thread(_release_unused, g, svc, adm, finished))
+        try:
+            await asyncio.shield(task)
+        except (asyncio.CancelledError, Exception):
+            pass
+
+
+def require_job_secret(x_job_secret: str = Header(default="")) -> None:
+    """Cloud Scheduler가 보내는 공유 비밀 헤더. JOB_SECRET이 비어 있으면 항상 거절(닫힌 쪽으로)."""
+    secret = os.environ.get("JOB_SECRET", "")
+    if not secret or not hmac.compare_digest(x_job_secret.encode(), secret.encode()):
+        raise HTTPException(401, "unauthorized")
+
+
+@lru_cache(maxsize=1)
+def get_job_deps() -> tuple[jobs.JobStore, jobs.Locator | None]:
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise HTTPException(503, "DATABASE_URL이 없어 매일 작업을 할 수 없습니다")
+    live = os.environ.get("GOOGLE_MODE", "fake") == "live"
+    return jobs.DbJobStore(url), jobs.GoogleLocator(os.environ["GOOGLE_MAPS_SERVER_KEY"]) if live else None
+
+
+@app.post("/internal/jobs/daily", dependencies=[Depends(require_job_secret)], include_in_schema=False)
+async def daily_job(deps=Depends(get_job_deps), g: guard.Guard = Depends(get_guard)) -> dict:
+    store, locator = deps
+    return await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap)

@@ -85,9 +85,6 @@ class RecordingRepo:
         self.recs.append(rec)
         self.inner.save_rec_log(rec)
 
-    def count_service_recs_today(self):
-        return self.inner.count_service_recs_today()
-
 
 def env_value(name: str) -> str | None:
     value = os.environ.get(name, "").strip()

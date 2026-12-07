@@ -18,16 +18,11 @@ from datetime import datetime, timedelta
 from ingest_common import BACKEND, env_value, print_stats
 from resolve_google_ids import PlacesClient, PlacesError
 
-REFRESH_AFTER_DAYS = 27  # [조정] 30일 전에 여유를 두고 재조회
-MAX_DAYS = 30            # 구글 서비스 약관 B.14.3·D-025
+# 대상 계산·SQL은 매일 작업(app/jobs.py, S5 Cloud Scheduler)과 같이 쓴다
+from app.jobs import (CACHE_SQL, DELETE_CACHE_SQL, MAX_DAYS, NULL_PINS_SQL, REFRESH_AFTER_DAYS,  # noqa: F401
+                      UPDATE_CACHE_SQL, refresh_targets)
 DEFAULT_LIMIT = 140
 SAMPLE = BACKEND / "tests" / "fixtures" / "s2b_sample.json"
-
-
-def refresh_targets(cache_rows, now):
-    refresh = [r for r in cache_rows if now - r["fetched_at"] > timedelta(days=REFRESH_AFTER_DAYS)]
-    overdue = [r for r in refresh if now - r["fetched_at"] > timedelta(days=MAX_DAYS)]
-    return {"refresh": refresh, "overdue": overdue}
 
 
 def pin_expiry_targets(mymaps_rows, now):
@@ -76,7 +71,6 @@ def refresh(client, targets, limit):
 
 # ---------- DB ----------
 
-CACHE_SQL = "SELECT google_place_id, fetched_at FROM place_geo_cache ORDER BY fetched_at"
 MYMAPS_SQL = """
 SELECT map_id, layer, name_norm, match_status, retrieved_at, (lat IS NOT NULL OR lng IS NOT NULL) AS has_pin
 FROM mymaps_row
@@ -93,12 +87,6 @@ SELECT
 """
 STAT_KEYS = ("searched_with_pin", "expired_pins", "gallery_with_geom", "cache_over_30d",
              "google_cache_without_cache")
-UPDATE_CACHE_SQL = "UPDATE place_geo_cache SET lat = %s, lng = %s, fetched_at = now() WHERE google_place_id = %s"
-DELETE_CACHE_SQL = "DELETE FROM place_geo_cache WHERE google_place_id = %s"
-NULL_PINS_SQL = """
-UPDATE mymaps_row SET lat = NULL, lng = NULL
-WHERE (lat IS NOT NULL OR lng IS NOT NULL) AND retrieved_at + interval '30 days' <= now()
-"""
 KML_DEADLINE_SQL = "SELECT min(retrieved_at) + interval '30 days' FROM mymaps_row"
 
 

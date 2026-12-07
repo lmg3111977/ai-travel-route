@@ -1,0 +1,194 @@
+"""남용·비용 방어(S5, 5_구현계획 다각도 검토 반영): IP 속도 제한, 전역 일일 상한, 구글 호출 카운터, Turnstile.
+
+모두 스트림을 열기 전에 검사한다(429·403, 본문은 ErrorEvent). 카운터는 rate_limit 표 한 곳에 키 이름공간으로 센다:
+- `ip:<해시>`      한 시간 창. IP는 X-Forwarded-For의 맨 오른쪽 값(Cloud Run 앞단이 붙인 값), IPv6는 /64로 자른 뒤 해시.
+- `global:rec`     JST 자정 하루. 실제 Claude를 부른 서비스 요청 수(DAILY_REC_CAP). 시험(is_test)은 엔드포인트를 거치지 않는다.
+- `google:place`   LA 자정 하루(구글 쿼터 초기화 시각). Place Details(businessStatus·30일 위치 재조회).
+- `google:routes`  LA 자정 하루. Routes 도보.
+세는 방식: 요청마다 최악 값을 먼저 잡고(take, 넘치면 아무것도 세지 않고 거절) 끝나면 안 쓴 만큼 돌려준다(give_back).
+DB는 `INSERT … ON CONFLICT … DO UPDATE … WHERE … RETURNING` 한 문장이라 동시 요청에서도 넘치지 않는다.
+"""
+import hashlib
+import ipaddress
+import logging
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Protocol
+from zoneinfo import ZoneInfo
+
+from app import llm, routing
+
+log = logging.getLogger(__name__)
+
+JST = ZoneInfo("Asia/Tokyo")
+LA = ZoneInfo("America/Los_Angeles")
+
+DEFAULT_DAILY_REC_CAP = 15
+DEFAULT_IP_CAP = 10                 # [제안] IP당 한 시간 10회(S4 확인 스크립트 9회가 들어가는 값)
+DEFAULT_GOOGLE_PLACE_CAP = 150      # 콘솔 일일 쿼터 GetPlace 150과 같게
+DEFAULT_GOOGLE_ROUTES_CAP = 300     # 콘솔 일일 쿼터 ComputeRoutes 300과 같게
+PLACE_PER_REQUEST = llm.PICK_RANGE["full"][1] + llm.SPARE_COUNT  # 선택 최대 7 + 예비 2
+ROUTES_PER_REQUEST = routing.MAX_WALK_CALLS
+
+SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+TURNSTILE_TEST_PASS = "1x0000000000000000000000000000000AA"  # Cloudflare 공개 테스트 비밀(항상 통과)
+TURNSTILE_TEST_FAIL = "2x0000000000000000000000000000000AA"  # 항상 실패
+TOKEN_MAX_LEN = 2048
+
+
+# ---------- IP 키 ----------
+
+def client_ip(xff: str | None, peer: str | None) -> str:
+    """X-Forwarded-For의 맨 오른쪽 값. 앞쪽 값은 사용자가 꾸밀 수 있어 쓰지 않는다. 없거나 IP가 아니면 연결 주소."""
+    for cand in ((xff or "").split(",")[-1].strip(), (peer or "").strip()):
+        try:
+            return str(ipaddress.ip_address(cand))
+        except ValueError:
+            continue
+    return "unknown"
+
+
+def ip_key(ip: str) -> str:
+    try:
+        addr = ipaddress.ip_address(ip)
+        net = str(ipaddress.ip_network(f"{addr}/64", strict=False)) if addr.version == 6 else str(addr)
+    except ValueError:
+        net = ip
+    return "ip:" + hashlib.sha256(net.encode()).hexdigest()[:16]
+
+
+# ---------- 창 시작 시각 ----------
+
+def _day_start(now: datetime, tz: ZoneInfo) -> datetime:
+    local = now.astimezone(tz)
+    return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+
+
+def jst_day_start(now: datetime) -> datetime:
+    return _day_start(now, JST)
+
+
+def la_day_start(now: datetime) -> datetime:
+    return _day_start(now, LA)
+
+
+def hour_start(now: datetime) -> datetime:
+    return now.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+# ---------- 카운터 ----------
+
+class Limiter(Protocol):
+    def take(self, key: str, window_start: datetime, amount: int, cap: int) -> bool: ...
+    def give_back(self, key: str, window_start: datetime, amount: int) -> None: ...
+
+
+class MemoryLimiter:
+    """DB 없는 개발 서버·시험용. 프로세스 안에서만 센다."""
+
+    def __init__(self) -> None:
+        self._counts: dict[tuple[str, datetime], int] = {}
+        self._lock = threading.Lock()
+
+    def take(self, key, window_start, amount, cap) -> bool:
+        with self._lock:
+            n = self._counts.get((key, window_start), 0) + amount
+            if n > cap:
+                return False
+            self._counts[(key, window_start)] = n
+            return True
+
+    def give_back(self, key, window_start, amount) -> None:
+        with self._lock:
+            k = (key, window_start)
+            self._counts[k] = max(self._counts.get(k, 0) - amount, 0)
+
+    def count(self, key, window_start) -> int:
+        return self._counts.get((key, window_start), 0)
+
+
+TAKE_SQL = """
+INSERT INTO rate_limit (key, window_start, count) VALUES (%(key)s, %(window)s, %(n)s)
+ON CONFLICT (key, window_start) DO UPDATE SET count = rate_limit.count + EXCLUDED.count
+WHERE rate_limit.count + EXCLUDED.count <= %(cap)s
+RETURNING count
+"""
+GIVE_BACK_SQL = """
+UPDATE rate_limit SET count = GREATEST(count - %(n)s, 0) WHERE key = %(key)s AND window_start = %(window)s
+"""
+
+
+class DbLimiter:
+    def __init__(self, url: str | None = None) -> None:
+        self._url = url
+
+    def take(self, key, window_start, amount, cap) -> bool:
+        if amount > cap:
+            return False
+        from app import db
+        with db.connect(self._url) as conn:
+            row = conn.execute(TAKE_SQL, {"key": key, "window": window_start, "n": amount, "cap": cap}).fetchone()
+        return row is not None
+
+    def give_back(self, key, window_start, amount) -> None:
+        from app import db
+        with db.connect(self._url) as conn:
+            conn.execute(GIVE_BACK_SQL, {"key": key, "window": window_start, "n": amount})
+
+
+# ---------- Turnstile ----------
+
+class TurnstileVerifier:
+    """siteverify로 토큰 확인. 네트워크 오류·이상한 응답은 실패로 본다(닫힌 쪽으로)."""
+
+    def __init__(self, secret: str, client=None, timeout_s: float = 5.0) -> None:
+        self._secret = secret
+        if client is None:
+            import httpx2
+            client = httpx2.AsyncClient(timeout=timeout_s)
+        self._client = client
+
+    async def verify(self, token: str, ip: str) -> bool:
+        if not token or len(token) > TOKEN_MAX_LEN:
+            return False
+        try:
+            r = await self._client.post(SITEVERIFY_URL, data={"secret": self._secret, "response": token,
+                                                              "remoteip": ip})
+            return r.status_code == 200 and r.json().get("success") is True
+        except Exception:
+            log.warning("Turnstile siteverify 실패", exc_info=True)
+            return False
+
+
+def turnstile_from_env(env) -> TurnstileVerifier | None:
+    """TURNSTILE_SECRET이 비면 로컬은 검사를 건너뛰고(None), Cloud Run(K_SERVICE 있음)은 시작을 막는다."""
+    secret = env.get("TURNSTILE_SECRET", "").strip()
+    if not secret:
+        if env.get("K_SERVICE"):
+            raise RuntimeError("TURNSTILE_SECRET must be set on Cloud Run")
+        return None
+    return TurnstileVerifier(secret)
+
+
+# ---------- 묶음 ----------
+
+@dataclass
+class Guard:
+    limiter: Limiter = field(default_factory=MemoryLimiter)
+    turnstile: TurnstileVerifier | None = None
+    daily_rec_cap: int = DEFAULT_DAILY_REC_CAP
+    ip_cap: int = DEFAULT_IP_CAP
+    google_place_cap: int = DEFAULT_GOOGLE_PLACE_CAP
+    google_routes_cap: int = DEFAULT_GOOGLE_ROUTES_CAP
+
+
+def build_guard(env) -> Guard:
+    """DATABASE_URL이 있으면 DB 카운터(rate_limit), 없으면 메모리. 상한은 환경변수로 낮춰 배포 후 초과를 확인할 수 있다."""
+    return Guard(
+        limiter=DbLimiter(env["DATABASE_URL"]) if env.get("DATABASE_URL") else MemoryLimiter(),
+        turnstile=turnstile_from_env(env),
+        daily_rec_cap=int(env.get("DAILY_REC_CAP", DEFAULT_DAILY_REC_CAP)),
+        google_place_cap=int(env.get("GOOGLE_PLACE_DAILY_CAP", DEFAULT_GOOGLE_PLACE_CAP)),
+        google_routes_cap=int(env.get("GOOGLE_ROUTES_DAILY_CAP", DEFAULT_GOOGLE_ROUTES_CAP)),
+    )
