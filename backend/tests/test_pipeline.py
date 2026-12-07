@@ -496,3 +496,19 @@ def test_not_enough_without_exclusion_effect_keeps_relax_hint():
     svc = services()
     events = run(req(duration="half", start_point="umeda", themes=["cafe"], budget="low", exclude_ids=["pl_fx_01"]), svc)
     assert events[-1].code == "NOT_ENOUGH_CANDIDATES" and "본 장소" not in events[-1].hint
+
+
+def test_routing_gets_station_data_from_repo(monkeypatch):
+    """R5: 파이프라인은 저장소의 역 목록을 순서·구간 계산에 넘긴다(fixture 저장소 = 역 fixture)."""
+    seen = {}
+    real = routing.plan
+
+    async def spy(*a, **k):
+        seen["stations"] = k.get("stations")
+        return await real(*a, **k)
+
+    monkeypatch.setattr(routing, "plan", spy)
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(repo=repo))
+    assert types(ev)[-1] == "done"
+    assert seen["stations"] == repo.stations("osaka") and seen["stations"]

@@ -48,7 +48,13 @@ const GALLERY_MAP = "https://www.google.com/maps/d/viewer?mid=1EiQnB5tzN-QwCPq-X
     <p>지도, 도보 경로, 영업 여부 확인, "구글 지도에서 열기"는 Google Maps Platform을 씁니다. 지도 데이터 © Google.
       <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">Google 지도 이용약관</a> ·
       <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google 개인정보처리방침</a>.
-      전철 시간은 직선거리로 어림한 "추정"입니다.</p>
+      전철 시간은 구글 대중교통 경로가 아니라 주로 아래 역 데이터로 어림한 "추정"입니다(가까운 역이 없으면 직선거리로 어림).</p>
+
+    <h3>OpenStreetMap — Overture Maps base 테마 (릴리스 2026-11-18.0)</h3>
+    <p>전철 시간 추정에 쓰는 역 위치·노선은 <a href="https://overturemaps.org/" target="_blank" rel="noopener">Overture Maps</a>
+      base 테마의 역 데이터이며, 이 데이터는 OpenStreetMap에서 만들어졌습니다.
+      © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>,
+      <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>.</p>
 
     <p class="sources">봇 차단은 Cloudflare Turnstile을 씁니다.</p>
     <a href="/" data-testid="home">처음 화면으로</a>

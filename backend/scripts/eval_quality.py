@@ -156,6 +156,9 @@ class MemoryRepo:
     def places(self, city):
         return self.inner.places(city)
 
+    def stations(self, city):
+        return self.inner.stations(city)
+
     def save_rec_log(self, rec):
         self.recs.append(rec)
 

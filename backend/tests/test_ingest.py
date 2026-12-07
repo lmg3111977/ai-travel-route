@@ -38,7 +38,7 @@ def test_schema_locks_out_data_api_roles():
     """L1: Supabase Data API 롤(anon·authenticated)은 어떤 테이블도 못 쓰게. 서버 롤 postgres는 bypassrls라 영향 없음."""
     sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
     tables = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql)
-    assert len(tables) == 7
+    assert len(tables) == 8  # R5에서 station 추가
     for t in tables:
         assert f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;" in sql, t
     roles = "anon, authenticated, service_role"  # service_role도 이 서비스는 쓰지 않는다(키 유출 대비)

@@ -2,9 +2,11 @@
 
 - FixtureRepository: app/fixtures/osaka_places.json(손으로 만든 장소). 시험·DB 없는 개발 서버·--fake 측정.
 - DbRepository: Supabase. 활성 + 좌표 있는 장소를 전부 읽고(오사카 약 120곳) 필터는 파이썬 한 곳(recommend.filter_places)에서 한다.
+- 역(R5 전철 추정): DB가 있으면 station 표, 표가 없거나 비었거나 읽기 실패면 fixture(app/fixtures/osaka_stations.json).
 구글 데이터 규칙: 좌표는 place.geom 또는 30일 안의 place_geo_cache만, 응답에만 싣고 rec_log에는 넣지 않는다.
 """
 import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,6 +18,9 @@ EXCERPT_MAX = 300
 REC_REPLACE_TTL = timedelta(hours=24)  # [제안] R2b: 이만큼 지난 추천은 바꾸기에 쓰지 않는다
 FIXTURE_REC_KEEP = 200                 # DB 없는 개발 서버가 메모리에 보관하는 최근 rec 수
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "osaka_places.json"
+STATION_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "osaka_stations.json"
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -39,6 +44,24 @@ class PlaceRow:
 
 
 @dataclass(frozen=True)
+class StationRow:
+    id: str
+    name_ja: str
+    name_ko: str | None
+    lat: float
+    lng: float
+    lines: tuple[str, ...] = ()  # 노선 이름(모르면 빈 값 → 환승 여부 모름)
+
+
+def load_station_fixture(path: Path, city: str) -> list[StationRow]:
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if data["city"] != city:
+        return []
+    return [StationRow(s["id"], s["name_ja"], s.get("name_ko"), float(s["lat"]), float(s["lng"]),
+                       tuple(s.get("lines") or ())) for s in data["stations"]]
+
+
+@dataclass(frozen=True)
 class CityInfo:
     code: str
     name_ko: str
@@ -49,6 +72,7 @@ class CityInfo:
 class Repository(Protocol):
     def cities(self) -> list[CityInfo]: ...
     def places(self, city: str) -> list[PlaceRow]: ...
+    def stations(self, city: str) -> list[StationRow]: ...
     def save_rec_log(self, rec: dict) -> None: ...
     def get_rec_log(self, rec_id: str) -> dict | None:
         """바꾸기(R2b)용: done이고 24시간 안의 rec의 id·conditions·candidate_ids·result. 없으면 None."""
@@ -70,12 +94,16 @@ def _row(d: dict) -> PlaceRow:
 
 
 class FixtureRepository:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, stations_path: Path = STATION_FIXTURE_PATH) -> None:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         c = data["city"]
         self._city = CityInfo(c["code"], c["name_ko"], c["bbox"], c["start_points"])
         self._places = [_row({**p, "name_local": p["name_ja"]}) for p in data["places"]]
+        self._stations_path = stations_path
         self.rec_logs: list[dict] = []
+
+    def stations(self, city: str) -> list[StationRow]:
+        return load_station_fixture(self._stations_path, city)
 
     def cities(self) -> list[CityInfo]:
         return [self._city]
@@ -123,6 +151,11 @@ VALUES (%(id)s, %(created_at)s, %(status)s, %(is_test)s, %(conditions)s, %(seed)
 
 JSON_COLUMNS = ("conditions", "result", "tokens", "meta")
 
+STATIONS_SQL = """
+SELECT id, name_ja, name_ko, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lng, lines
+FROM station WHERE city = %s
+"""
+
 GET_REC_SQL = """
 SELECT id::text, conditions, candidate_ids, result FROM rec_log
 WHERE id = %s AND status = 'done' AND created_at > now() - %s
@@ -135,6 +168,7 @@ class DbRepository:
     def __init__(self, url: str | None = None) -> None:
         self._url = url
         self._cities: list[CityInfo] | None = None  # city 표는 거의 안 바뀜 → 프로세스당 한 번만 읽음
+        self._stations: dict[str, list[StationRow]] = {}  # station 표도 적재 때만 바뀜 → 도시별 한 번만
 
     def _connect(self):
         from app import db
@@ -152,6 +186,27 @@ class DbRepository:
             cur = conn.execute(PLACES_SQL, (city,))
             cols = [d.name for d in cur.description]
             return [_row(dict(zip(cols, r))) for r in cur.fetchall()]
+
+    def stations(self, city: str) -> list[StationRow]:
+        """DB station 표. 표가 아직 없거나(스키마 적용 전) 비었거나 읽기에 실패하면 fixture로(캐시하지 않아 적재 뒤 바로 DB로 바뀜)."""
+        if city in self._stations:
+            return self._stations[city]
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(STATIONS_SQL, (city,)).fetchall()
+        except Exception as e:
+            import psycopg
+            if isinstance(e, psycopg.errors.UndefinedTable):  # 스키마 적용 전(예상된 상태)
+                log.warning("station 표 없음(스키마 적용 전) — 역 fixture로 추정")
+            else:  # 권한·SQL·연결 문제는 숨기지 않는다(서비스는 fixture로 계속)
+                log.error("station 표 읽기 실패 — 역 fixture로 추정", exc_info=True)
+            return load_station_fixture(STATION_FIXTURE_PATH, city)
+        if not rows:
+            log.warning("station 표에 %s 역이 없음 — 역 fixture로 추정", city)
+            return load_station_fixture(STATION_FIXTURE_PATH, city)
+        self._stations[city] = [StationRow(r[0], r[1], r[2], float(r[3]), float(r[4]), tuple(r[5] or ()))
+                                for r in rows]
+        return self._stations[city]
 
     def save_rec_log(self, rec: dict) -> None:
         from psycopg.types.json import Jsonb
