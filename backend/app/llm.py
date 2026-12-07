@@ -205,10 +205,11 @@ class FakeLLM:
 class AnthropicLLM:
     """실제 Claude 호출. 유료라 민규 승인 후에만 쓴다(LLM_MODE=live)."""
 
-    def __init__(self, api_key: str | None = None, max_tokens: int = 16000, client=None) -> None:
+    def __init__(self, api_key: str | None = None, max_tokens: int = 16000, client=None,
+                 max_retries: int = 2) -> None:
         import anthropic
 
-        self._client = client or anthropic.AsyncAnthropic(api_key=api_key)
+        self._client = client or anthropic.AsyncAnthropic(api_key=api_key, max_retries=max_retries)
         self._max_tokens = max_tokens
         self.last_usage: dict | None = None
         self.last_stop_reason: str | None = None

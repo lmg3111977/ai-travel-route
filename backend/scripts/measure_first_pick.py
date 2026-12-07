@@ -20,6 +20,8 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
+import anthropic  # noqa: E402  (오류 종류 구분용. 가짜 모드에서는 호출하지 않는다)
+
 from app import llm  # noqa: E402
 from app.contract import RouteRequest  # noqa: E402
 
@@ -84,10 +86,9 @@ async def run_once(client, cfg: llm.ModelConfig, run: int, req: RouteRequest) ->
             chunks.append(chunk)
             if parser.feed(chunk) and first_pick_s is None:
                 first_pick_s = time.perf_counter() - start
-    except Exception as e:  # 측정은 계속하고 이 회차만 실패로 기록한다(키가 섞일 수 있는 메시지는 남기지 않음)
-        status = getattr(e, "status_code", "")
+    except anthropic.APIError as e:  # API 오류는 이 회차만 무효로 적고 계속한다. 코드 버그는 잡지 않는다
         return RunResult(run, first_pick_s, time.perf_counter() - start, False,
-                         [f"호출 실패 {type(e).__name__} {status}".strip()], None, None, None, chunks)
+                         [api_error_text(e)], None, None, None, chunks)
     total_s = time.perf_counter() - start
     usage, stop = client.last_usage, client.last_stop_reason
     try:
@@ -101,13 +102,24 @@ async def run_once(client, cfg: llm.ModelConfig, run: int, req: RouteRequest) ->
     return RunResult(run, first_pick_s, total_s, not errors, errors, usage, cost, stop, chunks)
 
 
+def api_error_text(e: "anthropic.APIError") -> str:
+    """상태 코드와 서버가 돌려준 오류 종류·메시지만 남긴다(서버 메시지에는 키 값이 없다)."""
+    status = getattr(e, "status_code", "")
+    err = e.body.get("error", {}) if isinstance(e.body, dict) else {}
+    detail = f"{err.get('type', '')} {err.get('message', '')}".strip()
+    return " ".join(str(x) for x in ("호출 실패", type(e).__name__, status, detail) if x)
+
+
 def summarize(runs: list[RunResult]) -> dict:
     first, rest = runs[0], runs[1:]
-    picks = [r.first_pick_s for r in rest if r.first_pick_s is not None]
-    totals = [r.total_s for r in rest]
+    ok = [r for r in rest if r.valid]  # 실패·무효 회차는 시간 통계에서 뺀다(빨리 실패한 회차가 수치를 낮추지 않게)
+    picks = [r.first_pick_s for r in ok if r.first_pick_s is not None]
+    totals = [r.total_s for r in ok]
     costs = [r.cost_usd for r in runs if r.cost_usd is not None]
     return {
         "first_call_first_pick_s": first.first_pick_s,
+        "first_call_valid": first.valid,
+        "uncosted_runs": sum(r.cost_usd is None for r in runs),  # 도중에 끊겨 usage가 없는 회차(입력은 청구됐을 수 있음)
         "first_pick_p50_s": statistics.median(picks) if picks else None,
         "first_pick_max_s": max(picks) if picks else None,
         "total_p50_s": statistics.median(totals) if totals else None,
@@ -125,7 +137,7 @@ def read_key_from_env_file(path: Path) -> str | None:
     """ANTHROPIC_API_KEY 한 줄만 읽는다. 값은 반환만 하고 출력하지 않는다."""
     if not path.exists():
         return None
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         name, sep, value = line.strip().partition("=")
         if sep and name.strip() == "ANTHROPIC_API_KEY":
             return value.strip().strip('"').strip("'") or None
@@ -153,10 +165,13 @@ def print_report(results: dict[str, list[RunResult]], live: bool) -> None:
     for key, runs in results.items():
         s = summarize(runs)
         cost = "-" if s["cost_per_run_usd"] is None else f"${s['cost_per_run_usd']:.4f}"
-        print(f"| {llm.MODELS[key].model_id} | {_s(s['first_call_first_pick_s'])} | "
+        if s["uncosted_runs"]:
+            cost += f" (미집계 {s['uncosted_runs']}회)"
+        first = _s(s["first_call_first_pick_s"]) + ("" if s["first_call_valid"] else " 무효")
+        print(f"| {llm.MODELS[key].model_id} | {first} | "
               f"{_s(s['first_pick_p50_s'])} | {_s(s['first_pick_max_s'])} | {_s(s['total_p50_s'])} | "
               f"{s['valid']} | {cost} |")
-    print("(p50·최대·전체·유효율은 첫 호출 제외, 1회 비용은 전체 회차 평균)")
+    print("(첫 호출 제외. p50·최대·전체는 유효한 회차만, 1회 비용은 전체 회차 평균)")
 
 
 async def measure(models: list[str], runs: int, live: bool, chunk_delay_s: float, api_key: str | None):
@@ -165,7 +180,7 @@ async def measure(models: list[str], runs: int, live: bool, chunk_delay_s: float
     for key in models:
         cfg = llm.MODELS[key]
         if live:
-            client = llm.AnthropicLLM(api_key=api_key)
+            client = llm.AnthropicLLM(api_key=api_key, max_retries=0)  # 재시도 백오프가 지연에 섞이지 않게
         else:
             recorded = sorted(FIXTURE_DIR.glob(f"{key}-*.json")) or [llm.SAMPLE_FIXTURE]
             client = llm.FakeLLM(recorded, chunk_delay_s=chunk_delay_s)

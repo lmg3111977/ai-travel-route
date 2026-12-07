@@ -228,3 +228,7 @@ def test_anthropic_llm_sends_structured_output_and_model_settings(key):
     assert sent.get("thinking") == cfg.thinking  # Opus는 thinking을 보내지 않는다
     assert live.last_usage == {"input_tokens": 100, "output_tokens": 50}
     assert live.last_stop_reason == "end_turn"
+
+
+def test_anthropic_llm_passes_max_retries():
+    assert llm.AnthropicLLM(api_key="test-not-a-key", max_retries=0)._client.max_retries == 0
