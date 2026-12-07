@@ -71,7 +71,7 @@ async function loadMap() {
     if (authFailed) renderer = undefined; // 로드 중에 인증 실패가 먼저 온 경우
     else mapNote.value = "";
   } catch (e) {
-    mapNote.value = `지도를 불러오지 못했습니다: ${(e as Error).message}`;
+    mapNote.value = `상세 지도를 불러오지 못했습니다(새로고침 후 다시 시도): ${(e as Error).message}`;
   }
 }
 
@@ -80,6 +80,7 @@ function redrawLive() {
   if (!liveMap.value || !renderer || !lastStart.value) return;
   try {
     drawState(renderer, state.value, lastStart.value);
+    mapNote.value = "";
   } catch (err) {
     mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
   }
@@ -90,6 +91,7 @@ async function openLiveMap() {
   await nextTick(); // 지도 칸이 보인 뒤에 그려야 fitBounds가 맞는다
   mapLoading ??= loadMap();
   await mapLoading;
+  if (!renderer) liveMap.value = false; // 불러오기 실패면 정적 지도로 돌아가고 안내 문구를 남긴다
   redrawLive();
 }
 
@@ -148,6 +150,7 @@ async function replacePlace(id: string) {
     if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다
     state.value = applyReplace(state.value, res);
     remember([res.place.id]);
+    staticFailed.value = false; // 새 주소로 정적 이미지를 다시 받아 본다
     redrawLive(); // 정적 지도는 staticSrc가 상태에서 다시 만든다
   } catch (e) {
     if (!(e instanceof HttpError)) console.error("바꾸기 실패", e); // 화면 쪽 오류가 같은 안내 문구에 묻히지 않게
@@ -217,7 +220,7 @@ async function run(excludeIds: string[] = []) {
       <div v-show="liveMap" ref="mapEl" class="map" />
       <button v-if="!liveMap" type="button" class="primary live-btn" :class="{ alone: !staticSrc || staticFailed }"
               data-testid="live-map" @click="openLiveMap">상세 지도 보기</button>
-      <p v-if="liveMap && mapNote" class="map-note">{{ mapNote }}</p>
+      <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
     </div>
   </main>
 </template>
