@@ -10,6 +10,9 @@ from app.repo import FIXTURE_PATH, FixtureRepository
 from app.status import FakeStatusChecker
 from tests.test_routes import BODY, parse_sse
 
+REAL_FITS = routing.fits
+SEED = 1
+
 
 class CountingLLM:
     def __init__(self) -> None:
@@ -41,8 +44,8 @@ def client(svc):
     main.app.dependency_overrides.pop(main.get_services, None)
 
 
-def recommend(client, svc):
-    events = parse_sse(client.post("/api/routes", json=BODY).text)
+def recommend(client, svc, **kw):
+    events = parse_sse(client.post("/api/routes", json={**BODY, **kw}).text)
     assert events[-1][0] == "done"
     rec = svc.repo.rec_logs[-1]
     themes = {d["id"]: d["theme"] for e, d in events if e == "place"}
@@ -60,8 +63,11 @@ def same_theme_spares(rec, themes, replace_id, repo):
     return [c for c in rec["candidate_ids"] if by_id[c].theme == theme and c not in rec["result"]["order"]]
 
 
-def test_replace_picks_same_theme_unused_candidate_and_reroutes_without_claude(client, svc):
-    rec, themes = recommend(client, svc)
+def test_replace_picks_same_theme_unused_candidate_and_reroutes_without_claude(client, svc, monkeypatch):
+    # 빼는 곳 없는 재계산을 보므로 실제 시간창 검사를 쓴다(늘 True면 안 맞는 후보가 뽑혀 plan이 한 곳을 빼 간헐 실패).
+    # 맞는 후보가 있는지는 추천 seed에 달려 있어 seed를 고정한다(무작위면 가끔 409).
+    monkeypatch.setattr(routing, "fits", REAL_FITS)
+    rec, themes = recommend(client, svc, seed=SEED)
     calls = svc.llm.calls
     old = rec["result"]["order"][0]
     r = client.post("/api/routes/replace", json=body(rec, old))
