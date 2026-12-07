@@ -5,8 +5,9 @@ import NoticeBox from "./NoticeBox.vue";
 
 const props = defineProps<{
   state: RouteState; connError: string; refusal: { code: ErrorCode; hint: string; cap?: CapKind | null } | null; form: RelaxForm;
+  excluded: number; againDisabled: boolean;
 }>();
-defineEmits<{ back: []; relax: [patch: RelaxSuggestion["patch"]] }>();
+defineEmits<{ back: []; relax: [patch: RelaxSuggestion["patch"]]; resetAgain: [] }>();
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
@@ -28,6 +29,8 @@ const problem = computed(() => props.refusal ?? props.state.error);
     </ol>
 
     <NoticeBox v-if="problem" :code="problem.code" :hint="problem.hint" :cap="problem.cap" :form="form" @relax="$emit('relax', $event)" />
+    <button v-if="problem?.code === 'NOT_ENOUGH_CANDIDATES' && excluded" type="button" class="primary" data-testid="reset-again"
+            :disabled="againDisabled" @click="$emit('resetAgain')">본 장소 초기화하고 다시 추천</button>
     <p v-else-if="state.phase === 'waiting' && !connError" class="status" data-testid="status">
       {{ state.stage ? stageLabel(state.stage) + "…" : "요청 보내는 중…" }}
     </p>

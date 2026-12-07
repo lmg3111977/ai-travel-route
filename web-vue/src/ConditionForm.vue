@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { clampStartTime, latestStartTime, maxTripDate, minTripDate, type City, type RouteRequest, type Theme } from "@ai-travel/core";
 
 const props = defineProps<{ cities: City[]; disabled: boolean }>();
-const form = defineModel<Required<Omit<RouteRequest, "seed" | "turnstile_token">>>({ required: true });
+const form = defineModel<Required<Omit<RouteRequest, "seed" | "turnstile_token" | "exclude_ids">>>({ required: true });
 const emit = defineEmits<{ submit: [] }>();
 
 const START_LABELS: Record<string, string> = { namba: "난바", umeda: "우메다" };

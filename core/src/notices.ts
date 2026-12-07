@@ -15,6 +15,7 @@ const NOTICES: Record<ErrorCode, Notice> = {
   NOT_ENOUGH_CANDIDATES: { kind: "relax", title: "조건에 맞는 장소가 모자라요", detail: "아래처럼 조건을 조금 넓혀 보세요." },
   UPSTREAM_TIMEOUT: { kind: "retry", title: "시간이 너무 걸렸어요", detail: "잠시 뒤 다시 시도해 주세요." },
   INTERNAL: { kind: "retry", title: "서버 오류가 났어요", detail: "잠시 뒤 다시 시도해 주세요." },
+  REC_NOT_FOUND: { kind: "retry", title: "이 추천은 더 바꿀 수 없어요", detail: "[다시 추천]으로 새 추천을 받아 주세요." },
 };
 
 /** 서버 hint가 있으면 설명으로 쓴다. 같은 DAILY_CAP이라도 구글 카운터(cap = "google")는 제목을 바꾼다.

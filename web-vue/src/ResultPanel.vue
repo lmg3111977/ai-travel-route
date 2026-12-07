@@ -2,8 +2,11 @@
 import { computed } from "vue";
 import { buildTimeline, placeMapsUrl, type Leg, type RouteState } from "@ai-travel/core";
 
-const props = defineProps<{ state: RouteState; startTime: string; startLabel: string }>();
-defineEmits<{ back: [] }>();
+const props = defineProps<{
+  state: RouteState; startTime: string; startLabel: string;
+  replacing: string | null; replaceError: string; seenCount: number; againDisabled: boolean;
+}>();
+defineEmits<{ back: []; again: []; resetSeen: []; replace: [id: string] }>();
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
@@ -25,6 +28,12 @@ function legText(l: Leg) {
     <p class="status" data-testid="status">
       완료 ({{ state.places.length }}곳)<span v-if="state.fallback"> · AI 없이 고른 결과예요</span>
     </p>
+    <div class="again">
+      <button type="button" class="primary" data-testid="again" :disabled="againDisabled" @click="$emit('again')">다시 추천</button>
+      <span v-if="seenCount" data-testid="seen-count">본 장소 {{ seenCount }}곳은 빼고 추천해요 ·
+        <button type="button" class="linklike" data-testid="reset-seen" @click="$emit('resetSeen')">본 장소 초기화</button></span>
+    </div>
+    <p v-if="replaceError" class="status error" data-testid="replace-error">{{ replaceError }}</p>
 
     <ol class="timeline" data-testid="timeline">
       <template v-for="(r, i) in rows" :key="i">
@@ -57,6 +66,8 @@ function legText(l: Leg) {
               위키보이지({{ r.intro.attribution.license }}, 변경함)</a>
           </p>
           <a class="gmaps" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener">구글 지도에서 열기</a>
+          <button type="button" class="swap" data-testid="replace" :disabled="!!replacing || !state.recId"
+                  @click="$emit('replace', r.place.id)">{{ replacing === r.place.id ? "바꾸는 중…" : "다른 곳으로 바꾸기" }}</button>
         </li>
       </template>
     </ol>

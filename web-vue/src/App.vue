@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import {
-  createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, legPaths, reduceRoute, streamRoute,
+  addSeen, applyReplace, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, legPaths, reduceRoute, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type RouteRequest,
 } from "@ai-travel/core";
@@ -32,10 +32,19 @@ type Refusal = { code: ErrorCode; hint: string; cap?: CapKind | null };
 const refusal = ref<Refusal | null>(null); // 스트림 열기 전 거절(403·422·429)
 const token = ref<string | null>(null);
 const busy = ref(false);
-const form = ref<Required<Omit<RouteRequest, "seed" | "turnstile_token">>>({
+const form = ref<Required<Omit<RouteRequest, "seed" | "turnstile_token" | "exclude_ids">>>({
   city: "osaka", trip_date: defaultTripDate(), duration: "full", start_time: "10:00", start_point: "namba",
   budget: "mid", companion: "solo", themes: ["sight", "food"], lesser_known: "mid",
 });
+// R2a: 이미 본 장소 id(이 탭의 sessionStorage에만, 서버에 사용자별로 남기지 않음 D-018)
+const sessionStore = (() => { try { return window.sessionStorage; } catch { return undefined; } })();
+const seen = ref<string[]>(loadSeen(sessionStore));
+const lastExcluded = ref(0); // 지금 화면 결과를 낸 요청이 뺀 본 장소 수(후보 부족 안내에서 초기화 버튼을 보일지)
+const replacing = ref<string | null>(null); // R2b: 바꾸는 중인 장소 id
+const replaceError = ref("");
+// 결과·오류 화면에서 [다시 추천]을 누를 때 쓸 새 Turnstile 토큰(토큰은 한 번만 쓸 수 있다)
+const canAgain = computed(() => screen.value === "waiting" && !busy.value
+  && (state.value.phase === "done" || state.value.error?.code === "NOT_ENOUGH_CANDIDATES"));
 let renderer: MapRenderer | undefined;
 let authFailed = false;
 let lastStart: LatLng | null = null; // 지금 보여 주는 결과의 출발 좌표(지도가 늦게 준비되면 다시 그릴 때 씀)
@@ -88,15 +97,56 @@ function applyRelax(patch: RelaxSuggestion["patch"]) {
   screen.value = "form";
 }
 
-async function run() {
+function remember(ids: string[]) {
+  seen.value = addSeen(seen.value, ids);
+  saveSeen(sessionStore, seen.value);
+}
+
+function resetSeen() {
+  seen.value = [];
+  saveSeen(sessionStore, []);
+}
+
+/** 같은 조건으로 다시 추천: 지금까지 본 장소를 빼고 보낸다. 새 seed는 서버가 만든다. */
+function again(reset = false) {
+  if (reset) resetSeen();
+  run([...seen.value]);
+}
+
+async function replacePlace(id: string) {
+  const recId = state.value.recId;
+  if (!recId || replacing.value) return;
+  replacing.value = id;
+  replaceError.value = "";
+  try {
+    const res = await replaceRoute(apiBase, {
+      rec_id: recId, replace_id: id, kept_ids: state.value.places.map((p) => p.id), exclude_ids: [...seen.value],
+    });
+    state.value = applyReplace(state.value, res);
+    remember([res.place.id]);
+    try {
+      if (renderer && lastStart) drawState(renderer, state.value, lastStart);
+    } catch (err) {
+      mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
+    }
+  } catch (e) {
+    replaceError.value = replaceErrorText(e);
+  } finally {
+    replacing.value = null;
+  }
+}
+
+async function run(excludeIds: string[] = []) {
   const turnstileToken = token.value; // 조건 화면이 사라지면 위젯이 토큰을 지운다
   busy.value = true;
   screen.value = "waiting";
   state.value = initialRouteState();
   connError.value = "";
   refusal.value = null;
+  replaceError.value = "";
+  lastExcluded.value = excludeIds.length;
   renderer?.clear();
-  const req = { ...form.value, themes: [...form.value.themes], turnstile_token: turnstileToken };
+  const req = { ...form.value, themes: [...form.value.themes], turnstile_token: turnstileToken, exclude_ids: excludeIds };
   const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
   lastStart = start;
   try {
@@ -117,6 +167,7 @@ async function run() {
       : `연결 실패: ${(e as Error).message}`;
   } finally {
     busy.value = false;
+    if (state.value.phase === "done") remember(state.value.places.map((p) => p.id));
   }
 }
 </script>
@@ -130,13 +181,17 @@ async function run() {
         <p v-if="loadError" class="status error">{{ loadError }}</p>
         <template v-if="screen === 'form'">
           <ConditionForm v-model="form" :cities="cities" :disabled="busy || !apiBase || !cities.length || (!!siteKey && !token)"
-                         @submit="run" />
+                         @submit="run()" />
           <TurnstileBox v-if="siteKey" v-model="token" :site-key="siteKey" />
         </template>
         <ResultPanel v-else-if="state.phase === 'done'" :state="state" :start-time="form.start_time"
-                     :start-label="START_KO[form.start_point]" @back="screen = 'form'" />
+                     :start-label="START_KO[form.start_point]" :replacing="replacing" :replace-error="replaceError"
+                     :seen-count="seen.length" :again-disabled="busy || !!replacing || (!!siteKey && !token)"
+                     @back="screen = 'form'" @again="again()" @reset-seen="resetSeen" @replace="replacePlace" />
         <WaitingPanel v-else :state="state" :conn-error="connError" :refusal="refusal" :form="form"
-                      @back="screen = 'form'" @relax="applyRelax" />
+                      :excluded="lastExcluded" :again-disabled="busy || (!!siteKey && !token)"
+                      @back="screen = 'form'" @relax="applyRelax" @reset-again="again(true)" />
+        <TurnstileBox v-if="siteKey && canAgain" v-model="token" :site-key="siteKey" />
       </template>
       <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a></footer>
     </section>
@@ -191,6 +246,11 @@ html, body, #app { margin: 0; height: 100%; font-family: system-ui, sans-serif; 
 .card .meta { font-size: 12px; color: #777; margin-top: 2px; }
 .card .meta.unknown { color: #a0a0a0; }
 .card .gmaps { display: inline-block; margin-top: 6px; font-size: 12px; }
+.card .swap { margin: 6px 0 0 10px; padding: 2px 8px; font-size: 12px; border: 1px solid #bbb; border-radius: 4px; background: #fff; cursor: pointer; }
+.card .swap:disabled { color: #aaa; cursor: default; }
+.again { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 12px; color: #666; }
+.again .primary { padding: 6px 12px; font-size: 13px; }
+.linklike { border: 0; background: none; padding: 0; color: #1a73e8; cursor: pointer; font-size: 12px; text-decoration: underline; }
 .sources { font-size: 11px; color: #888; line-height: 1.5; }
 .home { color: inherit; text-decoration: none; }
 .turnstile { margin-top: 12px; min-height: 65px; }

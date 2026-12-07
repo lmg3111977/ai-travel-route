@@ -15,6 +15,7 @@ export interface RouteRequest {
   lesser_known: "low" | "mid" | "high";
   seed?: number | null; // 0 이상 2^31 미만 정수(rec_log.seed int4)
   turnstile_token?: string | null;
+  exclude_ids?: string[]; // R2a 이미 본 장소(pl_ 형식, 최대 40개). 브라우저 sessionStorage에만 둔다(D-018)
 }
 
 export interface LatLng {
@@ -43,7 +44,8 @@ export type CapKind = "service" | "google";
 
 export type ErrorCode =
   | "RATE_LIMITED" | "DAILY_CAP" | "BOT_CHECK_FAILED" | "INVALID_REQUEST"
-  | "NOT_ENOUGH_CANDIDATES" | "UPSTREAM_TIMEOUT" | "INTERNAL";
+  | "NOT_ENOUGH_CANDIDATES" | "UPSTREAM_TIMEOUT" | "INTERNAL"
+  | "REC_NOT_FOUND"; // R2b 바꾸기 404(rec이 없거나 24시간 지남)
 
 export interface Place {
   type: "place";
@@ -83,3 +85,20 @@ export type RouteEvent =
     }
   | { type: "done"; rec_id: string; fallback: boolean }
   | { type: "error"; code: ErrorCode; hint: string; cap?: CapKind | null };
+
+/** R2b POST /api/routes/replace 요청. kept_ids = 지금 루트 순서의 id(replace_id 포함). */
+export interface ReplaceRequest {
+  rec_id: string;
+  replace_id: string;
+  kept_ids: string[];
+  exclude_ids: string[];
+}
+
+/** 바꾼 장소 + 소개(템플릿) + 다시 계산한 루트 전체. 오류는 ErrorBody(404·409·422·429). */
+export interface ReplaceResponse {
+  rec_id: string;
+  replaced_id: string;
+  place: Place;
+  intro: Extract<RouteEvent, { type: "intro" }>;
+  route: Extract<RouteEvent, { type: "route" }>;
+}
