@@ -70,7 +70,11 @@ a,.link{color:var(--route);text-decoration:underline}
 .stop{display:grid;grid-template-columns:52px 28px 1fr;gap:0 8px;align-items:start}
 .stop .tm{font-weight:700;font-size:14px;text-align:right;padding-top:2px}
 .stop .tm small{display:block;font-weight:400;color:var(--muted);font-size:12px}
-.rail{display:flex;justify-content:center}
+.rail{display:flex;justify-content:center;position:relative;align-self:stretch}
+/* 정류장 줄: 원 아래부터 줄 끝까지 다음 구간 선을 이어 그림(글이 길어도 선이 안 끊김) */
+.stop .rail::after{content:"";position:absolute;top:28px;bottom:0;left:50%;width:4px;margin-left:-2px;background:var(--route)}
+.stop .rail.est::after{background:repeating-linear-gradient(var(--est) 0 6px,transparent 6px 11px)}
+.stop:last-child .rail::after{display:none}
 .leg{display:grid;grid-template-columns:52px 28px 1fr;gap:0 8px;min-height:40px}
 .leg .line{justify-self:center;width:4px;background:var(--route);border-radius:2px}
 .leg .line.est{background:repeating-linear-gradient(var(--est) 0 6px,transparent 6px 11px)}
@@ -282,7 +286,7 @@ textarea{width:100%;height:56px;border:1px solid #9aa5b1;border-radius:8px;margi
             <li class="stop"><span class="tm num">10:08<small>30분</small></span><span class="rail"><span class="stopno">1</span></span>
               <span><span class="pname">호젠지</span> <span class="tag t-sight">관광지</span></span></li>
             <li class="leg"><span></span><span class="line"></span><span class="what">도보 12분 · 900m</span></li>
-            <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail"><span class="stopno">2</span></span>
+            <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail est"><span class="stopno">2</span></span>
               <span class="changed"><span class="pname">아메리카무라</span> <span class="tag t-new">변경함</span> <span class="tag t-sight">관광지</span>
                 <p class="intro">헌 옷 가게와 길거리 그림이 모인 젊은이 거리 걷기.</p><span class="src">출처 위키보이지</span></span></li>
             <li class="leg"><span></span><span class="line est"></span><span class="what est">전철 약 20분 (추정)</span></li>
@@ -447,7 +451,7 @@ textarea{width:100%;height:56px;border:1px solid #9aa5b1;border-radius:8px;margi
               <li class="stop"><span class="tm num">10:08<small>30분</small></span><span class="rail"><span class="stopno">1</span></span>
                 <span><span class="pname">호젠지</span> <span class="tag t-sight">관광지</span><p class="intro">이끼 덮인 부동명왕상에 물을 뿌리며 소원을 비는 작은 절.</p><span class="src">출처 위키보이지</span></span></li>
               <li class="leg"><span></span><span class="line"></span><span class="what">도보 12분 · 900m</span></li>
-              <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail"><span class="stopno">2</span></span>
+              <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail est"><span class="stopno">2</span></span>
                 <span><span class="pname">구로몬 시장</span> <span class="tag t-food">맛집</span> <span class="tag t-warn">영업시간 미확인</span><p class="intro">해산물 꼬치와 과일을 걸으며 맛보는 오사카의 부엌.</p><span class="src">출처 위키보이지</span></span></li>
               <li class="leg"><span></span><span class="line est"></span><span class="what est">전철 약 18분 (추정)</span></li>
               <li class="stop"><span class="tm num">12:08<small>40분</small></span><span class="rail"><span class="stopno">3</span></span>
