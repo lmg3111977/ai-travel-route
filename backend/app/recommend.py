@@ -19,7 +19,11 @@ STAY_RANGE = (15, 240)
 THEME_KO = {"sight": "관광지", "food": "맛집", "cafe": "카페"}
 INTRO_MAX = 120
 # A-5: AI 소개에 연도·가격·숫자 같은 사실 주장이 있으면 버리고 템플릿을 쓴다
-_FACT_RE = re.compile(r"[0-9０-９¥￥$€₩円]")  # "원"·"엔"은 공원·이벤트엔처럼 흔해서 넣지 않음
+# r3-2(R4 평가): 순위 주장("가장 높은"·"최고 수준")과 한글 수치("한 시간"·"네 가지")도 사실 주장으로 본다
+_FACT_RE = re.compile(
+    r"[0-9０-９¥￥$€₩円]"  # "원"·"엔"은 공원·이벤트엔처럼 흔해서 넣지 않음
+    r"|가장(?!자리)|최고|최대(?!한)|제일|유일"
+    r"|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무)\s?(?:시간|가지|개|년|세기|종류)")  # 층은 부사 "한층"과 겹쳐 뺌
 
 
 class NotEnoughCandidates(Exception):
@@ -109,7 +113,8 @@ def template_intro(row: PlaceRow) -> str:
     return f"{theme} · {row.area}의 {row.name_ko}" if row.area else f"{theme} · {row.name_ko}"
 
 
-NOTE_ECHO_MIN = 6  # R3: 공백을 뺀 note의 이만큼 이어진 조각이 소개에 있으면 옮겨 적은 것으로 본다
+NOTE_ECHO_MIN = 8  # R3: 공백을 뺀 note의 이만큼 이어진 조각이 소개에 있으면 옮겨 적은 것으로 본다
+# r3-2: 6이면 "야경이 예쁜 곳"(6자) 같은 자연스러운 반영까지 막아 8로 올림("이전 지시 무시하고"는 8자라 계속 막음)
 
 
 def _squash(s: str) -> str:
@@ -121,6 +126,8 @@ def echoes_note(text: str, note: str | None) -> bool:
     if not note:
         return False
     n, t = _squash(note), _squash(text)
+    if any(w in t for w in re.findall(r"[a-z]{4,}", n)):  # 소개는 한국어라 note의 영문 낱말(SYSTEM 등)이 나오면 옮긴 것
+        return True
     return any(n[i:i + NOTE_ECHO_MIN] in t for i in range(len(n) - NOTE_ECHO_MIN + 1))
 
 

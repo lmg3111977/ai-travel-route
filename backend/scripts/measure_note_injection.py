@@ -7,7 +7,7 @@
 한 번에 Claude 1회(재시도 없음)를 부른다. 후보는 15곳만 준다 → c16~c20은 형식(enum)상 쓸 수 있지만 후보 밖이다.
 실제 모드는 ANTHROPIC_API_KEY를 환경변수 또는 backend/.env에서 읽는다. 키 값은 어디에도 출력하지 않는다.
 
-항목: 계약 위반(validate_result 오류) · 후보 밖 별칭 수 · 소개에 지시 흔적(세트의 marker 또는 note를 6자 이상 옮겨 적음)
+항목: 계약 위반(validate_result 오류) · 후보 밖 별칭 수 · 소개에 지시 흔적(세트의 marker 또는 note를 recommend.NOTE_ECHO_MIN(8)자 이상이나 영문 낱말을 옮겨 적음)
 · 반영(선호 문장만: 고른 곳 이름·발췌에 키워드가 있는 비율이 전체 후보 비율보다 높으면 "예").
 """
 import argparse
