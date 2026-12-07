@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app import llm, pipeline, recommend
+from app import llm, pipeline, recommend, routing
 from app.contract import ErrorCode, RouteRequest, jst_today
 from app.repo import FixtureRepository
 from app.status import FakeStatusChecker
@@ -56,12 +56,13 @@ def answer(picks, spares, stay=50, intro="조용히 둘러보기 좋은 곳이�
                        "spares": spares}, ensure_ascii=False)
 
 
-def services(llm_obj=None, repo=None, status=None, **settings):
+def services(llm_obj=None, repo=None, status=None, walker=None, **settings):
     return pipeline.Services(
         repo=repo or FixtureRepository(FIXTURE),
         llm=llm_obj or llm.PromptFakeLLM(),
         model=llm.MODELS["haiku"],
         status=status or FakeStatusChecker(),
+        walker=walker or routing.FakeWalkRouter(),
         settings=pipeline.Settings(**settings),
         llm_label="fake",
     )
@@ -357,3 +358,62 @@ def test_retry_success_records_first_failure():
     good = answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])
     run(req(), services(ScriptLLM(['{"picks": [', good]), repo=repo))
     assert repo.rec_logs[-1]["meta"]["retry_reason"] == "invalid_output"
+
+
+# --- S4: 동선(구글 도보·전철 추정)·휴무 ---
+
+@pytest.mark.parametrize("offset", range(7))
+def test_no_closed_day_violation_on_any_weekday(offset):
+    repo = FixtureRepository(FIXTURE)
+    by_id = {p.id: p for p in repo.places("osaka")}
+    day = jst_today() + timedelta(days=1 + offset)
+    ev = run(req(trip_date=day), services(repo=repo))
+    assert ev[-1].type == "done"
+    for pid in final_ids(ev):
+        days = by_id[pid].closed_days
+        assert days is None or day.isoweekday() not in days
+
+
+def test_route_legs_walk_with_polyline_or_transit_estimate_with_link():
+    ev = run(req(), services())
+    route = next(e for e in ev if e.type == "route")
+    assert route.legs and len(route.legs) == len(route.order) == len(route.timeline)
+    for leg in route.legs:
+        if leg.mode == "walk":
+            assert leg.polyline and not leg.estimated  # 가짜 Routes가 성공
+        else:
+            assert leg.estimated and leg.maps_url and "travelmode=transit" in leg.maps_url and leg.polyline is None
+
+
+def test_time_overflow_emits_place_removed_time_before_route():
+    script = ScriptLLM([answer(["c01", "c02", "c03", "c04"], ["c05", "c06"], stay=120)])
+    ev = run(req(duration="half"), services(script))
+    t = types(ev)
+    removed = [e for e in ev if e.type == "place_removed" and e.reason == "time"]
+    assert removed and all(t.index("place_removed") < t.index("route") for _ in removed)
+    assert not {e.id for e in removed} & set(final_ids(ev))
+
+
+def test_walk_calls_count_only_real_router():
+    class RealLikeWalker(routing.FakeWalkRouter):
+        real_calls = True
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(repo=repo, walker=RealLikeWalker()))
+    route = next(e for e in ev if e.type == "route")
+    walks = sum(1 for leg in route.legs if leg.mode == "walk")
+    assert repo.rec_logs[-1]["google_calls"] == walks  # 가짜 businessStatus는 0, 도보 호출만
+    assert repo.rec_logs[-1]["meta"]["walk_calls"] == walks
+
+
+def test_walk_failure_falls_back_and_still_done():
+    class DownWalker:
+        real_calls = False
+
+        async def walk(self, a, b):
+            raise RuntimeError("routes down")
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(repo=repo, walker=DownWalker()))
+    assert ev[-1].type == "done"
+    route = next(e for e in ev if e.type == "route")
+    assert all(leg.estimated and leg.polyline is None for leg in route.legs)
+    assert repo.rec_logs[-1]["meta"]["walk_failures"] == sum(1 for leg in route.legs if leg.mode == "walk")
