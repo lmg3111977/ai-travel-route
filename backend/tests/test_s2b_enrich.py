@@ -47,6 +47,7 @@ def test_closed_days_none_means_open_every_day_and_list_is_parsed():
     ({"basis": '{"theme": "source"}'}, "basis"),                         # 값 없는 근거
     ({"theme": "sight", "basis": '{"theme": "google"}'}, "basis"),       # 허용 안 된 근거
     ({"theme": "sight", "basis": "not json"}, "basis"),
+    ({"theme": "sight", "basis": "5"}, "basis"),                         # JSON이지만 객체 아님
 ])
 def test_parse_rejects_bad_values(kw, msg):
     with pytest.raises(ep.EnrichError, match=msg):
@@ -100,13 +101,16 @@ def test_seed_csv_is_valid():
 
 
 class FakeCursor:
-    def __init__(self, missing=()):
-        self.missing, self.calls = set(missing), []
+    def __init__(self, missing=(), no_theme=()):
+        self.missing, self.no_theme, self.calls = set(missing), list(no_theme), []
         self.rowcount = 0
 
     def execute(self, sql, params):
         self.calls.append((sql, params))
         self.rowcount = 0 if params[-1] in self.missing else 1
+
+    def fetchall(self):
+        return [(i,) for i in self.no_theme]
 
 
 def test_apply_raises_when_place_missing_so_transaction_rolls_back():
@@ -115,3 +119,25 @@ def test_apply_raises_when_place_missing_so_transaction_rolls_back():
     assert ep.apply_updates(cur, parsed) == 1
     with pytest.raises(ep.EnrichError, match=ID):
         ep.apply_updates(FakeCursor(missing={ID}), parsed)
+
+
+def test_read_csv_accepts_excel_bom(tmp_path):
+    p = tmp_path / "bom.csv"
+    p.write_text("id,theme,basis\n" + ID + ',sight,"{""theme"": ""default""}"\n', encoding="utf-8-sig")
+    parsed, errors = ep.validate_rows(ep.read_csv(p))
+    assert errors == [] and parsed[0]["values"] == {"theme": "sight"}
+
+
+def test_apply_raises_when_active_place_left_without_theme():
+    parsed, _ = ep.validate_rows([row(theme="sight", basis='{"theme": "default"}')])
+    cur = FakeCursor(no_theme=["pl_ov_052955220b79110f"])
+    with pytest.raises(ep.EnrichError, match="pl_ov_052955220b79110f"):
+        ep.apply_updates(cur, parsed)
+    assert cur.calls[-1] == (ep.NO_THEME_SQL, ("osaka",))
+
+
+def test_main_rejects_empty_csv(tmp_path):
+    p = tmp_path / "empty.csv"
+    p.write_text("id,theme,basis\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        ep.main(["--dry-run", "--csv", str(p)])

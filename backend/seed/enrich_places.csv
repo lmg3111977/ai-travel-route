@@ -87,7 +87,7 @@ pl_ov_ef0447f3c7180bb2,food,,,,아부리야 후쿠시마점,후쿠시마,"{""the
 pl_ov_f03f4eab5713e67e,cafe,,,,코랄 팔러 에노코,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",읽기 불확실
 pl_ov_f5429e5667091372,food,,,,타이완 야시 우메다점,우메다,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",대만 음식 뷔페
 pl_ov_fab6e4cb30ed25a1,cafe,,,,딘앤델루카 카페 크리스타 나가호리점,나가호리,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
-pl_wv_04697b00c8e7c2e5,sight,,30,,덴포잔 대관람차,베이 에어리어,"{""theme"": ""source"", ""stay_min"": ""source"", ""name_ko"": ""source"", ""area"": ""source""}","본문: 한 바퀴 17분, 대기 포함 30분"
+pl_wv_04697b00c8e7c2e5,sight,,30,,덴포잔 대관람차,베이 에어리어,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",본문: 한 바퀴 17분 → 대기 포함 30분으로 추정
 pl_wv_0c20e4921c3cd543,sight,,40,,가미가타 우키요에관,미나미,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 작은 박물관
 pl_wv_1710ec1a82269859,sight,,120,,덴노지동물원,덴노지,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
 pl_wv_27ce584fc777de3b,food,1,,,잔잔요코초,덴노지,"{""theme"": ""source"", ""price_band"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 싼 식당이 몰린 골목
@@ -115,7 +115,7 @@ pl_wv_c053adc050c8b077,sight,,120,,레고랜드 디스커버리 센터 오사카
 pl_wv_ca701f2a5eff6cc1,sight,,30,,마이시마 슬러지 센터·소각장,베이 에어리어,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 볼거리는 건물 외관
 pl_wv_ce1147e6364946d3,sight,,120,,오사카 성,오사카성,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
 pl_wv_d07f1fbbf9da33c5,food,,,,간코 히라노고 야시키,히라노,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
-pl_wv_d755736278def328,food,,20,,하나다코,키타,"{""theme"": ""source"", ""stay_min"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 서서 먹거나 포장하는 다코야키
+pl_wv_d755736278def328,food,,20,,하나다코,키타,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 서서 먹거나 포장하는 다코야키 → 20분 추정
 pl_wv_d840749e55da367b,sight,,90,,오사카 역사박물관,오사카성,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
 pl_wv_dabca26a92a21e54,food,,,,나니와 구이신보 요코초,베이 에어리어,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문 'Food theme park(food court)' — sight→food로 바꿈
 pl_wv_e1625a61f395f8fb,sight,,,,도비타신치,오사카 남부,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",

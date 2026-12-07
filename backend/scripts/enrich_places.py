@@ -18,13 +18,14 @@ import json
 import re
 from collections import Counter
 
-from ingest_common import BACKEND, print_stats
+from ingest_common import BACKEND, CITY, print_stats
 
 CSV_PATH = BACKEND / "seed" / "enrich_places.csv"
 FIELDS = ("theme", "price_band", "stay_min", "closed_days", "name_ko", "area")
 THEMES = ("sight", "food", "cafe")
 BASIS_VALUES = ("source", "knowledge", "default")
 ID_RE = re.compile(r"^pl_[a-z]+_[0-9a-f]{16}$")
+NO_THEME_SQL = "SELECT id FROM place WHERE city = %s AND active AND theme IS NULL ORDER BY id"
 
 
 class EnrichError(ValueError):
@@ -76,7 +77,9 @@ def parse_row(r):
         basis = json.loads((r.get("basis") or "").strip() or "{}")
     except json.JSONDecodeError:
         raise EnrichError("basis JSON 아님") from None
-    if not isinstance(basis, dict) or set(basis) != set(values):
+    if not isinstance(basis, dict):
+        raise EnrichError(f"basis JSON 객체 아님: {type(basis).__name__}")
+    if set(basis) != set(values):
         raise EnrichError(f"basis 필드가 채운 필드와 다름: basis={sorted(basis)} 값={sorted(values)}")
     if bad := [v for v in basis.values() if v not in BASIS_VALUES]:
         raise EnrichError(f"basis 값 아님: {bad}")
@@ -127,11 +130,14 @@ def apply_updates(cur, parsed):
             missing.append(p["id"])
     if missing:
         raise EnrichError(f"활성 장소에 없는 id {len(missing)}개(전부 되돌림): {', '.join(missing)}")
+    cur.execute(NO_THEME_SQL, (CITY,))
+    if no_theme := [r[0] for r in cur.fetchall()]:  # CSV에 빠진 활성 장소가 있으면 끝 기준(테마 미정 0) 실패
+        raise EnrichError(f"테마 없는 활성 장소 {len(no_theme)}개(전부 되돌림): {', '.join(no_theme)}")
     return len(parsed)
 
 
 def read_csv(path):
-    with open(path, encoding="utf-8", newline="") as f:
+    with open(path, encoding="utf-8-sig", newline="") as f:  # 엑셀로 저장한 BOM 파일도 읽음
         return list(csv.DictReader(f))
 
 
@@ -151,6 +157,8 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     parsed, errors = validate_rows(read_csv(args.csv))
+    if not parsed and not errors:
+        errors.append("CSV에 행이 없음")
     for e in errors:
         print(f"[enrich] 오류 {e}")
     if errors:
@@ -162,11 +170,14 @@ def main(argv=None):
 
     from ingest_common import run_db
 
+    done = []
+
     def work(conn):
         with conn.cursor() as cur:
-            print_stats("enrich 결과", {"갱신_행": apply_updates(cur, parsed)})
+            done.append(apply_updates(cur, parsed))
 
     run_db(work)
+    print_stats("enrich 결과", {"갱신_행": done[0]})  # 커밋된 뒤에만 출력
 
 
 if __name__ == "__main__":
