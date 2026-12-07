@@ -2,17 +2,24 @@
 import { onMounted, ref } from "vue";
 import {
   createMapRenderer, defaultTripDate, fetchCities, initialRouteState, legPaths, reduceRoute, streamRoute,
-  errorMessage, HttpError, StreamEndedError, type City, type ErrorBody, type MapRenderer, type RouteRequest,
+  HttpError, StreamEndedError, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
+  type RouteRequest,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
 import ResultPanel from "./ResultPanel.vue";
+import TurnstileBox from "./TurnstileBox.vue";
+import AttributionsPage from "./AttributionsPage.vue";
 
 const NAMBA = { lat: 34.6662, lng: 135.5013 };
 const START_KO = { namba: "난바", umeda: "우메다" } as const;
 const env = import.meta.env;
 // 로컬 개발에서 비어 있으면 로컬 백엔드를 쓴다. 배포 빌드는 .env 값이 꼭 있어야 한다.
 const apiBase = env.VITE_API_BASE_URL || (env.DEV ? "http://localhost:8000" : "");
+// 비면 위젯 없이 보낸다(로컬 백엔드는 TURNSTILE_SECRET이 비면 검사를 건너뜀). 배포 빌드는 꼭 넣는다.
+const siteKey = env.VITE_TURNSTILE_SITE_KEY || "";
+// 라우터 없이 경로 하나만 나눈다(Workers not_found_handling=single-page-application이 /attributions도 index.html로 보냄)
+const isAttributions = location.pathname.replace(/\/+$/, "") === "/attributions";
 
 const mapEl = ref<HTMLElement>();
 const mapNote = ref("지도를 불러오는 중…");
@@ -21,6 +28,8 @@ const loadError = ref("");
 const screen = ref<"form" | "waiting">("form");
 const state = ref(initialRouteState());
 const connError = ref("");
+const refusal = ref<{ code: ErrorCode; hint: string } | null>(null); // 스트림 열기 전 거절(403·422·429)
+const token = ref<string | null>(null);
 const busy = ref(false);
 const form = ref<Required<Omit<RouteRequest, "seed" | "turnstile_token">>>({
   city: "osaka", trip_date: defaultTripDate(), duration: "full", start_time: "10:00", start_point: "namba",
@@ -47,10 +56,12 @@ async function loadMap() {
 }
 
 onMounted(async () => {
+  if (isAttributions) return;
   if (!apiBase) {
     loadError.value = "VITE_API_BASE_URL이 비어 있습니다(web-vue/.env 확인).";
     return;
   }
+  if (!siteKey && !env.DEV) loadError.value = "VITE_TURNSTILE_SITE_KEY가 비어 있어 요청이 거절됩니다(배포 빌드 확인).";
   loadMap();
   try {
     cities.value = await fetchCities(apiBase);
@@ -59,21 +70,28 @@ onMounted(async () => {
   }
 });
 
-function httpErrorText(e: HttpError): string {
+function refusalOf(e: HttpError): { code: ErrorCode; hint: string } | null {
   try {
     const body = JSON.parse(e.body) as ErrorBody;
-    if (body.type === "error") return errorMessage(body.code, body.hint);
+    if (body.type === "error") return { code: body.code, hint: body.hint };
   } catch { /* JSON이 아니면 상태 코드만 */ }
-  return `서버 응답 ${e.status}`;
+  return null;
+}
+
+function applyRelax(patch: RelaxSuggestion["patch"]) {
+  form.value = { ...form.value, ...patch };
+  screen.value = "form";
 }
 
 async function run() {
+  const turnstileToken = token.value; // 조건 화면이 사라지면 위젯이 토큰을 지운다
   busy.value = true;
   screen.value = "waiting";
   state.value = initialRouteState();
   connError.value = "";
+  refusal.value = null;
   renderer?.clear();
-  const req = { ...form.value, themes: [...form.value.themes] };
+  const req = { ...form.value, themes: [...form.value.themes], turnstile_token: turnstileToken };
   const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
   try {
     await streamRoute(apiBase, req, (e) => {
@@ -87,7 +105,8 @@ async function run() {
       }
     });
   } catch (e) {
-    connError.value = e instanceof HttpError ? httpErrorText(e)
+    refusal.value = e instanceof HttpError ? refusalOf(e) : null;
+    connError.value = e instanceof HttpError ? (refusal.value ? "" : `서버 응답 ${e.status}`)
       : e instanceof StreamEndedError ? "연결이 중간에 끊겼습니다. 다시 시도해 주세요."
       : `연결 실패: ${(e as Error).message}`;
   } finally {
@@ -98,15 +117,24 @@ async function run() {
 
 <template>
   <main class="layout">
-    <section class="panel">
-      <h1>AI 여행 루트</h1>
-      <p v-if="loadError" class="status error">{{ loadError }}</p>
-      <ConditionForm v-if="screen === 'form'" v-model="form" :cities="cities" :disabled="busy || !apiBase" @submit="run" />
-      <ResultPanel v-else-if="state.phase === 'done'" :state="state" :start-time="form.start_time"
-                   :start-label="START_KO[form.start_point]" @back="screen = 'form'" />
-      <WaitingPanel v-else :state="state" :conn-error="connError" @back="screen = 'form'" />
+    <section class="panel" :class="{ wide: isAttributions }">
+      <h1><a href="/" class="home">AI 여행 루트</a></h1>
+      <AttributionsPage v-if="isAttributions" />
+      <template v-else>
+        <p v-if="loadError" class="status error">{{ loadError }}</p>
+        <template v-if="screen === 'form'">
+          <ConditionForm v-model="form" :cities="cities" :disabled="busy || !apiBase || (!!siteKey && !token)"
+                         @submit="run" />
+          <TurnstileBox v-if="siteKey" v-model="token" :site-key="siteKey" />
+        </template>
+        <ResultPanel v-else-if="state.phase === 'done'" :state="state" :start-time="form.start_time"
+                     :start-label="START_KO[form.start_point]" @back="screen = 'form'" />
+        <WaitingPanel v-else :state="state" :conn-error="connError" :refusal="refusal" :form="form"
+                      @back="screen = 'form'" @relax="applyRelax" />
+      </template>
+      <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a></footer>
     </section>
-    <div class="map-wrap">
+    <div v-if="!isAttributions" class="map-wrap">
       <div ref="mapEl" class="map" />
       <p v-if="mapNote" class="map-note">{{ mapNote }}</p>
     </div>
@@ -158,6 +186,23 @@ html, body, #app { margin: 0; height: 100%; font-family: system-ui, sans-serif; 
 .card .meta.unknown { color: #a0a0a0; }
 .card .gmaps { display: inline-block; margin-top: 6px; font-size: 12px; }
 .sources { font-size: 11px; color: #888; line-height: 1.5; }
+.home { color: inherit; text-decoration: none; }
+.turnstile { margin-top: 12px; min-height: 65px; }
+.notice { border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: #fdecea; color: #8c1d18; }
+.notice.limit { background: #fef7e0; color: #7a4f00; }
+.notice.relax { background: #e8f0fe; color: #174ea6; }
+.notice-title { margin: 0 0 4px; font-weight: 600; }
+.notice-detail { margin: 0; font-size: 13px; }
+.relax { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.footer { margin-top: 16px; font-size: 12px; }
+.footer a, .attributions a { color: #1a73e8; }
+.panel.wide { width: 100%; max-width: 760px; margin: 0 auto; }
+.attributions { font-size: 13px; line-height: 1.6; }
+.attributions h2 { font-size: 16px; }
+.attributions h3 { font-size: 14px; margin: 16px 0 4px; }
+.attributions ul { padding-left: 18px; margin: 4px 0; }
+.notice-txt { background: #f5f5f5; padding: 6px 10px; border-radius: 6px; font-size: 12px; }
+.notice-txt p { margin: 2px 0; }
 .map-wrap { flex: 1; position: relative; }
 .map { position: absolute; inset: 0; }
 .map-note { position: absolute; top: 8px; left: 8px; margin: 0; padding: 6px 10px; background: #fffc; border-radius: 4px; font-size: 13px; }

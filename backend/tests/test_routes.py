@@ -98,28 +98,32 @@ def test_invalid_request_is_422_with_fixed_code(client):
     assert r.json()["type"] == "error" and r.json()["code"] == "INVALID_REQUEST"
 
 
-def test_daily_cap_is_429_before_stream_only_for_live_model(monkeypatch):
+def use_guard(**caps):
+    """S5: 일일 상한은 rate_limit 카운터(guard). 시험마다 새 메모리 카운터."""
+    from app import guard
+    g = guard.Guard(limiter=guard.MemoryLimiter(), **caps)
+    main.app.dependency_overrides[main.get_guard] = lambda: g
+    return g
+
+
+def test_daily_cap_is_429_before_stream_only_for_live_model():
     live = make_services(label="claude-haiku-5-5")
     main.app.dependency_overrides[main.get_services] = lambda: live
-    monkeypatch.setenv("DAILY_REC_CAP", "1")
-    monkeypatch.setattr(main, "_local_count", {"day": None, "n": 0})
+    use_guard(daily_rec_cap=1)
     try:
         c = TestClient(main.app)
         assert c.post("/api/routes", json=BODY).status_code == 200
         r = c.post("/api/routes", json=BODY)
         assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP"
-        live.repo.rec_logs[-1]["is_test"] = True  # 시험 호출(A-1)은 서비스 상한에 안 센다
-        assert live.repo.count_service_recs_today() == 0
     finally:
         main.app.dependency_overrides.clear()
 
 
-def test_daily_cap_holds_even_if_rec_log_save_fails(monkeypatch):
+def test_daily_cap_holds_even_if_rec_log_save_fails():
     live = make_services(label="claude-haiku-5-5")
     live.repo.save_rec_log = lambda rec: (_ for _ in ()).throw(RuntimeError("db down"))
     main.app.dependency_overrides[main.get_services] = lambda: live
-    monkeypatch.setenv("DAILY_REC_CAP", "1")
-    monkeypatch.setattr(main, "_local_count", {"day": None, "n": 0})
+    use_guard(daily_rec_cap=1)
     try:
         c = TestClient(main.app)
         assert c.post("/api/routes", json=BODY).status_code == 200
@@ -128,11 +132,10 @@ def test_daily_cap_holds_even_if_rec_log_save_fails(monkeypatch):
         main.app.dependency_overrides.clear()
 
 
-def test_daily_cap_ignores_runs_without_claude_call(monkeypatch):
+def test_daily_cap_ignores_runs_without_claude_call():
     live = make_services(label="claude-haiku-5-5")
     main.app.dependency_overrides[main.get_services] = lambda: live
-    monkeypatch.setenv("DAILY_REC_CAP", "1")
-    monkeypatch.setattr(main, "_local_count", {"day": None, "n": 0})
+    use_guard(daily_rec_cap=1)
     narrow = {**BODY, "duration": "half", "start_point": "umeda", "themes": ["cafe"], "budget": "low"}
     try:
         c = TestClient(main.app)
@@ -143,8 +146,8 @@ def test_daily_cap_ignores_runs_without_claude_call(monkeypatch):
         main.app.dependency_overrides.clear()
 
 
-def test_fake_mode_ignores_daily_cap(client, monkeypatch):
-    monkeypatch.setenv("DAILY_REC_CAP", "0")
+def test_fake_mode_ignores_daily_cap(client):
+    use_guard(daily_rec_cap=0)
     assert client.post("/api/routes", json=BODY).status_code == 200
 
 

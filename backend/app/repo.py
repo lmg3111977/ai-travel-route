@@ -6,11 +6,10 @@
 """
 import json
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Protocol
 
-from app.contract import JST, Theme
+from app.contract import Theme
 
 EXCERPT_MAX = 300
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "osaka_places.json"
@@ -48,7 +47,6 @@ class Repository(Protocol):
     def cities(self) -> list[CityInfo]: ...
     def places(self, city: str) -> list[PlaceRow]: ...
     def save_rec_log(self, rec: dict) -> None: ...
-    def count_service_recs_today(self) -> int: ...
 
 
 def _row(d: dict) -> PlaceRow:
@@ -82,11 +80,6 @@ class FixtureRepository:
     def save_rec_log(self, rec: dict) -> None:
         self.rec_logs.append(rec)
 
-    def count_service_recs_today(self) -> int:
-        today = datetime.now(JST).date()
-        return sum(1 for r in self.rec_logs if not r["is_test"] and r["model"] != "fake"
-                   and r["meta"]["llm_calls"] > 0 and r["created_at"].astimezone(JST).date() == today)
-
 
 PLACES_SQL = """
 SELECT p.id, COALESCE(p.name_ko, p.name_ja, p.name_en) AS name_ko,
@@ -114,12 +107,6 @@ INSERT INTO rec_log (id, created_at, status, is_test, conditions, seed, candidat
 VALUES (%(id)s, %(created_at)s, %(status)s, %(is_test)s, %(conditions)s, %(seed)s, %(candidate_ids)s,
         %(picked_ids)s, %(result)s, %(fallback_reason)s, %(model)s, %(prompt_version)s, %(data_release)s,
         %(latency_ms)s, %(first_place_ms)s, %(tokens)s, %(google_calls)s, %(meta)s)
-"""
-
-COUNT_TODAY_SQL = """
-SELECT count(*) FROM rec_log
-WHERE NOT is_test AND model <> 'fake' AND COALESCE((meta->>'llm_calls')::int, 0) > 0
-  AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')
 """
 
 JSON_COLUMNS = ("conditions", "result", "tokens", "meta")
@@ -154,7 +141,3 @@ class DbRepository:
         params = {**rec, **{k: Jsonb(rec[k]) if rec[k] is not None else None for k in JSON_COLUMNS}}
         with self._connect() as conn:
             conn.execute(INSERT_REC_SQL, params)
-
-    def count_service_recs_today(self) -> int:
-        with self._connect() as conn:
-            return conn.execute(COUNT_TODAY_SQL).fetchone()[0]

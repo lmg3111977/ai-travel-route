@@ -118,3 +118,13 @@ def test_all_walks_without_polyline_is_flagged(vs):
     assert vs.walk_polylines_missing([{"legs": 3, "far_legs": 1, "walk_polylines": 0}] * 9)
     assert not vs.walk_polylines_missing([{"legs": 3, "far_legs": 1, "walk_polylines": 1}])
     assert not vs.walk_polylines_missing([{"legs": 2, "far_legs": 2, "walk_polylines": 0}])
+
+
+def test_stream_headers_send_job_secret_without_printing(vs, monkeypatch, capsys):
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value")
+    assert vs.bypass_headers("https://api.run.app") == {"X-Job-Secret": "s3cret-value"}
+    assert vs.bypass_headers("http://localhost:8000") == {"X-Job-Secret": "s3cret-value"}
+    assert vs.bypass_headers("http://api.run.app") == {}  # 평문 원격 주소에는 안 보냄
+    monkeypatch.setattr(vs, "env_value", lambda name: None)
+    assert vs.bypass_headers("https://api.run.app") == {}
+    assert "s3cret-value" not in capsys.readouterr().out

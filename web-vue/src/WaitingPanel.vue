@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { STAGES, stageLabel, errorMessage, type RouteState } from "@ai-travel/core";
+import { STAGES, stageLabel, type ErrorCode, type RelaxForm, type RelaxSuggestion, type RouteState } from "@ai-travel/core";
+import NoticeBox from "./NoticeBox.vue";
 
-const props = defineProps<{ state: RouteState; connError: string }>();
-defineEmits<{ back: [] }>();
+const props = defineProps<{
+  state: RouteState; connError: string; refusal: { code: ErrorCode; hint: string } | null; form: RelaxForm;
+}>();
+defineEmits<{ back: []; relax: [patch: RelaxSuggestion["patch"]] }>();
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
@@ -11,7 +14,8 @@ const REMOVED_KO = { closed: "영업하지 않아 뺐어요", time: "시간이 �
 
 const current = computed(() => (props.state.stage ? STAGES.indexOf(props.state.stage) : -1));
 const timeOf = computed(() => Object.fromEntries(props.state.timeline.map((t) => [t.id, t])));
-const finished = computed(() => props.state.phase !== "waiting" || !!props.connError);
+const finished = computed(() => props.state.phase !== "waiting" || !!props.connError || !!props.refusal);
+const problem = computed(() => props.refusal ?? props.state.error);
 </script>
 
 <template>
@@ -23,13 +27,13 @@ const finished = computed(() => props.state.phase !== "waiting" || !!props.connE
       </li>
     </ol>
 
-    <p v-if="state.phase === 'waiting' && !connError" class="status" data-testid="status">
+    <NoticeBox v-if="problem" :code="problem.code" :hint="problem.hint" :form="form" @relax="$emit('relax', $event)" />
+    <p v-else-if="state.phase === 'waiting' && !connError" class="status" data-testid="status">
       {{ state.stage ? stageLabel(state.stage) + "…" : "요청 보내는 중…" }}
     </p>
     <p v-else-if="state.phase === 'done'" class="status" data-testid="status">
       완료 ({{ state.places.length }}곳)<span v-if="state.fallback"> · AI 없이 고른 결과예요</span>
     </p>
-    <p v-else-if="state.error" class="status error" data-testid="status">{{ errorMessage(state.error.code, state.error.hint) }}</p>
     <p v-else-if="connError" class="status error" data-testid="status">{{ connError }}</p>
 
     <ol class="places" data-testid="places">

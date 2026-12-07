@@ -63,8 +63,8 @@ def test_events_are_discriminated_by_type():
 
 def test_error_codes_are_fixed():
     assert {c.value for c in ErrorCode} == {
-        "RATE_LIMITED", "DAILY_CAP", "INVALID_REQUEST",
-        "NOT_ENOUGH_CANDIDATES", "UPSTREAM_TIMEOUT", "INTERNAL"}
+        "RATE_LIMITED", "DAILY_CAP", "BOT_CHECK_FAILED", "INVALID_REQUEST",
+        "NOT_ENOUGH_CANDIDATES", "UPSTREAM_TIMEOUT", "INTERNAL"}  # BOT_CHECK_FAILED: S5 Turnstile(403)
 
 
 def test_rec_id_is_uuidv7_and_time_ordered():

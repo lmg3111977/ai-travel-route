@@ -271,7 +271,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
 
 async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = None,
                     is_test: bool = False, on_finish: Callable[[dict], None] | None = None) -> AsyncIterator:
-    """on_finish: rec_log 행을 저장하기 직전에 받는 콜백(main의 프로세스 안 일일 카운터)."""
+    """on_finish: rec_log 행을 저장하기 직전에 받는 콜백(main이 미리 잡은 카운터에서 안 쓴 몫을 돌려줄 때 씀)."""
     rec_id = rec_id or new_rec_id()
     started_at = datetime.now(timezone.utc)
     t0 = time.monotonic()

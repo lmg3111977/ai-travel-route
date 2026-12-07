@@ -10,7 +10,10 @@
 휴무 검사용 closed_days는 DATABASE_URL(환경변수 또는 backend/.env)이 있으면 DB에서 읽기만 하고, 없거나 --fixture면 fixture에서 읽는다.
 경로의 장소가 휴무 정보에 없으면(서버와 출처가 다름) 그 실행은 실패다. 9회 합쳐 도보 구간이 있는데 구글 도보 폴리라인이
 하나도 없으면(Routes 키·API 설정 문제 의심) 전체를 실패로 본다.
-키·DB 주소는 출력하지 않는다. 종료 코드 0 = 모두 통과.
+S5부터 배포 서버는 Turnstile 토큰을 요구한다. JOB_SECRET(환경변수 또는 backend/.env)이 있으면 X-Job-Secret 헤더로 보내
+Turnstile만 건너뛴다(IP 속도 제한·일일 상한·구글 카운터는 그대로 셈). 없으면 배포 주소는 403.
+헤더는 https 주소나 localhost에만 보낸다. IP 상한은 UTC 정각마다 10회라, 실패 뒤 같은 시간대에 다시 돌리면 429가 난다.
+키·DB 주소·비밀은 출력하지 않는다. 종료 코드 0 = 모두 통과.
 """
 import argparse
 import json
@@ -19,6 +22,7 @@ import time
 from collections.abc import Callable, Iterable
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
@@ -28,6 +32,7 @@ from app.contract import jst_today  # noqa: E402
 from app.recommend import distance_m  # noqa: E402
 from app.repo import FIXTURE_PATH, FixtureRepository  # noqa: E402
 from app.routing import WALK_MAX_M  # noqa: E402
+from measure_jaccard import env_value  # noqa: E402
 
 DONE_LIMIT_S = 60
 COLD_WAIT_MIN = 15
@@ -103,7 +108,6 @@ def walk_polylines_missing(results: list[dict]) -> bool:
 
 
 def load_closed_days(force_fixture: bool = False) -> tuple[dict, str]:
-    from measure_jaccard import env_value
     url = None if force_fixture else env_value("DATABASE_URL")
     if url:
         from app.repo import DbRepository
@@ -111,10 +115,18 @@ def load_closed_days(force_fixture: bool = False) -> tuple[dict, str]:
     return {r.id: r.closed_days for r in FixtureRepository(FIXTURE_PATH).places("osaka")}, "fixture"
 
 
+def bypass_headers(base_url: str) -> dict[str, str]:
+    u = urlsplit(base_url)
+    if u.scheme != "https" and u.hostname not in ("localhost", "127.0.0.1"):
+        return {}  # 평문으로 다른 호스트에 비밀을 보내지 않는다
+    secret = env_value("JOB_SECRET")
+    return {"X-Job-Secret": secret} if secret else {}
+
+
 def http_stream(base_url: str, timeout_s: float) -> Callable[[dict], Iterable[str]]:
     import httpx2
 
-    client = httpx2.Client(timeout=timeout_s)
+    client = httpx2.Client(timeout=timeout_s, headers=bypass_headers(base_url))
 
     def stream(body: dict) -> Iterable[str]:
         with client.stream("POST", f"{base_url}/api/routes", json=body) as r:
@@ -143,7 +155,7 @@ def main() -> int:
     trip_date = args.trip_date or (jst_today() + timedelta(days=1)).isoformat()
     weekday = date.fromisoformat(trip_date).isoweekday()
     stream = http_stream(base, timeout_s=DONE_LIMIT_S + 30)
-    print(f"대상 {base} · 여행 날짜 {trip_date}(ISO 요일 {weekday}) · 휴무 정보 {source} {len(closed_days)}곳")
+    print(f"대상 {base} · 여행 날짜 {trip_date}(ISO 요일 {weekday}) · 휴무 정보 {source} {len(closed_days)}곳 · Turnstile 우회 헤더 {'있음' if bypass_headers(base) else '없음'}")
 
     runs = [(i, s) for i, s in enumerate(SETS) for _ in range(RUNS_PER_SET)]
     results = []
