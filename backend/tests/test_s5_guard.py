@@ -1,4 +1,5 @@
 """S5 남용·비용 방어 시험: IP 키, 원자적 카운터, 자정 경계, 스트림 전 429·403, Turnstile 설정. 네트워크·DB 없음."""
+import contextlib
 import threading
 from datetime import datetime, timezone
 
@@ -347,3 +348,108 @@ def test_build_guard_derives_ip_key_and_requires_job_secret_on_cloud_run():
     assert guard.build_guard({}).ip_hash_key == guard.DEV_IP_HASH_KEY
     with pytest.raises(RuntimeError, match="JOB_SECRET"):
         guard.build_guard({"K_SERVICE": "api", "TURNSTILE_SECRET": "t", "DATABASE_URL": "postgresql://x"})
+
+
+# --- DB 연결 풀(1차 독립 검토 중간: 카운터·repo·매일 작업이 프로세스당 작은 풀 하나를 같이 쓴다) ---
+
+class _FakePool:
+    made = []
+    check_connection = staticmethod(lambda conn: None)
+
+    def __init__(self, conninfo, **kw):
+        self.conninfo, self.kw, self.used = conninfo, kw, 0
+        _FakePool.made.append(self)
+
+    @contextlib.contextmanager
+    def connection(self):
+        self.used += 1
+        yield f"conn-from-{self.conninfo}"
+
+
+@pytest.fixture
+def fake_pool(monkeypatch):
+    from app import db
+    _FakePool.made = []
+    monkeypatch.setattr(db, "ConnectionPool", _FakePool)
+    monkeypatch.setattr(db, "_pools", {})
+    return db
+
+
+NOW = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+SESSION_URL = "postgresql://u:p@pooler.example.com:5432/postgres"
+TXN_URL = "postgresql://u:p@pooler.example.com:6543/postgres"
+
+
+def test_db_pool_is_shared_and_small(fake_pool):
+    db = fake_pool
+    with db.connection(SESSION_URL) as a, db.connection(SESSION_URL) as b:
+        assert a == b == f"conn-from-{SESSION_URL}"
+    assert len(_FakePool.made) == 1
+    kw = _FakePool.made[0].kw
+    assert 2 <= kw["max_size"] <= 5 and kw["min_size"] <= kw["max_size"]
+    assert kw["timeout"] <= 10                        # 연결을 못 받으면 오래 매달리지 않고 실패(→ 503)
+    assert kw["kwargs"]["connect_timeout"] == 5
+    assert "prepare_threshold" not in kw["kwargs"]    # 세션 풀러는 prepared statement 그대로
+    assert kw["configure"] is not None                # statement_timeout을 연결마다 설정
+
+
+def test_db_pool_turns_off_prepare_for_transaction_pooler(fake_pool):
+    with fake_pool.connection(TXN_URL):
+        pass
+    assert _FakePool.made[0].kw["kwargs"]["prepare_threshold"] is None
+
+
+def test_db_pool_configure_sets_statement_timeout():
+    from app import db
+
+    class Conn:
+        def __init__(self):
+            self.sql, self.committed, self.autocommit = [], False, False
+
+        def execute(self, sql):
+            self.sql.append(sql)
+
+        def commit(self):
+            self.committed = True
+
+    c = Conn()
+    db._configure(c)
+    assert any("statement_timeout" in s for s in c.sql) and c.committed
+
+
+def test_services_use_shared_pool(fake_pool, monkeypatch):
+    """guard 카운터·repo·매일 작업이 db.connect(새 연결)가 아니라 db.connection(풀)을 쓴다."""
+    db = fake_pool
+    from app import jobs, repo
+
+    def no_direct(*a, **k):
+        raise AssertionError("새 연결을 열면 안 됨")
+
+    monkeypatch.setattr(db, "connect", no_direct)
+    seen = []
+
+    @contextlib.contextmanager
+    def pooled(url=None):
+        seen.append(url)
+        yield _Recorder()
+
+    monkeypatch.setattr(db, "connection", pooled)
+    guard.DbLimiter(SESSION_URL).take("k", NOW, 1, 5)
+    guard.DbLimiter(SESSION_URL).give_back("k", NOW, 1)
+    repo.DbRepository(SESSION_URL).places("osaka")
+    jobs.DbJobStore(SESSION_URL).wake()
+    assert seen == [SESSION_URL] * 4
+
+
+class _Recorder:
+    description = []
+    rowcount = 0
+
+    def execute(self, *a, **k):
+        return self
+
+    def fetchone(self):
+        return (1,)
+
+    def fetchall(self):
+        return []

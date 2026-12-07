@@ -139,13 +139,13 @@ class DbLimiter:
         if amount > cap:
             return False
         from app import db
-        with db.connect(self._url) as conn:
+        with db.connection(self._url) as conn:
             row = conn.execute(TAKE_SQL, {"key": key, "window": window_start, "n": amount, "cap": cap}).fetchone()
         return row is not None
 
     def give_back(self, key, window_start, amount) -> None:
         from app import db
-        with db.connect(self._url) as conn:
+        with db.connection(self._url) as conn:
             conn.execute(GIVE_BACK_SQL, {"key": key, "window": window_start, "n": amount})
 
 

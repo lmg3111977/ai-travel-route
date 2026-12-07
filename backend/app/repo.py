@@ -113,7 +113,7 @@ JSON_COLUMNS = ("conditions", "result", "tokens", "meta")
 
 
 class DbRepository:
-    """요청마다 연결을 연다(S3). 풀(A-10, 2~5)은 부하가 생기면 붙인다."""
+    """연결은 프로세스당 작은 풀(db.connection, A-10)에서 빌린다."""
 
     def __init__(self, url: str | None = None) -> None:
         self._url = url
@@ -121,7 +121,7 @@ class DbRepository:
 
     def _connect(self):
         from app import db
-        return db.connect(self._url)
+        return db.connection(self._url)
 
     def cities(self) -> list[CityInfo]:
         if self._cities is None:
