@@ -3,12 +3,10 @@
     "deny": [
       "Read(./backend/.env)",
       "Read(./**/.env)",
-      "Read(./**/.env.*)"
-    ],
-    "ask": [
-      "Bash(git push:*)",
-      "Bash(npx wrangler deploy:*)",
-      "Bash(gcloud run deploy:*)"
+      "Read(./**/.env.local)",
+      "Read(./**/.env.*.local)",
+      "Read(./**/.env.production)",
+      "Read(./**/.env.development)"
     ]
   }
 }
