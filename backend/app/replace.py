@@ -47,6 +47,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     rows = {r.id: r for r in await asyncio.to_thread(svc.repo.places, cond.city)}
     if city is None or not set(req.kept_ids) <= rows.keys():
         raise StaleRec("route places are no longer available")
+    stations = await asyncio.to_thread(svc.repo.stations, cond.city)
 
     stays = {p["id"]: p["stay_min"] for p in (rec.get("result") or {}).get("picks", [])}
 
@@ -64,7 +65,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     checks = 0
     chosen = None
     for row in pool:
-        if not routing.fits(start, [*kept, stop(row)], cond.duration):
+        if not routing.fits(start, [*kept, stop(row)], cond.duration, stations):
             continue
         if row.google_place_id:
             if checks >= guard.PLACE_PER_REPLACE:
@@ -91,7 +92,8 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
 
     stops = [*kept, chosen]
     plan = await routing.plan(start, stops, cond.start_time, cond.duration, svc.walker,
-                              walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out)
+                              walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
+                              stations=stations)
     pick = Pick(chosen[0], chosen[1], None)
     return ReplaceResponse(rec_id=rec["id"], replaced_id=req.replace_id, place=_place_event(pick), intro=_intro(pick),
                            route=RouteEvent(order=plan.order, legs=plan.legs, timeline=plan.timeline))

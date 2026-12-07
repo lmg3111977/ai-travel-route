@@ -1,6 +1,6 @@
 -- S2a 스키마 정본(4_설계 "S1a~S5 정본 · 데이터", D-040). 여러 번 실행해도 안전하다(IF NOT EXISTS, 시드는 ON CONFLICT).
 -- 적용: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f app/schema.sql
--- 되돌리기(데이터까지 지움): DROP TABLE IF EXISTS rate_limit, rec_log, place_geo_cache, mymaps_row, place_text, place, city;
+-- 되돌리기(데이터까지 지움): DROP TABLE IF EXISTS station, rate_limit, rec_log, place_geo_cache, mymaps_row, place_text, place, city;
 -- 규칙: place는 DELETE하지 않는다(active=false, 병합은 merged_into). 구글 데이터는 place_id(영구)와 place_geo_cache(30일)만.
 
 CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;  -- Supabase는 확장을 extensions 스키마에 둔다
@@ -99,6 +99,20 @@ CREATE TABLE IF NOT EXISTS rec_log (
     meta            jsonb
 );
 
+-- R5 전철 추정용 역. 출처 Overture base 테마(OSM 유래, ODbL — /attributions에 고지). scripts/build_stations.py가 채운다.
+-- 비어 있으면 서버는 역 fixture(app/fixtures/osaka_stations.json)를 쓴다.
+CREATE TABLE IF NOT EXISTS station (
+    id         text PRIMARY KEY CHECK (id LIKE 'st\_%'),
+    city       text NOT NULL REFERENCES city(code),
+    name_ja    text NOT NULL,
+    name_ko    text,
+    geom       geography(Point, 4326) NOT NULL,
+    lines      text[] NOT NULL DEFAULT '{}',   -- 노선 이름(모르면 빈 배열 → 환승 여부 모름)
+    gers_id    text UNIQUE,
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS station_city_idx ON station (city);
+
 CREATE TABLE IF NOT EXISTS rate_limit (
     key          text NOT NULL,
     window_start timestamptz NOT NULL,
@@ -124,7 +138,7 @@ INSERT INTO city (code, name_ko, bbox, start_points) VALUES (
 --   ALTER TABLE city DISABLE ROW LEVEL SECURITY; ALTER TABLE place DISABLE ROW LEVEL SECURITY;
 --   ALTER TABLE place_text DISABLE ROW LEVEL SECURITY; ALTER TABLE mymaps_row DISABLE ROW LEVEL SECURITY;
 --   ALTER TABLE place_geo_cache DISABLE ROW LEVEL SECURITY; ALTER TABLE rec_log DISABLE ROW LEVEL SECURITY;
---   ALTER TABLE rate_limit DISABLE ROW LEVEL SECURITY;
+--   ALTER TABLE rate_limit DISABLE ROW LEVEL SECURITY; ALTER TABLE station DISABLE ROW LEVEL SECURITY;
 --   GRANT TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
 --   ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLES TO anon, authenticated, service_role;
 --   ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
@@ -138,6 +152,7 @@ ALTER TABLE mymaps_row ENABLE ROW LEVEL SECURITY;
 ALTER TABLE place_geo_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rec_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_limit ENABLE ROW LEVEL SECURITY;
+ALTER TABLE station ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated, service_role;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated, service_role;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated, service_role;

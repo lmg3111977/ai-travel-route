@@ -269,9 +269,10 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         if getattr(svc.walker, "real_calls", False):  # 가짜 Routes(A-1)는 구글 호출 수에 세지 않는다
             st.google_calls += n
 
+    stations = await asyncio.to_thread(svc.repo.stations, req.city)  # R5 전철 추정(DB 없거나 비면 fixture)
     plan = await routing.plan(city.start_points[req.start_point], [(p.row, p.stay) for p in chosen],
                               req.start_time, req.duration, svc.walker, walk_timeout_s=svc.settings.walk_timeout_s,
-                              on_walk_calls=walk_calls_out)
+                              on_walk_calls=walk_calls_out, stations=stations)
     st.walk_failures = plan.walk_failures
     for pid in plan.removed:
         emit(PlaceRemovedEvent(id=pid, reason="time"))

@@ -15,7 +15,7 @@ def main():
         tables = conn.execute(
             "SELECT string_agg(table_name, ', ' ORDER BY table_name) FROM information_schema.tables "
             "WHERE table_schema = 'public' AND table_name = ANY(%s)",
-            [["city", "place", "place_text", "mymaps_row", "place_geo_cache", "rec_log", "rate_limit"]],
+            [["city", "place", "place_text", "mymaps_row", "place_geo_cache", "rec_log", "rate_limit", "station"]],
         ).fetchone()[0]
         print(f"[schema] 테이블: {tables}")
 

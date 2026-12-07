@@ -106,7 +106,7 @@ def test_replace_skips_candidate_that_does_not_fit_time_window(client, svc, monk
     old = rec["result"]["order"][0]
     spares = same_theme_spares(rec, themes, old, svc.repo)
     too_far, ok = spares[-2], spares[-1]
-    monkeypatch.setattr(routing, "fits", lambda start, stops, duration: stops[-1][0].id != too_far)
+    monkeypatch.setattr(routing, "fits", lambda start, stops, duration, stations=(): stops[-1][0].id != too_far)
     r = client.post("/api/routes/replace", json=body(rec, old, exclude_ids=spares[:-2]))
     assert r.status_code == 200 and r.json()["place"]["id"] == ok
 

@@ -8,7 +8,7 @@ import pytest
 
 from app import routing
 from app.recommend import distance_m
-from app.repo import PlaceRow
+from app.repo import PlaceRow, StationRow
 
 START = {"lat": 34.6664, "lng": 135.5010}
 DEG_LAT_M = 111_195  # 위도 1도 ≈ 111.2km
@@ -160,3 +160,76 @@ def test_fake_walker_returns_polyline_from_a_to_b():
     path = routing.decode_polyline(r.polyline)
     assert path[0] == (round(a[0], 5), round(a[1], 5)) and path[-1] == (round(b[0], 5), round(b[1], 5))
     assert r.minutes > 0 and r.meters >= distance_m(a, b)
+
+
+# --- R5 역 경유 전철 추정 ---
+
+def station(sid, north_m, east_m=0.0, lines=()):
+    return StationRow(id=sid, name_ja=sid, name_ko=None, lat=START["lat"] + north_m / DEG_LAT_M,
+                      lng=START["lng"] + east_m / DEG_LNG_M, lines=tuple(lines))
+
+
+def via(walk_m, ride_m, transfer):
+    return math.ceil(walk_m * routing.DETOUR / routing.WALK_M_PER_MIN + routing.BOARD_MIN
+                     + ride_m * routing.RAIL_DETOUR / routing.RAIL_M_PER_MIN + transfer)
+
+
+def one_leg(stops, stations):
+    p = plan(stops, stations=stations)
+    (leg,) = p.legs
+    return leg
+
+
+def test_transit_leg_goes_via_nearest_stations_on_same_line():
+    sts = [station("s0", 200, lines=["御堂筋線"]), station("s1", 3200, lines=["大阪市営地下鉄御堂筋線"])]
+    leg = one_leg([place("b", 3500)], sts)
+    assert leg.mode == "transit_est" and leg.estimated and leg.polyline is None
+    assert leg.minutes == via(200 + 300, 3000, 0)
+    assert "travelmode=transit" in leg.maps_url and leg.meters == round(3500 * 1.3)
+
+
+def test_different_lines_add_transfer_and_unknown_lines_add_half():
+    far = [place("b", 3500)]
+    diff = [station("s0", 200, lines=["南海本線"]), station("s1", 3200, lines=["阪神本線"])]
+    unknown = [station("s0", 200), station("s1", 3200, lines=["阪神本線"])]
+    assert one_leg(far, diff).minutes == via(500, 3000, routing.TRANSFER_MIN)
+    assert one_leg(far, unknown).minutes == via(500, 3000, routing.UNKNOWN_TRANSFER_MIN)
+
+
+def test_picks_fastest_station_pair_among_candidates():
+    # 출발 바로 옆 역은 다른 노선, 조금 먼 역은 같은 노선 → 환승 없는 쪽이 빠르면 그쪽
+    sts = [station("near_x", 50, lines=["A線"]), station("far_y", 300, lines=["B線"]),
+           station("dest_y", 3400, lines=["B線"])]
+    assert one_leg([place("b", 3500)], sts).minutes == via(300 + 100, 3100, 0)
+
+
+def test_station_too_far_falls_back_to_old_formula():
+    sts = [station("s0", -routing.STATION_MAX_M - 100), station("s1", 3400)]
+    assert one_leg([place("b", 3500)], sts).minutes == routing.estimate_minutes(3500)
+
+
+def test_same_station_on_both_ends_falls_back():
+    sts = [station("only", 650)]  # 1.3km 떨어진 두 곳 모두 1km 안의 역이 이 하나뿐
+    assert one_leg([place("b", 1300)], sts).minutes == routing.estimate_minutes(1300)
+
+
+def test_no_station_data_keeps_old_formula():
+    assert one_leg([place("b", 3500)], []).minutes == routing.estimate_minutes(3500)
+
+
+def test_walk_legs_ignore_stations():
+    sts = [station("s0", 0, lines=["X線"]), station("s1", 1000, lines=["X線"])]
+    walker = CountingWalker(fail_to=set())
+    p = plan([place("a", 1000)], walker=walker, stations=sts)
+    assert p.legs[0].mode == "walk" and len(walker.calls) == 1
+
+
+def test_order_and_fits_use_station_estimate():
+    # 역 경유가 옛 식보다 훨씬 길면(역이 멀어 도보가 길다) 시간창 판단도 그걸 따른다
+    stops = [place("a", 6000, stay=200)]
+    sts = [station("s0", -900), station("s1", 6900)]
+    old = routing.estimate_minutes(6000)
+    new = via(1800, 7800, routing.UNKNOWN_TRANSFER_MIN)
+    assert new > old and old + 200 <= 240 < new + 200
+    assert routing.fits(START, stops, "half")
+    assert not routing.fits(START, stops, "half", stations=sts)
