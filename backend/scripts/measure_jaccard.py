@@ -119,11 +119,12 @@ def build(live: bool, max_calls: int) -> tuple[pipeline.Services, CountingLLM, R
 
 async def run_all(svc: pipeline.Services, counting: CountingLLM, conditions: list[dict]) -> tuple[list, bool]:
     recs, stopped = [], False
-    for cond in conditions:
+    for i, cond in enumerate(conditions):
         if counting.calls >= counting.max_calls:
             stopped = True
             break
-        async for _ in pipeline.run_route(RouteRequest(**cond), svc, is_test=True):
+        # seed = 회차 번호(재현 가능, 같은 조건이라도 회차마다 후보가 달라진다)
+        async for _ in pipeline.run_route(RouteRequest(**cond, seed=i), svc, is_test=True):
             pass
         recs.append(svc.repo.recs[-1])
     return recs, stopped
@@ -134,7 +135,8 @@ def fmt(x, digits=2):
 
 
 def report(recs: list[dict], same: list, diff: list, counting: CountingLLM, model: llm.ModelConfig,
-           live: bool, stopped: bool) -> None:
+           live: bool, stopped: bool) -> bool:
+    """출력하고, 끝 기준(유효 쌍이 다 있고 ≤0.5·≤0.3·지어낸 ID 0)을 모두 넘으면 True."""
     ok = [r["status"] == "done" and r["fallback_reason"] is None for r in recs]
 
     def pair_values(pairs):
@@ -160,6 +162,10 @@ def report(recs: list[dict], same: list, diff: list, counting: CountingLLM, mode
     print(f"lesser_known=high community_pick 비율: {', '.join(fmt(x) for x in ratios) or '—'}")
     print(f"Claude 호출 {counting.calls}회 · 토큰 입력 {tokens['input_tokens']} / 출력 {tokens['output_tokens']}"
           f" · 비용 약 ${model.cost(tokens) if live else 0:.4f}")
+    passed = (len(same_v) == len(same) and len(diff_v) == len(diff) and mean_same <= 0.5
+              and all(v <= 0.3 for v in diff_v) and fabricated == 0)
+    print(f"판정: {'통과' if passed else '미달'}(첫 place ≤15초는 배포 주소에서 따로 잰다)")
+    return passed
 
 
 def parse_args(argv=None):
@@ -177,8 +183,7 @@ def main(argv=None) -> int:
     svc, counting, recording = build(args.live, args.max_calls)
     conditions, same, diff = plan_runs(args.total)
     recs, stopped = asyncio.run(run_all(svc, counting, conditions))
-    report(recs, same, diff, counting, svc.model, args.live, stopped)
-    return 0
+    return 0 if report(recs, same, diff, counting, svc.model, args.live, stopped) else 1
 
 
 if __name__ == "__main__":

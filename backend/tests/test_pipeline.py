@@ -223,7 +223,17 @@ def test_closed_place_removed_and_replaced_by_spare():
     assert removed[0].id == closed.id and removed[0].reason == "closed"
     assert closed.id not in final_ids(ev)
     assert cands[5].id in {e.id for e in places(ev)}  # 예비 c06이 들어옴
-    assert repo.rec_logs[-1]["google_calls"] == 7
+    assert repo.rec_logs[-1]["google_calls"] == 0  # 가짜 응답은 구글 호출로 세지 않는다(A-1)
+
+
+def test_google_calls_count_only_real_checker():
+    class RealLike(FakeStatusChecker):
+        real_calls = True
+    repo = FixtureRepository(FIXTURE)
+    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
+    run(req(), services(script, repo=repo, status=RealLike()))
+    rec = repo.rec_logs[-1]
+    assert rec["google_calls"] == 7  # 고른 5곳 + 예비 2곳(난바 6km 안 fixture 장소는 모두 place_id 있음)
 
 
 def test_status_error_keeps_place():
@@ -291,3 +301,59 @@ def test_lesser_known_high_records_community_pick_ratio():
     run(req(lesser_known="high"), services(repo=repo))
     ratio = repo.rec_logs[-1]["meta"]["community_pick_ratio"]
     assert 0 <= ratio <= 1
+
+
+# --- 1회차 리뷰 반영 ---
+
+def test_fallback_uses_template_intro_even_for_pins_from_failed_attempt():
+    excerpt_alias = "c01"
+    script = ScriptLLM([answer([excerpt_alias, "c02", "c03", "c04", "c05", "c06", "c07", "c08"], ["c09", "c10"])] * 2)
+    ev = run(req(), services(script))
+    assert ev[-1].fallback is True
+    assert all(e.basis == "template" for e in ev if e.type == "intro")
+
+
+def test_slow_status_for_one_place_keeps_other_closed_results():
+    class Mixed:
+        real_calls = False
+
+        def __init__(self, closed_gid, slow_gid):
+            self.closed_gid, self.slow_gid = closed_gid, slow_gid
+
+        async def check(self, gid):
+            if gid == self.slow_gid:
+                await asyncio.sleep(5)
+            return "CLOSED_PERMANENTLY" if gid == self.closed_gid else "OPERATIONAL"
+
+    repo = FixtureRepository(FIXTURE)
+    r = req()
+    cands = recommend.select_candidates(
+        recommend.filter_places(repo.places("osaka"), r, repo.cities()[0]), r, random.Random(42))
+    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
+    ev = run(r, services(script, repo=repo, status=Mixed(cands[0].google_place_id, cands[1].google_place_id),
+                         status_timeout_s=0.2))
+    assert any(e.type == "place_removed" and e.id == cands[0].id for e in ev)
+    assert repo.rec_logs[-1]["meta"]["status_failures"] == 1
+
+
+def test_meta_records_error_code_and_llm_error_type():
+    repo = FixtureRepository(FIXTURE)
+    run(req(), services(ScriptLLM([ValueError("x")]), repo=repo))
+    assert repo.rec_logs[-1]["meta"]["llm_error"] == "ValueError"
+    run(req(duration="half", start_point="umeda", themes=["cafe"], budget="low"), services(repo=repo))
+    assert repo.rec_logs[-1]["meta"]["error_code"] == "NOT_ENOUGH_CANDIDATES"
+
+
+def test_fabricated_spare_alias_is_counted():
+    repo = FixtureRepository(FIXTURE)
+    r = req(duration="half", budget="mid", lesser_known="low")  # 후보 18곳 → c20은 지어낸 별칭
+    script = ScriptLLM([answer(["c01", "c02", "c03"], ["c04", "c20"])] * 2)
+    run(r, services(script, repo=repo))
+    assert repo.rec_logs[-1]["meta"]["invalid_aliases"] >= 1
+
+
+def test_retry_success_records_first_failure():
+    repo = FixtureRepository(FIXTURE)
+    good = answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])
+    run(req(), services(ScriptLLM(['{"picks": [', good]), repo=repo))
+    assert repo.rec_logs[-1]["meta"]["retry_reason"] == "invalid_output"

@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app import llm, pipeline
-from app.contract import City, ErrorCode, ErrorEvent, RouteRequest
+from app.contract import City, ErrorCode, ErrorEvent, RouteRequest, jst_today
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import FakeStatusChecker, GooglePlaceStatus
 
@@ -57,6 +57,9 @@ def get_services() -> pipeline.Services:
     return build_services(os.environ)
 
 
+get_services()  # 설정 오류(LLM_MODE·GOOGLE_MODE·키)면 첫 요청이 아니라 서버 시작에서 멈춘다
+
+
 app = FastAPI(title="AI 여행 루트 API")
 app.add_middleware(
     CORSMiddleware,
@@ -95,14 +98,23 @@ class DailyCapExceeded(Exception):
     pass
 
 
+# rec_log 저장이 계속 실패해도 상한이 열리지 않게 프로세스 안에서도 센다(JST 날짜별)
+_local_count: dict = {"day": None, "n": 0}
+
+
+
 async def check_daily_cap(svc: pipeline.Services = Depends(get_services)) -> None:
     """전역 일일 상한(실제 Claude 호출만, 시험 호출 is_test는 따로 센다 A-1). 스트림을 열기 전에 검사한다.
     동시 요청이 겹치면 한두 번 넘을 수 있다 — 원자적 카운터는 S5(rate_limit)."""
     if svc.llm_label == "fake":
         return
     cap = int(os.environ.get("DAILY_REC_CAP", DEFAULT_DAILY_REC_CAP))
-    if await asyncio.to_thread(svc.repo.count_service_recs_today) >= cap:
+    today = jst_today()
+    if _local_count["day"] != today:
+        _local_count.update(day=today, n=0)
+    if max(_local_count["n"], await asyncio.to_thread(svc.repo.count_service_recs_today)) >= cap:
         raise DailyCapExceeded
+    _local_count["n"] += 1  # 이 프로세스가 오늘 연 실제 Claude 스트림 수
 
 
 @app.exception_handler(DailyCapExceeded)

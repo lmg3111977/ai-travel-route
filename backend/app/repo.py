@@ -85,7 +85,7 @@ class FixtureRepository:
     def count_service_recs_today(self) -> int:
         today = datetime.now(JST).date()
         return sum(1 for r in self.rec_logs if not r["is_test"] and r["model"] != "fake"
-                   and r["created_at"].astimezone(JST).date() == today)
+                   and r["meta"]["llm_calls"] > 0 and r["created_at"].astimezone(JST).date() == today)
 
 
 PLACES_SQL = """
@@ -118,7 +118,7 @@ VALUES (%(id)s, %(created_at)s, %(status)s, %(is_test)s, %(conditions)s, %(seed)
 
 COUNT_TODAY_SQL = """
 SELECT count(*) FROM rec_log
-WHERE NOT is_test AND model <> 'fake'
+WHERE NOT is_test AND model <> 'fake' AND COALESCE((meta->>'llm_calls')::int, 0) > 0
   AND created_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')
 """
 
@@ -130,15 +130,18 @@ class DbRepository:
 
     def __init__(self, url: str | None = None) -> None:
         self._url = url
+        self._cities: list[CityInfo] | None = None  # city 표는 거의 안 바뀜 → 프로세스당 한 번만 읽음
 
     def _connect(self):
         from app import db
         return db.connect(self._url)
 
     def cities(self) -> list[CityInfo]:
-        with self._connect() as conn:
-            rows = conn.execute("SELECT code, name_ko, bbox, start_points FROM city ORDER BY code").fetchall()
-        return [CityInfo(*r) for r in rows]
+        if self._cities is None:
+            with self._connect() as conn:
+                rows = conn.execute("SELECT code, name_ko, bbox, start_points FROM city ORDER BY code").fetchall()
+            self._cities = [CityInfo(*r) for r in rows]
+        return self._cities
 
     def places(self, city: str) -> list[PlaceRow]:
         with self._connect() as conn:

@@ -48,10 +48,10 @@ def test_fake_mode_reports_without_network(mj, no_network, capsys):
     for label in ("같은 조건 Jaccard 평균", "다른 조건 Jaccard", "지어낸 ID", "AI 대체", "첫 place",
                   "community_pick 비율", "Claude 호출"):
         assert label in out
-    assert "가짜" in out
+    assert "가짜" in out and "판정: 통과" in out
 
 
 def test_call_budget_stops_runs(mj, no_network, capsys):
-    assert mj.main(["--total", "12", "--max-calls", "3"]) == 0
+    assert mj.main(["--total", "12", "--max-calls", "3"]) == 1  # 유효 쌍이 모자라 미달
     out = capsys.readouterr().out
-    assert "호출 상한" in out
+    assert "호출 상한" in out and "판정: 미달" in out

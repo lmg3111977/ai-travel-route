@@ -12,11 +12,14 @@ CLOSED = ("CLOSED_TEMPORARILY", "CLOSED_PERMANENTLY")
 
 
 class StatusChecker(Protocol):
+    real_calls: bool  # 실제 구글 호출이면 True(rec_log.google_calls에 셈)
+
     async def check(self, google_place_id: str) -> str: ...
 
 
 class FakeStatusChecker:
     """지정한 place_id만 그 상태, 나머지는 OPERATIONAL."""
+    real_calls = False
 
     def __init__(self, statuses: dict[str, str] | None = None, delay_s: float = 0.0) -> None:
         self._statuses = statuses or {}
@@ -29,6 +32,8 @@ class FakeStatusChecker:
 
 
 class GooglePlaceStatus:
+    real_calls = True  # rec_log.google_calls에 센다
+
     def __init__(self, api_key: str, timeout_s: float = 5.0, client=None) -> None:
         import httpx2
 

@@ -74,8 +74,12 @@ async function run() {
   try {
     await streamRoute(apiBase, { ...form.value, themes: [...form.value.themes] }, (e) => {
       state.value = reduceRoute(state.value, e);
-      if (e.type === "place") renderer?.addPlace(e);
-      else if (e.type === "place_removed") renderer?.removePlace(e.id);
+      try { // 지도 오류가 스트림을 끊어 "연결 실패"로 보이지 않게
+        if (e.type === "place") renderer?.addPlace(e);
+        else if (e.type === "place_removed") renderer?.removePlace(e.id);
+      } catch (err) {
+        mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
+      }
     });
   } catch (e) {
     connError.value = e instanceof HttpError ? httpErrorText(e)

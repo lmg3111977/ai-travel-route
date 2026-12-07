@@ -25,6 +25,13 @@ from app.repo import PlaceRow, Repository
 from app.status import CLOSED, StatusChecker
 
 log = logging.getLogger(__name__)
+_pending_saves: set[asyncio.Task] = set()  # 저장 작업이 GC되지 않게 참조 보관
+
+
+def _save_done(t: asyncio.Task) -> None:
+    _pending_saves.discard(t)
+    if not t.cancelled() and t.exception() is not None:
+        log.error("rec_log 저장 실패", exc_info=t.exception())
 DATA_RELEASE = "overture-2026-11-18.0"
 WIKIVOYAGE_LICENSE = "CC BY-SA 4.0"
 
@@ -64,7 +71,11 @@ class _State:
     invalid_aliases: int = 0
     tokens: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
     google_calls: int = 0
+    status_failures: int = 0
     community_pick_ratio: float | None = None
+    llm_error: str | None = None     # 예외 종류 이름만(내용은 서버 로그)
+    retry_reason: str | None = None  # 재시도로 성공했을 때 첫 시도의 실패 사유
+    error_code: str | None = None
 
 
 class _Abort(Exception):
@@ -132,6 +143,8 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
             result = json.loads(parser.text)
         except ValueError:
             return ["json: 닫히지 않은 응답"]
+        if isinstance(result, dict) and isinstance(result.get("spares"), list):  # 예비의 지어낸 별칭도 센다
+            st.invalid_aliases += sum(1 for a in result["spares"] if a not in by_alias)
         errors = llm.validate_result(result, req.duration, list(by_alias))
         if not errors:
             nonlocal spare_aliases
@@ -143,12 +156,12 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
             for _ in range(2):
                 try:
                     errors = await attempt()
-                except Exception:  # 공급자 오류도 대체 결과로(정본 4번), 내용은 서버 로그에만
+                except Exception as e:  # 공급자 오류도 대체 결과로(정본 4번), 내용은 서버 로그에만
                     log.exception("LLM 호출 실패")
-                    st.fallback_reason = "llm_error"
+                    st.fallback_reason, st.llm_error = "llm_error", type(e).__name__
                     break
                 if not errors:
-                    st.fallback_reason = None
+                    st.retry_reason, st.fallback_reason = st.fallback_reason, None
                     break
                 log.warning("LLM 응답 검증 실패: %s", errors)
                 st.fallback_reason = "invalid_output"
@@ -157,6 +170,8 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
 
     chosen_ids = {p.row.id for p in chosen}
     if st.fallback_reason:
+        for p in chosen:  # 대체 결과의 소개는 템플릿(정본 4번) — 실패한 시도의 AI 소개는 쓰지 않는다
+            p.ai_intro = None
         picks, _ = recommend.fallback_picks(cands, req.duration)
         for row in picks:
             if len(chosen) >= max(len(picks), 1) or row.id in chosen_ids:
@@ -175,21 +190,21 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
 async def _check_open(svc: Services, st: _State, chosen: list[Pick], spares: list[PlaceRow], emit) -> list[Pick]:
     """선택 + 예비를 병렬로 확인. CLOSED_*만 빼고(→ 예비로 교체), 확인 실패·place_id 없음은 그대로 둔다."""
     targets = [r for r in [p.row for p in chosen] + spares if r.google_place_id]
-    st.google_calls += len(targets)
+    if getattr(svc.status, "real_calls", False):  # 가짜 응답(A-1)은 구글 호출 수에 세지 않는다
+        st.google_calls += len(targets)
 
-    async def one(gid: str) -> str:
+    async def one(gid: str) -> str:  # 장소마다 시간 제한 → 늦은 한 곳 때문에 받은 CLOSED를 버리지 않는다
         try:
-            return await svc.status.check(gid)
+            async with asyncio.timeout(svc.settings.status_timeout_s):
+                return await svc.status.check(gid)
         except Exception:
             log.warning("businessStatus 확인 실패", exc_info=True)
+            st.status_failures += 1
             return ""
 
-    try:
-        async with asyncio.timeout(svc.settings.status_timeout_s):
-            results = await asyncio.gather(*(one(r.google_place_id) for r in targets))
-    except TimeoutError:
-        log.warning("businessStatus 확인 시간 초과 — 모두 유지")
-        results = [""] * len(targets)
+    results = await asyncio.gather(*(one(r.google_place_id) for r in targets))
+    if targets and st.status_failures == len(targets):
+        log.error("businessStatus 확인이 모두 실패(키·쿼터 확인) — 영업 확인 없이 진행")
     closed = {r.id for r, s in zip(targets, results) if s in CLOSED}
     open_spares = [r for r in spares if r.id not in closed]
     kept: list[Pick] = []
@@ -263,9 +278,11 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             await _produce(req, svc, st, queue.put_nowait)
             queue.put_nowait(DoneEvent(rec_id=rec_id, fallback=st.fallback_reason is not None))
         except _Abort as a:
+            st.error_code = a.code.value
             queue.put_nowait(ErrorEvent(code=a.code, hint=a.hint))
         except Exception:
             log.exception("파이프라인 실패")
+            st.error_code = ErrorCode.INTERNAL.value
             queue.put_nowait(ErrorEvent(code=ErrorCode.INTERNAL, hint="잠시 뒤 다시 시도해 주세요"))
         finally:
             queue.put_nowait(done_sentinel)
@@ -278,6 +295,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             try:
                 ev = await asyncio.wait_for(queue.get(), max(0.0, deadline - time.monotonic()))
             except TimeoutError:
+                st.error_code = ErrorCode.UPSTREAM_TIMEOUT.value
                 yield ErrorEvent(code=ErrorCode.UPSTREAM_TIMEOUT, hint="시간이 너무 걸렸습니다. 다시 시도해 주세요")
                 break
             if ev is done_sentinel:
@@ -298,9 +316,17 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             "latency_ms": round((time.monotonic() - t0) * 1000), "first_place_ms": first_place_ms,
             "tokens": st.tokens, "google_calls": st.google_calls,
             "meta": {"llm_calls": st.llm_calls, "invalid_aliases": st.invalid_aliases,
-                     "community_pick_ratio": st.community_pick_ratio},
+                     "community_pick_ratio": st.community_pick_ratio, "llm_error": st.llm_error,
+                     "retry_reason": st.retry_reason, "status_failures": st.status_failures,
+                     "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
-        try:  # 로그 저장 실패가 응답을 망치지 않게. 연결이 끊겨 취소돼도 저장은 끝까지(shield)
-            await asyncio.shield(asyncio.to_thread(svc.repo.save_rec_log, rec))
-        except (Exception, asyncio.CancelledError):
-            log.exception("rec_log 저장 실패")
+        # 저장은 따로 띄운 작업으로: 연결이 끊겨 이 생성기가 취소돼도 끝까지 하고, 실패는 콜백이 로그로 남긴다
+        save = asyncio.create_task(asyncio.to_thread(svc.repo.save_rec_log, rec))
+        _pending_saves.add(save)
+        save.add_done_callback(_save_done)
+        try:
+            await asyncio.shield(save)
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass  # _save_done이 로그를 남긴다

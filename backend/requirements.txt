@@ -1,4 +1,5 @@
 fastapi>=0.135,<1
 uvicorn[standard]>=0.55
 anthropic>=2.17,<3
+httpx2>=2.18,<3  # Google businessStatus (status.py), same package anthropic uses
 psycopg[binary]>=3.3.9,<4

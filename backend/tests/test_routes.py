@@ -88,13 +88,28 @@ def test_daily_cap_is_429_before_stream_only_for_live_model(monkeypatch):
     live = make_services(label="claude-haiku-5-5")
     main.app.dependency_overrides[main.get_services] = lambda: live
     monkeypatch.setenv("DAILY_REC_CAP", "1")
+    monkeypatch.setattr(main, "_local_count", {"day": None, "n": 0})
     try:
         c = TestClient(main.app)
         assert c.post("/api/routes", json=BODY).status_code == 200
         r = c.post("/api/routes", json=BODY)
         assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP"
         live.repo.rec_logs[-1]["is_test"] = True  # 시험 호출(A-1)은 서비스 상한에 안 센다
+        assert live.repo.count_service_recs_today() == 0
+    finally:
+        main.app.dependency_overrides.clear()
+
+
+def test_daily_cap_holds_even_if_rec_log_save_fails(monkeypatch):
+    live = make_services(label="claude-haiku-5-5")
+    live.repo.save_rec_log = lambda rec: (_ for _ in ()).throw(RuntimeError("db down"))
+    main.app.dependency_overrides[main.get_services] = lambda: live
+    monkeypatch.setenv("DAILY_REC_CAP", "1")
+    monkeypatch.setattr(main, "_local_count", {"day": None, "n": 0})
+    try:
+        c = TestClient(main.app)
         assert c.post("/api/routes", json=BODY).status_code == 200
+        assert c.post("/api/routes", json=BODY).status_code == 429
     finally:
         main.app.dependency_overrides.clear()
 
