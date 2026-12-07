@@ -113,7 +113,7 @@ def cmd_fetch(a, out: Path, raw: Path) -> int:
     if cafe:
         print(f"카페 글 {cafe}건은 건너뜀(이번 버전은 카페 본문 수집을 구현하지 않음).")
     known = {x["post"] for x in _read_jsonl(out / "extract.jsonl")}
-    counts, streak = Counter(), 0
+    counts, streak, parse_streak = Counter(), 0, 0
     with _client() as client:
         fetcher = cn.PoliteFetcher(client, a.interval, sleep=_sleep)
         for it in _read_jsonl(out / "search_blog.jsonl"):
@@ -138,9 +138,14 @@ def cmd_fetch(a, out: Path, raw: Path) -> int:
                 cn.save_post(raw, post, images, date.today())
                 counts["saved"] += 1
                 counts["images"] += len(images)
-                streak = 0
+                streak = parse_streak = 0
             except cn.PostSkipped as e:  # 너무 큰 글·본문 칸 없음: 저장 안 함
                 counts[e.reason] += 1
+                parse_streak = parse_streak + 1 if e.reason == "parse_failed" else 0
+                if parse_streak >= MAX_FAIL_STREAK:  # 본문 칸 없는 페이지가 이어지면 차단 안내일 수 있음
+                    print(f"수집 멈춤: 본문을 찾지 못한 글이 연속 {MAX_FAIL_STREAK}번(차단 안내 페이지일 수 있음)")
+                    counts["stopped"] = 1
+                    break
             except cn.CrawlStopped as e:
                 print(f"수집 멈춤: {e}")
                 counts["stopped"] = 1

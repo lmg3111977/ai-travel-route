@@ -225,6 +225,34 @@ def test_polite_stops_and_stays_stopped(page):
     assert len(log) == n  # 멈춘 뒤에는 요청을 보내지 않음
 
 
+def test_polite_real_post_with_captcha_word_in_script_does_not_stop():
+    """정상 글 페이지 스크립트의 'captcha' 글자(댓글용 등)는 차단이 아니다: 본문 칸이 있으면 계속."""
+    page = (200, "<script>var captchaKey='';</script><div class='se-main-container'><p>10:00 가짜성</p></div>")
+    f = cn.PoliteFetcher(mock_client(page_handler(page=page)), 2.0, sleep=FakeTime().sleep, clock=FakeTime().clock)
+    r = f.get("https://blog.naver.com/PostView.naver?blogId=a&logNo=1")
+    assert r.status_code == 200 and f.stopped is None
+
+
+@pytest.mark.parametrize("body", [
+    "<script>var c='se-main-container';</script><div id='captcha'></div>",  # 본문 칸 글자가 스크립트에만
+    "<script>var t=\"<div class='se-main-container'>\";</script><div id='captcha'></div>",  # 스크립트 속 div 태그
+    "<!-- <div class=\"se-main-container\"> --><div id='captcha'></div>",  # 주석 속 div 태그
+    "<div class='se-main-container'><p>비정상적인 접근이 감지되었습니다</p></div>",  # 한국어 안내는 늘 멈춤
+])
+def test_polite_block_pages_still_stop(body):
+    f = cn.PoliteFetcher(mock_client(page_handler(page=(200, body))), 2.0,
+                         sleep=FakeTime().sleep, clock=FakeTime().clock)
+    with pytest.raises(cn.CrawlStopped):
+        f.get("https://blog.naver.com/PostView.naver?blogId=a&logNo=1")
+
+
+def test_polite_captcha_stop_names_the_marker():
+    f = cn.PoliteFetcher(mock_client(page_handler(page=(200, "<p>자동입력 방지 문자</p>"))), 2.0,
+                         sleep=FakeTime().sleep, clock=FakeTime().clock)
+    with pytest.raises(cn.CrawlStopped, match="자동입력 방지"):
+        f.get("https://blog.naver.com/PostView.naver?blogId=a&logNo=1")
+
+
 @pytest.mark.parametrize("robots", [(200, "User-agent: *\nDisallow: /PostView\n"), (503, ""), (403, "")])
 def test_polite_robots_disallow_or_error_stops(robots):
     ft = FakeTime()
@@ -649,6 +677,13 @@ def test_cli_fetch_parse_failed_not_saved(tmp_path, monkeypatch, capsys):
     assert crawl_reviews.main(_dirs(tmp_path) + ["fetch", "--no-images"]) == 0
     assert "parse_failed=1" in capsys.readouterr().out
     assert not list(tmp_path.rglob("post.json"))
+
+
+def test_cli_fetch_stops_after_3_consecutive_parse_failures(tmp_path, monkeypatch, capsys):
+    """본문 칸 없는 페이지가 연속 3번이면 차단 안내일 수 있어 멈춘다."""
+    log = _fetch_setup(tmp_path, monkeypatch, (200, "<html><p>없음</p></html>"), 5)
+    assert crawl_reviews.main(_dirs(tmp_path) + ["fetch", "--no-images"]) == 1
+    assert log == ["u0", "u1", "u2"]
 
 
 def test_cli_fetch_stops_after_3_consecutive_failures(tmp_path, monkeypatch, capsys):

@@ -183,6 +183,16 @@ class _PostParser(HTMLParser):
         return title, "\n".join(x for x in lines if x), self.images
 
 
+def has_post_container(page: str) -> bool:
+    """본문 파서와 같은 기준으로 실제 본문 칸이 있는지(스크립트·주석 속 글자는 태그로 안 읽힘)."""
+    for kind in ("se", "old"):
+        p = _PostParser(kind)
+        p.feed(page)
+        if p.found:
+            return True
+    return False
+
+
 def parse_post_html(page: str, blog_id: str, log_no: str) -> Post:
     for kind in ("se", "old"):
         p = _PostParser(kind)
@@ -271,8 +281,12 @@ class PoliteFetcher:
         if r.status_code in (403, 429):
             self._stop(f"HTTP {r.status_code}: 차단·속도 제한으로 멈춤")
         if "text" in (r.headers.get("content-type") or ""):  # 이미지 본문은 검사하지 않음
-            if any(m in r.text.lower() for m in CAPTCHA_MARKERS):
-                self._stop("캡차·비정상 접근 안내가 보여 멈춤")
+            low = r.text.lower()
+            hit = next((m for m in CAPTCHA_MARKERS if m in low), None)
+            # 영어 'captcha'만, 실제 본문 칸이 있는 정상 글이면 넘어간다(스크립트 속 댓글용 글자 등).
+            # 한국어 안내 문구는 본문 칸이 있어도 늘 멈춘다.
+            if hit and not (hit == "captcha" and has_post_container(r.text)):
+                self._stop(f"캡차·비정상 접근 안내('{hit}')가 보여 멈춤")
         return r
 
 
