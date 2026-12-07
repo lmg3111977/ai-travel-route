@@ -328,8 +328,9 @@ def test_slow_status_for_one_place_keeps_other_closed_results():
 
     repo = FixtureRepository(FIXTURE)
     r = req()
-    cands = recommend.select_candidates(
-        recommend.filter_places(repo.places("osaka"), r, repo.cities()[0]), r, random.Random(42))
+    run(r, services(repo=repo))  # 같은 seed의 후보(R1: MMR 순서)를 rec_log에서 얻는다
+    by_id = {p.id: p for p in repo.places("osaka")}
+    cands = [by_id[i] for i in repo.rec_logs[-1]["candidate_ids"]]
     script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
     ev = run(r, services(script, repo=repo, status=Mixed(cands[0].google_place_id, cands[1].google_place_id),
                          status_timeout_s=0.2))

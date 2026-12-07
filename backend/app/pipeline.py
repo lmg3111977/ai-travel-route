@@ -17,7 +17,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from app import llm, logs, recommend, routing
+from app import embed, llm, logs, recommend, routing
 from app.contract import (
     AcceptedEvent, Attribution, DoneEvent, ErrorCode, ErrorEvent, IntroEvent, PlaceEvent,
     PlaceRemovedEvent, RouteEvent, RouteRequest, StageEvent, new_rec_id,
@@ -54,6 +54,9 @@ class Services:
     walker: routing.WalkRouter = field(default_factory=routing.FakeWalkRouter)
     settings: Settings = field(default_factory=Settings)
     llm_label: str = "fake"  # rec_log.model: 가짜면 'fake', 실제면 모델 ID
+    embedder: object = field(default_factory=embed.FakeEmbedder)  # R1: FakeEmbedder·VoyageEmbedder
+    embed_settings: embed.EmbedSettings = field(default_factory=embed.EmbedSettings)
+    vectors: embed.VectorCache = field(default_factory=embed.VectorCache)
 
 
 @dataclass
@@ -82,6 +85,9 @@ class _State:
     llm_error: str | None = None     # 예외 종류 이름만(내용은 서버 로그)
     retry_reason: str | None = None  # 재시도로 성공했을 때 첫 시도의 실패 사유
     error_code: str | None = None
+    embed_status: str | None = None  # R1: ok·no_note·no_vectors·failed_<종류>
+    embed_ms: int | None = None
+    embed_tokens: int = 0
 
 
 class _Abort(Exception):
@@ -242,12 +248,31 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     city = next((c for c in await asyncio.to_thread(svc.repo.cities) if c.code == req.city), None)
     if city is None:
         raise _Abort(ErrorCode.INTERNAL, "도시 정보가 없습니다")
+    index = await svc.vectors.get(svc.repo, req.city, svc.embedder.model)
+    note_task = None
+    if not req.note:
+        st.embed_status = "no_note"
+    elif not len(index):
+        st.embed_status = "no_vectors"  # 적재 전·읽기 실패: 호출해도 비교할 장소가 없다
+        log.warning("장소 벡터 없음 — 메모를 후보 고르기에 쓰지 못함")
+    else:  # 장소 읽기(DB)와 겹쳐서 돈다
+        note_task = asyncio.create_task(embed.embed_note(svc.embedder, req.note, svc.embed_settings.timeout_s))
+    t_embed = time.monotonic()
     rows = await asyncio.to_thread(svc.repo.places, req.city)
     pool = recommend.filter_places(rows, req, city)
+    note_vec = None
+    if note_task:
+        note_vec, st.embed_status, st.embed_tokens = await note_task
+        st.embed_ms = round((time.monotonic() - t_embed) * 1000)
+        if note_vec is None:
+            log.warning("메모 임베딩 실패 %s — 메모 없이 후보를 고름", st.embed_status)
 
     emit(StageEvent(name="selecting"))
+    rng = random.Random(st.seed)
+    by_id = {r.id: r for r in pool}
+    ranked = embed.mmr_order(list(by_id), index, note_vec, lam=svc.embed_settings.mmr_lambda, noise=svc.embed_settings.mmr_noise, rng=rng)
     try:
-        cands = recommend.select_candidates(pool, req, random.Random(st.seed))
+        cands = recommend.select_candidates([by_id[i] for i in ranked], req, rng, preordered=True)
     except recommend.NotEnoughCandidates:
         unexcluded = recommend.filter_places(rows, req.model_copy(update={"exclude_ids": []}), city)
         if req.exclude_ids and len(unexcluded) >= recommend.MIN_CANDIDATES:  # R2a: 본 장소를 빼서 모자란 경우만
@@ -305,7 +330,8 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
     async def producer() -> None:
         try:
             await _produce(req, svc, st, queue.put_nowait)
-            queue.put_nowait(DoneEvent(rec_id=rec_id, fallback=st.fallback_reason is not None))
+            queue.put_nowait(DoneEvent(rec_id=rec_id, fallback=st.fallback_reason is not None,
+                                       note_unused=bool(req.note) and st.embed_status != "ok"))
         except _Abort as a:
             st.error_code = a.code.value
             if a.code == ErrorCode.INTERNAL:
@@ -357,6 +383,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                      "tokens_partial": st.tokens_partial,
                      "exclude_count": len(req.exclude_ids),  # 본 장소 목록 자체는 남기지 않는다(D-018)
                      "note_len": len(req.note or ""),  # R3: 자유 입력 원문은 남기지 않는다(개인정보 최소)
+                     "embed_status": st.embed_status, "embed_ms": st.embed_ms, "embed_tokens": st.embed_tokens,
                      "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
         if on_finish:

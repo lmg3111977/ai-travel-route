@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app import db, guard, jobs, llm, logs, pipeline, replace, routing
+from app import db, embed, guard, jobs, llm, logs, pipeline, replace, routing
 from app.contract import City, ErrorCode, ErrorEvent, ReplaceRequest, ReplaceResponse, RouteRequest
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import FakeStatusChecker, GooglePlaceStatus
@@ -41,7 +41,7 @@ def allowed_origins(env) -> list[str]:
 
 
 def build_services(env) -> pipeline.Services:
-    """DATABASE_URL이 있으면 DB, 없으면 fixture(손으로 만든 36곳). LLM_MODE·GOOGLE_MODE(businessStatus·Routes 도보)는 기본 fake."""
+    """DATABASE_URL이 있으면 DB, 없으면 fixture(손으로 만든 36곳). LLM_MODE·GOOGLE_MODE(businessStatus·Routes 도보)·EMBED_MODE(R1)는 기본 fake."""
     repo = DbRepository(env["DATABASE_URL"]) if env.get("DATABASE_URL") else FixtureRepository(FIXTURE_PATH)
     model = llm.MODELS[PIPELINE_MODEL]
     mode = env.get("LLM_MODE", "fake")
@@ -57,8 +57,10 @@ def build_services(env) -> pipeline.Services:
         status, walker = FakeStatusChecker(), routing.FakeWalkRouter()
     else:
         raise ValueError(f"GOOGLE_MODE must be fake or live, got {google_mode!r}")
+    embed_settings = embed.EmbedSettings.from_env(env)  # R1: EMBED_MODE·MMR_LAMBDA·MMR_NOISE 범위 검사(틀리면 시작 안 함)
+    embedder = embed.VoyageEmbedder(env.get("VOYAGE_API_KEY", "")) if embed_settings.mode == "live"         else embed.FakeEmbedder()
     return pipeline.Services(repo=repo, llm=the_llm, model=model, status=status, walker=walker,
-                             llm_label=label)
+                             llm_label=label, embedder=embedder, embed_settings=embed_settings)
 
 
 @lru_cache(maxsize=1)

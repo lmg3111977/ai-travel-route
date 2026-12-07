@@ -32,6 +32,7 @@ function legText(l: Leg) {
     <p class="status" data-testid="status">
       완료 ({{ state.places.length }}곳)<span v-if="state.fallback"> · AI 없이 고른 결과예요</span>
     </p>
+    <p v-if="state.noteUnused" class="status" data-testid="note-unused">적어 주신 '하고 싶은 것'을 장소 고르기에는 반영하지 못했어요.</p>
     <div class="again">
       <button type="button" class="primary" data-testid="again" :disabled="againDisabled" @click="$emit('again')">다시 추천</button>
       <span v-if="seenCount" data-testid="seen-count">본 장소 {{ seenCount }}곳은 빼고 추천해요 ·

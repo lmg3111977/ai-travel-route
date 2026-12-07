@@ -47,6 +47,12 @@ describe("reduceRoute", () => {
     expect(s.fallback).toBe(true);
   });
 
+  it("remembers when the note could not be used (R1, D-058)", () => {
+    const s = run([{ type: "done", rec_id: "r1", fallback: false, note_unused: true }]);
+    expect(s.noteUnused).toBe(true);
+    expect(run([{ type: "done", rec_id: "r1", fallback: false }]).noteUnused).toBe(false); // 예전 서버
+  });
+
   it("ends on error", () => {
     const s = run([{ type: "error", code: "NOT_ENOUGH_CANDIDATES", hint: "테마를 하나 더" }]);
     expect(s.phase).toBe("error");

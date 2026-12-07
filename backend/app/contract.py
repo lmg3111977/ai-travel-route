@@ -206,6 +206,9 @@ class DoneEvent(BaseModel):
     type: Literal["done"] = "done"
     rec_id: str
     fallback: bool = False
+    # R1(D-058 ②): 메모(note)가 있었지만 후보 고르기에 쓰지 못함(임베딩 실패·장소 벡터 없음) → 화면에 짧은 안내.
+    # 메모는 여전히 Claude 프롬프트에는 들어간다. 메모가 없으면 false
+    note_unused: bool = False
 
 
 class ErrorEvent(BaseModel):

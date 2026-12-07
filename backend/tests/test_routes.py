@@ -74,7 +74,7 @@ def test_stream_runs_real_pipeline_in_order(client, svc):
         "filtering", "selecting", "checking", "routing", "writing"]
     assert names.count("place") >= 5
     rec_id = events[0][1]["rec_id"]
-    assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False}
+    assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False, "note_unused": False}
     assert svc.repo.rec_logs[-1]["id"] == rec_id
 
 
@@ -183,6 +183,18 @@ def test_build_services_live_uses_haiku_and_db():
     assert s.model.model_id == "claude-haiku-5-5" and s.llm_label == "claude-haiku-5-5"
     assert isinstance(s.status, GooglePlaceStatus)
     assert isinstance(s.walker, routing.GoogleWalkRouter)
+
+
+def test_build_services_embed_mode():
+    """R1: 기본은 가짜 임베딩, live는 Voyage + 키 필수, 범위 밖 설정은 시작을 막는다."""
+    from app import embed
+    assert isinstance(main.build_services({}).embedder, embed.FakeEmbedder)
+    s = main.build_services({"EMBED_MODE": "live", "VOYAGE_API_KEY": "k", "MMR_LAMBDA": "0.5"})
+    assert isinstance(s.embedder, embed.VoyageEmbedder) and s.embedder.model == "voyage-4"
+    assert s.embed_settings.mmr_lambda == 0.5
+    for bad in ({"EMBED_MODE": "live"}, {"MMR_NOISE": "3"}):
+        with pytest.raises(ValueError):
+            main.build_services(bad)
 
 
 def test_cors_allows_only_listed_origins(client):

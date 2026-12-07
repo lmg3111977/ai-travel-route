@@ -74,6 +74,9 @@ class Repository(Protocol):
     def places(self, city: str) -> list[PlaceRow]: ...
     def stations(self, city: str) -> list[StationRow]: ...
     def save_rec_log(self, rec: dict) -> None: ...
+    def place_vectors(self, city: str, model: str) -> dict[str, list[float]]:
+        """R1: 그 모델로 만든 장소 벡터 {place id: 벡터}. 없으면 빈 dict."""
+        ...
     def get_rec_log(self, rec_id: str) -> dict | None:
         """바꾸기(R2b)용: done이고 24시간 안의 rec의 id·conditions·candidate_ids·result. 없으면 None."""
         ...
@@ -110,6 +113,15 @@ class FixtureRepository:
 
     def places(self, city: str) -> list[PlaceRow]:
         return list(self._places) if city == self._city.code else []
+
+    def place_vectors(self, city: str, model: str) -> dict[str, list[float]]:
+        """fixture는 가짜 임베딩 모델일 때만 그 자리에서 만든다(DB 없는 개발 서버·시험·--fake 측정)."""
+        from app import embed
+        if model != embed.FAKE_MODEL:
+            return {}
+        rows = self.places(city)
+        texts = [embed.place_text(r.name_ko, r.name_local, r.theme, r.area, r.excerpt) for r in rows]
+        return dict(zip((r.id for r in rows), embed.FakeEmbedder().embed_sync(texts)))
 
     def save_rec_log(self, rec: dict) -> None:
         self.rec_logs.append(rec)
@@ -154,6 +166,11 @@ JSON_COLUMNS = ("conditions", "result", "tokens", "meta")
 STATIONS_SQL = """
 SELECT id, name_ja, name_ko, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lng, lines
 FROM station WHERE city = %s
+"""
+
+VECTORS_SQL = """
+SELECT id, embedding::text FROM place
+WHERE city = %s AND active AND embedding IS NOT NULL AND embedding_model = %s
 """
 
 GET_REC_SQL = """
@@ -207,6 +224,19 @@ class DbRepository:
         self._stations[city] = [StationRow(r[0], r[1], r[2], float(r[3]), float(r[4]), tuple(r[5] or ()))
                                 for r in rows]
         return self._stations[city]
+
+    def place_vectors(self, city: str, model: str) -> dict[str, list[float]]:
+        """R1 장소 벡터(embedding 열, migrations/0002). 열이 아직 없으면(적용 전) 빈 dict → 무작위 순서로 진행."""
+        try:
+            with self._connect() as conn:
+                rows = conn.execute(VECTORS_SQL, (city, model)).fetchall()
+        except Exception as e:
+            import psycopg
+            if isinstance(e, psycopg.errors.UndefinedColumn):
+                log.warning("place.embedding 열 없음(0002 적용 전) — 벡터 없이 진행")
+                return {}
+            raise
+        return {pid: json.loads(text) for pid, text in rows}  # pgvector 글자 표현 '[0.1,0.2,…]'은 JSON 배열과 같다
 
     def save_rec_log(self, rec: dict) -> None:
         from psycopg.types.json import Jsonb

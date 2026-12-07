@@ -65,13 +65,16 @@ def _split(total: int, k: int) -> list[int]:
     return [total // k + (1 if i < total % k else 0) for i in range(k)]
 
 
-def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.Random) -> list[PlaceRow]:
-    """정본 2번. 덜 알려진 곳 몫 × 테마 칸으로 seed 무작위 뽑기, 모자란 칸은 같은 묶음 → 아무 데서 채움.
-    돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체는 이 순서의 앞쪽을 쓴다."""
+def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.Random, *,
+                      preordered: bool = False) -> list[PlaceRow]:
+    """정본 2번. 덜 알려진 곳 몫 × 테마 칸으로 뽑기, 모자란 칸은 같은 묶음 → 아무 데서 채움.
+    칸 안의 우선순위 = preordered면 받은 순서(R1 MMR 순서, embed.mmr_order), 아니면 seed 무작위.
+    몫·칸은 순서와 무관한 하드 제약(D-056). 돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체는 앞쪽을 쓴다."""
     if len(pool) < MIN_CANDIDATES:
         raise NotEnoughCandidates(len(pool))
     shuffled = list(pool)
-    rng.shuffle(shuffled)
+    if not preordered:
+        rng.shuffle(shuffled)
     themes = list(req.themes)
     quota = min(LESSER_KNOWN_QUOTA[req.lesser_known], CANDIDATE_COUNT)
     chosen: dict[str, list[PlaceRow]] = {t: [] for t in themes}

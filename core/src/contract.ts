@@ -84,7 +84,8 @@ export type RouteEvent =
       type: "intro"; id: string; text: string; basis: "wikivoyage" | "template";
       attribution: { url: string; license: string; modified: boolean } | null;
     }
-  | { type: "done"; rec_id: string; fallback: boolean }
+  // note_unused(R1, D-058): 메모가 있었지만 후보 고르기에 쓰지 못함. 예전 서버는 보내지 않는다
+  | { type: "done"; rec_id: string; fallback: boolean; note_unused?: boolean }
   | { type: "error"; code: ErrorCode; hint: string; cap?: CapKind | null };
 
 /** R2b POST /api/routes/replace 요청. kept_ids = 지금 루트 순서의 id(replace_id 포함). */
