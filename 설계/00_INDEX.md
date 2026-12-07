@@ -22,7 +22,8 @@
 - **S5 매일 작업 ✅(2026-12-07):** 인증을 Cloud Scheduler OIDC로 바꿈(google-auth로 서명·audience·서비스 계정 이메일 확인, 공유 비밀은 수동 실행용으로만, 저장하는 비밀 없음). 서비스 계정 `scheduler-invoker`, Cloud Scheduler API 켬, 작업 `daily-job`(LA 00:10, asia-northeast1). 이미지 `backend:s5-2` → 리비전 api-00011-nhl(되돌릴 곳 api-00010-j9r). 수동 실행 1회 200(Google-Cloud-Scheduler). `--set-env-vars` 구분자를 `^|^`로(이메일의 @와 충돌)
 - **1차 검토 수정 ✅(2026-12-07, 위임):** 독립 검토(`docs/ops/1차_독립검토_2026-12-07.md`) 높음 1·중간 2·낮음 13 반영(자정 넘는 일정 1건은 제품 결정 대기). 매일 작업이 캐시 없는 활성 장소를 먼저 다시 받아 UPSERT, 결손(`overdue_dropped`·`missing_left`)이면 502 · DB 연결 풀(psycopg-pool, 최대 4·statement_timeout 15초) · seed 0~2^31 · 오류 이벤트 `cap` 필드 · 재조회 하루 상한 `job:refresh`·시간 예산 90초. 스키마 변경 없음. pytest 377·core 44·tsc·빌드. 이미지 `backend:s5-3` → 리비전 api-00012-mml(되돌릴 곳 api-00011-nhl). 무료 확인: cities 200(DB 풀)·매일 작업 무인증·가짜 토큰 401·seed 2^31 422. 프론트 재배포(API 주소 포함 확인). **미확인:** 새 매일 작업의 실제 실행 — 다음 Scheduler 실행(LA 00:10) 뒤 200·`missing_left` 0 확인
 - **출발 시각 상한 ✅(2026-12-07, D-043 민규):** 하루 14:00·반나절 18:00까지만, 화면은 기간 바꾸면 당김. 이미지 `backend:s5-4` → api-00013-sjf(되돌릴 곳 api-00012-mml). 배포 주소 하루+15:00 → 422 "출발 시각"(Claude 0회). 프론트 재배포
-- **다음 첫 작업:** ① 위 매일 작업 실행 결과 확인(`gcloud scheduler jobs describe daily-job --project ai-travel-route-516913 --location asia-northeast1`의 lastAttemptTime·status) ② 2차(추천 품질) 계획 쪼개기 — `5_구현계획.md` "2~4차"의 R1~R4. 2차 시작 전 민규에게 범위·순서 확인
+- **배포 확인(2026-12-07):** 매일 작업 수동 실행(api-00013-sjf) 200·1.0초, DB 읽기로 캐시 없는 활성 장소 0·캐시 57행(재조회 대상 아직 없음). 배포 화면에서 반나절 17:00 → 하루로 바꾸면 14:00으로 당겨지고 안내 문구 표시, Turnstile 위젯 로드(통과는 민규 확인 몫)
+- **다음 첫 작업:** 2차(추천 품질) 계획 쪼개기 — `5_구현계획.md` "2~4차"의 R1~R4. 2차 시작 전 민규에게 범위·순서 확인(추천: R1은 유료 Voyage 임베딩이라 R2부터)
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
