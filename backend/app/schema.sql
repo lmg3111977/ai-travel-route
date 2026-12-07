@@ -119,7 +119,18 @@ INSERT INTO city (code, name_ko, bbox, start_points) VALUES (
 -- RLS를 켜고 정책을 두지 않으면 anon·authenticated는 행을 못 본다. 서버 롤 postgres는 bypassrls라 영향 없음(2026-12-07 확인).
 -- 기본 권한이 anon에 TRUNCATE·TRIGGER·REFERENCES를 줘 왔으므로 회수하고, 앞으로 만들 테이블에도 안 붙게 한다.
 -- supabase_admin이 public에 만드는 객체의 기본 권한은 postgres가 못 바꾼다 → 대시보드에서 Data API를 끄면 완전(민규 콘솔).
--- 되돌리기: ALTER TABLE <t> DISABLE ROW LEVEL SECURITY; (권한은 Supabase 기본값으로 되돌릴 필요 없음 — Data API를 쓰지 않음)
+-- 되돌리기(2026-12-07 실제 ACL 조회 기준, 독립 검사 작성 — RLS는 TRUNCATE를 막지 못하므로 권한도 되돌려야 원래 상태):
+--   BEGIN;
+--   ALTER TABLE city DISABLE ROW LEVEL SECURITY; ALTER TABLE place DISABLE ROW LEVEL SECURITY;
+--   ALTER TABLE place_text DISABLE ROW LEVEL SECURITY; ALTER TABLE mymaps_row DISABLE ROW LEVEL SECURITY;
+--   ALTER TABLE place_geo_cache DISABLE ROW LEVEL SECURITY; ALTER TABLE rec_log DISABLE ROW LEVEL SECURITY;
+--   ALTER TABLE rate_limit DISABLE ROW LEVEL SECURITY;
+--   GRANT TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+--   ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public GRANT TRUNCATE, REFERENCES, TRIGGER, MAINTAIN ON TABLES TO anon, authenticated, service_role;
+--   ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT EXECUTE ON FUNCTIONS TO PUBLIC;
+--   COMMIT;
+-- 적용은 apply_schema.py(한 트랜잭션). RLS 켜기는 테이블 잠금(ACCESS EXCLUSIVE)을 잡으므로 대기는 5초까지만.
+SET LOCAL lock_timeout = '5s';
 ALTER TABLE city ENABLE ROW LEVEL SECURITY;
 ALTER TABLE place ENABLE ROW LEVEL SECURITY;
 ALTER TABLE place_text ENABLE ROW LEVEL SECURITY;
@@ -133,4 +144,4 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated, service_r
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated, service_role;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;  -- 함수는 PUBLIC에도 기본으로 EXECUTE가 붙는다
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;  -- 전역 적용(모든 스키마, postgres가 만드는 함수). 스키마별 기본 권한으로는 PUBLIC 기본 EXECUTE를 못 뺀다. 서버는 postgres로만 호출해 영향 없음
