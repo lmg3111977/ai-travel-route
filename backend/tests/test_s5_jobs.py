@@ -175,3 +175,9 @@ def test_job_endpoint_reports_google_error_as_502(monkeypatch):
         assert store.saved is not None  # 받은 것 저장·삭제는 끝냈다
     finally:
         main.app.dependency_overrides.pop(main.get_job_deps, None)
+
+
+def test_job_secret_is_stripped_like_guard(client, monkeypatch):
+    c, store = client
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value\n")  # 파일로 만든 비밀 끝 줄바꿈
+    assert c.post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"}).status_code == 200

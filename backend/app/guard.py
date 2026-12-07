@@ -1,7 +1,8 @@
 """남용·비용 방어(S5, 5_구현계획 다각도 검토 반영): IP 속도 제한, 전역 일일 상한, 구글 호출 카운터, Turnstile.
 
 모두 스트림을 열기 전에 검사한다(429·403, 본문은 ErrorEvent). 카운터는 rate_limit 표 한 곳에 키 이름공간으로 센다:
-- `ip:<해시>`      한 시간 창. IP는 X-Forwarded-For의 맨 오른쪽 값(Cloud Run 앞단이 붙인 값), IPv6는 /64로 자른 뒤 해시.
+- `ip:<HMAC>`      한 시간 창. IP는 X-Forwarded-For의 맨 오른쪽 값(Cloud Run 앞단이 붙인 값), IPv6는 /64로 자른 뒤
+                   HMAC-SHA256(키는 JOB_SECRET에서 파생). 키 없는 해시는 IPv4 전수 대입으로 되돌려져 IP 저장과 같다.
 - `global:rec`     JST 자정 하루. 실제 Claude를 부른 서비스 요청 수(DAILY_REC_CAP). 시험(is_test)은 엔드포인트를 거치지 않는다.
 - `google:place`   LA 자정 하루(구글 쿼터 초기화 시각). Place Details(businessStatus·30일 위치 재조회).
 - `google:routes`  LA 자정 하루. Routes 도보.
@@ -9,6 +10,7 @@
 DB는 `INSERT … ON CONFLICT … DO UPDATE … WHERE … RETURNING` 한 문장이라 동시 요청에서도 넘치지 않는다.
 """
 import hashlib
+import hmac
 import ipaddress
 import logging
 import threading
@@ -35,6 +37,7 @@ SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 TURNSTILE_TEST_PASS = "1x0000000000000000000000000000000AA"  # Cloudflare 공개 테스트 비밀(항상 통과)
 TURNSTILE_TEST_FAIL = "2x0000000000000000000000000000000AA"  # 항상 실패
 TOKEN_MAX_LEN = 2048
+DEV_IP_HASH_KEY = b"local-dev-ip-hash-key"  # 로컬에서 JOB_SECRET이 빌 때만
 
 
 # ---------- IP 키 ----------
@@ -49,7 +52,14 @@ def client_ip(xff: str | None, peer: str | None) -> str:
     return "unknown"
 
 
-def ip_key(ip: str) -> str:
+def ip_hash_key(job_secret: str) -> bytes:
+    """IP 해시 키 = HMAC(JOB_SECRET, "ip-hash-v1"). 비면 고정 개발용 키(Cloud Run은 build_guard가 시작을 막음)."""
+    if not job_secret:
+        return DEV_IP_HASH_KEY
+    return hmac.new(job_secret.encode(), b"ip-hash-v1", hashlib.sha256).digest()
+
+
+def ip_key(ip: str, key: bytes = DEV_IP_HASH_KEY) -> str:
     try:
         addr = ipaddress.ip_address(ip)
         if addr.version == 6 and addr.ipv4_mapped:  # ::ffff:a.b.c.d는 IPv4 한 주소
@@ -57,7 +67,7 @@ def ip_key(ip: str) -> str:
         net = str(ipaddress.ip_network(f"{addr}/64", strict=False)) if addr.version == 6 else str(addr)
     except ValueError:
         net = ip
-    return "ip:" + hashlib.sha256(net.encode()).hexdigest()[:16]
+    return "ip:" + hmac.new(key, net.encode(), hashlib.sha256).hexdigest()[:16]
 
 
 # ---------- 창 시작 시각 ----------
@@ -190,17 +200,28 @@ class Guard:
     ip_cap: int = DEFAULT_IP_CAP
     google_place_cap: int = DEFAULT_GOOGLE_PLACE_CAP
     google_routes_cap: int = DEFAULT_GOOGLE_ROUTES_CAP
+    job_secret: str = ""  # 같으면 Turnstile만 건너뜀(배포 확인 스크립트). 비면 우회 없음
+    ip_hash_key: bytes = DEV_IP_HASH_KEY
+
+    def is_job_caller(self, header: str | None) -> bool:
+        return bool(self.job_secret) and hmac.compare_digest((header or "").encode(), self.job_secret.encode())
 
 
 def build_guard(env) -> Guard:
     """DATABASE_URL이 있으면 DB 카운터(rate_limit), 없으면 메모리. 상한은 환경변수로 낮춰 배포 후 초과를 확인할 수 있다.
-    Cloud Run에서 DATABASE_URL이 비면 시작을 막는다(메모리 카운터는 인스턴스마다·재시작마다 0이라 상한이 풀린다)."""
+    Cloud Run에서 DATABASE_URL이 비면 시작을 막는다(메모리 카운터는 인스턴스마다·재시작마다 0이라 상한이 풀린다).
+    JOB_SECRET도 Cloud Run에서는 필수다(IP 해시 키·매일 작업·배포 확인 우회)."""
     if env.get("K_SERVICE") and not env.get("DATABASE_URL"):
         raise RuntimeError("DATABASE_URL must be set on Cloud Run (rate_limit counters)")
+    job_secret = env.get("JOB_SECRET", "").strip()
+    if env.get("K_SERVICE") and not job_secret:
+        raise RuntimeError("JOB_SECRET must be set on Cloud Run")
     return Guard(
         limiter=DbLimiter(env["DATABASE_URL"]) if env.get("DATABASE_URL") else MemoryLimiter(),
         turnstile=turnstile_from_env(env),
         daily_rec_cap=int(env.get("DAILY_REC_CAP", DEFAULT_DAILY_REC_CAP)),
         google_place_cap=int(env.get("GOOGLE_PLACE_DAILY_CAP", DEFAULT_GOOGLE_PLACE_CAP)),
         google_routes_cap=int(env.get("GOOGLE_ROUTES_DAILY_CAP", DEFAULT_GOOGLE_ROUTES_CAP)),
+        job_secret=job_secret,
+        ip_hash_key=ip_hash_key(job_secret),
     )

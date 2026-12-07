@@ -303,3 +303,47 @@ def test_limiter_db_error_is_friendly_and_returns_taken(setup):
     r = c.post("/api/routes", json=BODY, headers={"X-Forwarded-For": "203.0.113.20"})
     assert r.status_code == 503 and r.json()["code"] == "INTERNAL"
     assert g.limiter.count(guard.ip_key("203.0.113.20"), guard.hour_start(datetime.now(UTC))) == 0
+
+
+# --- 배포 확인용 우회(X-Job-Secret): Turnstile만 건너뛰고 나머지 상한은 그대로 ---
+
+def test_job_secret_header_skips_only_turnstile(setup):
+    ts = FakeTurnstile(ok=False)
+    c, g = setup(turnstile=ts, job_secret="s3cret-value", ip_cap=1, daily_rec_cap=5)
+    hdr = {"X-Job-Secret": "s3cret-value", "X-Forwarded-For": "203.0.113.30"}
+    assert c.post("/api/routes", json=BODY, headers=hdr).status_code == 200
+    assert ts.calls == []
+    r = c.post("/api/routes", json=BODY, headers=hdr)  # IP 속도 제한은 그대로
+    assert r.status_code == 429 and r.json()["code"] == "RATE_LIMITED"
+
+
+def test_job_secret_bypass_keeps_daily_cap(setup):
+    c, _ = setup(turnstile=FakeTurnstile(ok=False), job_secret="s3cret-value", daily_rec_cap=0)
+    r = c.post("/api/routes", json=BODY, headers={"X-Job-Secret": "s3cret-value"})
+    assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP"
+
+
+def test_wrong_or_unset_job_secret_does_not_bypass(setup):
+    c, _ = setup(turnstile=FakeTurnstile(ok=False), job_secret="s3cret-value", daily_rec_cap=5)
+    assert c.post("/api/routes", json=BODY, headers={"X-Job-Secret": "wrong"}).status_code == 403
+    c, _ = setup(turnstile=FakeTurnstile(ok=False), daily_rec_cap=5)  # 비밀이 비면 빈 헤더로도 못 넘는다
+    assert c.post("/api/routes", json=BODY, headers={"X-Job-Secret": ""}).status_code == 403
+
+
+# --- IP 키는 HMAC(키 없이 되돌릴 수 없게), JOB_SECRET 필수(Cloud Run) ---
+
+def test_ip_key_depends_on_secret_key():
+    a, b = guard.ip_hash_key("one"), guard.ip_hash_key("two")
+    assert guard.ip_key("203.0.113.7", a) != guard.ip_key("203.0.113.7", b)
+    import hashlib
+    plain = "ip:" + hashlib.sha256(b"203.0.113.7").hexdigest()[:16]
+    assert guard.ip_key("203.0.113.7", a) != plain
+    assert guard.ip_hash_key("") == guard.DEV_IP_HASH_KEY
+
+
+def test_build_guard_derives_ip_key_and_requires_job_secret_on_cloud_run():
+    g = guard.build_guard({"JOB_SECRET": "s"})
+    assert g.job_secret == "s" and g.ip_hash_key == guard.ip_hash_key("s")
+    assert guard.build_guard({}).ip_hash_key == guard.DEV_IP_HASH_KEY
+    with pytest.raises(RuntimeError, match="JOB_SECRET"):
+        guard.build_guard({"K_SERVICE": "api", "TURNSTILE_SECRET": "t", "DATABASE_URL": "postgresql://x"})

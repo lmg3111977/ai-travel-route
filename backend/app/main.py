@@ -147,11 +147,11 @@ def _give_back(g: guard.Guard, adm: Admission, rec_n: int, place_n: int, routes_
 
 async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = Depends(get_services),
                 g: guard.Guard = Depends(get_guard)) -> Admission:
-    """스트림 열기 전 검사: IP 속도 제한(429 RATE_LIMITED) → Turnstile(403 BOT_CHECK_FAILED) →
+    """스트림 열기 전 검사: IP 속도 제한(429 RATE_LIMITED) → Turnstile(403 BOT_CHECK_FAILED, X-Job-Secret이 맞으면 건너뜀) →
     서비스 일일 상한(실제 Claude일 때만, 429 DAILY_CAP) → 구글 호출 카운터(실제 구글일 때만, 429 DAILY_CAP)."""
     now = datetime.now(timezone.utc)
     ip = guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
-    ip_key, hour = guard.ip_key(ip), guard.hour_start(now)
+    ip_key, hour = guard.ip_key(ip, g.ip_hash_key), guard.hour_start(now)
     adm = Admission(req=req, rec_day=guard.jst_day_start(now), google_day=guard.la_day_start(now))
 
     async def take(key, day, n, cap) -> bool:
@@ -166,7 +166,7 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
 
     if not await take(ip_key, hour, 1, g.ip_cap):
         raise Refused(429, ErrorCode.RATE_LIMITED, "요청이 너무 잦습니다. 한 시간쯤 뒤에 다시 시도해 주세요")
-    if g.turnstile and not (req.turnstile_token and await g.turnstile.verify(req.turnstile_token, ip)):
+    if g.turnstile and not g.is_job_caller(request.headers.get("x-job-secret")) and not (req.turnstile_token and await g.turnstile.verify(req.turnstile_token, ip)):
         raise Refused(403, ErrorCode.BOT_CHECK_FAILED, "자동 요청 확인에 실패했습니다. 확인 상자를 다시 체크해 주세요")
     if svc.llm_label != "fake":
         if not await take("global:rec", adm.rec_day, 1, g.daily_rec_cap):
@@ -216,7 +216,7 @@ async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depen
 
 def require_job_secret(x_job_secret: str = Header(default="")) -> None:
     """Cloud Scheduler가 보내는 공유 비밀 헤더. JOB_SECRET이 비어 있으면 항상 거절(닫힌 쪽으로)."""
-    secret = os.environ.get("JOB_SECRET", "")
+    secret = os.environ.get("JOB_SECRET", "").strip()  # build_guard와 같은 값
     if not secret or not hmac.compare_digest(x_job_secret.encode(), secret.encode()):
         raise HTTPException(401, "unauthorized")
 
