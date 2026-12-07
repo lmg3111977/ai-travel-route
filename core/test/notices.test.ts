@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorNotice, noticeFor, relaxSuggestions, type RelaxForm } from "../src/notices";
+import { CRASH_NOTICE, errorNotice, isOwnScriptError, noticeFor, relaxSuggestions, type RelaxForm } from "../src/notices";
 
 const form: RelaxForm = {
   duration: "half", budget: "low", themes: ["cafe"], lesser_known: "high",
@@ -77,5 +77,16 @@ describe("noticeFor", () => {
     expect(suggestions).toEqual([]);
     expect(notice.detail).not.toMatch(/아래/);
     expect(notice.detail).toMatch(/출발 지점|날짜/);
+  });
+});
+
+describe("crash notice (L2)", () => {
+  it("counts only this site's script errors, not cross-origin or third-party ones", () => {
+    const origin = "https://ai-travel-route.cacarun37.workers.dev";
+    expect(isOwnScriptError({ message: "x is undefined", filename: `${origin}/assets/index-abc.js` }, origin)).toBe(true);
+    expect(isOwnScriptError({ message: "boom", filename: "https://maps.googleapis.com/maps/api/js" }, origin)).toBe(false);
+    expect(isOwnScriptError({ message: "Script error.", filename: "" }, origin)).toBe(false);
+    expect(isOwnScriptError({ message: "boom", filename: `${origin}.evil.example/x.js` }, origin)).toBe(false);
+    expect(CRASH_NOTICE).toContain("새로고침");
   });
 });

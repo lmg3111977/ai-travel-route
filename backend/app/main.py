@@ -17,14 +17,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app import guard, jobs, llm, pipeline, replace, routing
+from app import db, guard, jobs, llm, logs, pipeline, replace, routing
 from app.contract import City, ErrorCode, ErrorEvent, ReplaceRequest, ReplaceResponse, RouteRequest
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import FakeStatusChecker, GooglePlaceStatus
 
 PIPELINE_MODEL = "haiku"  # D-041
 
-logging.basicConfig(level=logging.INFO)
+logs.setup()  # Cloud Run이면 JSON 한 줄(Error Reporting 형식), 로컬은 사람이 읽는 형식
+log = logging.getLogger(__name__)
 
 
 def parse_origins(raw: str) -> list[str]:
@@ -68,7 +69,35 @@ def get_services() -> pipeline.Services:
 get_services()  # 설정 오류(LLM_MODE·GOOGLE_MODE·키)면 첫 요청이 아니라 서버 시작에서 멈춘다
 
 
+class CatchUnhandled:
+    """처리 안 된 예외를 ERROR(스택 포함, 메서드·경로)로 한 번만 남기고 500 INTERNAL로 답한다.
+    응답이 이미 시작됐으면(스트림 도중) 로그만 남긴다. uvicorn이 같은 예외를 여러 줄 텍스트로 또 찍지 않게 다시 던지지 않는다.
+    CORS 안쪽에 두어 500에도 허용 헤더가 붙는다."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        async def send_tracked(message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_tracked)
+        except Exception:
+            log.exception("처리 안 된 예외 %s %s", scope.get("method"), scope.get("path"))
+            if not started:
+                await error_response(500, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요")(scope, receive, send)
+
+
 app = FastAPI(title="AI 여행 루트 API")
+app.add_middleware(CatchUnhandled)  # 먼저 넣은 것이 안쪽: CORS가 바깥
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins(os.environ),
@@ -108,6 +137,62 @@ def sse(event) -> ServerSentEvent:
 @app.get("/api/health")
 def health() -> dict:
     return {"ok": True}
+
+
+DB_HEALTH_TTL_S = 30.0     # [제안] 결과 재사용: 가동 확인을 자주 불러도 DB에는 30초에 한 번
+DB_HEALTH_TIMEOUT_S = 4.0  # 가동 확인 기본 시간 제한(10초)보다 짧게
+
+
+def _db_ping(url: str) -> None:
+    with db.connection(url) as conn:
+        conn.execute("SET LOCAL statement_timeout = 2000")
+        conn.execute("SELECT 1").fetchone()
+
+
+class DbHealth:
+    """DB까지 보는 가동 확인. 결과(성공·실패 모두)를 ttl_s 동안 재사용한다. 확인은 스레드 하나만 동시에 한다."""
+
+    def __init__(self, ping, ttl_s: float = DB_HEALTH_TTL_S, timeout_s: float = DB_HEALTH_TIMEOUT_S,
+                 clock=time.monotonic) -> None:
+        self._ping, self.ttl_s, self.timeout_s, self._clock = ping, ttl_s, timeout_s, clock
+        self._lock = threading.Lock()
+        self._ok, self._until = False, float("-inf")
+
+    def _check(self) -> bool:
+        with self._lock:
+            if self._clock() < self._until:
+                return self._ok
+            try:
+                self._ping()
+                ok = True
+            except Exception:  # 상세는 로그에만(응답 본문에는 없음)
+                log.warning("deep health: DB 확인 실패", exc_info=True)
+                ok = False
+            self._ok, self._until = ok, self._clock() + self.ttl_s
+            return ok
+
+    async def check(self) -> bool:
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(self._check), self.timeout_s)
+        except TimeoutError:
+            log.warning("deep health: DB 확인 %s초 초과", self.timeout_s)
+            return False
+
+
+@lru_cache(maxsize=1)
+def get_db_health() -> DbHealth | None:
+    url = os.environ.get("DATABASE_URL", "").strip()
+    return DbHealth(lambda: _db_ping(url)) if url else None
+
+
+@app.get("/api/health/deep")
+async def health_deep(h: DbHealth | None = Depends(get_db_health)) -> JSONResponse:
+    """가동 확인(Cloud Monitoring)용: DB에 SELECT 1. 인증·IP 속도 제한 없음(캐시로 DB를 보호). 실패면 503, 상세 없음.
+    DATABASE_URL이 없는 로컬은 DB를 건너뛰고 200(Cloud Run은 DATABASE_URL 없이 시작하지 않는다)."""
+    if h is None:
+        return JSONResponse({"ok": True, "db": "none"})
+    ok = await h.check()
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 503)
 
 
 @app.get("/api/cities")
@@ -235,6 +320,12 @@ async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depen
 @app.post("/api/routes/replace", responses={404: {}, 409: {}, 422: {}, 429: {}, 503: {}})
 async def replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Services = Depends(get_services),
                         g: guard.Guard = Depends(get_guard)) -> ReplaceResponse:
+    with logs.request_scope(str(req.rec_id)):  # L2: 바꾸기 로그에도 rec_id
+        return await _replace_route(request, req, svc, g)
+
+
+async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Services,
+                         g: guard.Guard) -> ReplaceResponse:
     """R2b: 한 장소 바꾸기(JSON). Claude를 부르지 않아 일일 추천 상한(global:rec)에 세지 않는다.
     IP 속도 제한은 별도 키(replace:ip:…, 시간당 replace_ip_cap) → rec_id 확인(없으면 404) → 구글 카운터(실제 구글일 때만,
     최악 값을 잡고 끝나면 안 쓴 만큼 돌려줌). Turnstile은 건너뛴다: 서버가 만든 rec_id(24시간 안·done)가 있어야만 쓸 수 있고,
@@ -378,8 +469,12 @@ async def daily_job(deps=Depends(get_job_deps), g: guard.Guard = Depends(get_gua
     """구글 재조회 오류·재조회 못 해 지운 30일 초과 행·남은 캐시 없는 활성 장소가 있으면 502:
     저장·삭제는 끝냈지만 Cloud Scheduler가 실패로 기록하게 한다(jobs.needs_attention)."""
     store, locator = deps
-    result = await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap)
+    try:
+        result = await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap)
+    except Exception:  # 로그 기반 알림이 같은 키(daily_job_failed)로 잡게 여기서 남기고 500
+        log.exception("daily_job_failed 매일 작업 예외로 중단")
+        return JSONResponse({"error": "internal"}, status_code=500)
     if jobs.needs_attention(result):
-        logging.getLogger(__name__).error("매일 작업: 구글 위치 캐시 확인 필요 %s", result)
+        log.error("daily_job_failed 매일 작업: 구글 위치 캐시 확인 필요 %s", result)
         return JSONResponse(result, status_code=502)
     return JSONResponse(result)

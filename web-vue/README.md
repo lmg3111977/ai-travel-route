@@ -7,6 +7,7 @@ Vue 3 + Vite 화면. 화면과 무관한 로직은 모두 `core/`(`@ai-travel/co
 
 | 화면(컴포넌트) | 하는 일 | 쓰는 core 함수·타입 |
 |---|---|---|
+| `main.ts` | 앱 시작, 예상 못 한 오류 안내(L2): `app.config.errorHandler`·`window` `error`(이 사이트 스크립트만)·`unhandledrejection` → Vue 밖에 안내 띠 한 번 + 콘솔 기록(서버로 안 보냄) | `CRASH_NOTICE`·`isOwnScriptError`(notices) |
 | `App.vue` | 도시 목록, 스트림 열기(Turnstile 토큰 포함), 이벤트마다 상태 갱신, 화면 전환(조건 → 대기 → 결과), 결과 화면 지도(기본 정적 이미지, [상세 지도 보기] 때만 라이브 지도, D-044), 스트림 전 거절(403·429) 본문 읽기, 조건 완화 적용, [다시 추천](본 장소를 sessionStorage에 모아 `exclude_ids`로)·[다른 곳으로 바꾸기](`/api/routes/replace`, 늦게 온 옛 응답은 버림)·본 장소 초기화, `/attributions` 경로 나누기(라우터 없음) | `fetchCities`, `defaultTripDate`, `streamRoute`(+ `HttpError`·`StreamEndedError`), `initialRouteState`·`reduceRoute`(route-reducer), `staticMapUrl`(static-map), `createMapRenderer`·`drawState`, `ErrorBody`·`ErrorCode`·`RelaxSuggestion`, `addSeen`·`loadSeen`·`saveSeen`·`replaceRoute`·`applyReplace`·`replaceErrorText`(replace) |
 | `ConditionForm.vue` | 조건 입력(날짜·기간·출발 시각·지점·칩), 자유 입력 1줄 "하고 싶은 것"(선택, 글자 수 카운터·`maxlength`, [다시 추천] 때도 같은 값을 보냄) | `minTripDate`, `maxTripDate`, `clampStartTime`, `latestStartTime`, `NOTE_MAX`, `RouteRequest`·`City`·`Theme` |
 | `WaitingPanel.vue` | 단계 표시, 핀이 오는 대로 장소 목록, 오류·거절 안내(`NoticeBox`), 빠진 장소 | `STAGES`, `stageLabel`, `RouteState`, `RelaxForm` |

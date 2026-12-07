@@ -8,6 +8,7 @@ filtering(필터) → selecting(후보 20곳 + Claude, 핀이 고르는 대로 �
 - rec_log에는 구글 유래 값(좌표·구간·타임라인·businessStatus)을 넣지 않는다.
 """
 import asyncio
+import contextvars
 import json
 import logging
 import random
@@ -16,7 +17,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from app import llm, recommend, routing
+from app import llm, logs, recommend, routing
 from app.contract import (
     AcceptedEvent, Attribution, DoneEvent, ErrorCode, ErrorEvent, IntroEvent, PlaceEvent,
     PlaceRemovedEvent, RouteEvent, RouteRequest, StageEvent, new_rec_id,
@@ -306,6 +307,8 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             queue.put_nowait(DoneEvent(rec_id=rec_id, fallback=st.fallback_reason is not None))
         except _Abort as a:
             st.error_code = a.code.value
+            if a.code == ErrorCode.INTERNAL:
+                log.error("파이프라인 중단 INTERNAL: %s", a.hint)
             queue.put_nowait(ErrorEvent(code=a.code, hint=a.hint))
         except Exception:
             log.exception("파이프라인 실패")
@@ -314,8 +317,11 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         finally:
             queue.put_nowait(done_sentinel)
 
+    # L2: 이 요청의 로그에 rec_id를 싣고 note·Turnstile 토큰은 가린다(생산자·저장 작업이 이 컨텍스트에서 돈다)
+    ctx = contextvars.copy_context()
+    ctx.run(logs.bind_request, rec_id, (req.note, req.turnstile_token))
     yield AcceptedEvent(rec_id=rec_id)
-    task = asyncio.create_task(producer())
+    task = asyncio.create_task(producer(), context=ctx)
     deadline = t0 + svc.settings.deadline_s
     try:
         while True:
@@ -323,6 +329,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                 ev = await asyncio.wait_for(queue.get(), max(0.0, deadline - time.monotonic()))
             except TimeoutError:
                 st.error_code = ErrorCode.UPSTREAM_TIMEOUT.value
+                ctx.run(log.error, "파이프라인 마감 초과 UPSTREAM_TIMEOUT (%s초)", svc.settings.deadline_s)
                 yield ErrorEvent(code=ErrorCode.UPSTREAM_TIMEOUT, hint="시간이 너무 걸렸습니다. 다시 시도해 주세요")
                 break
             if ev is done_sentinel:
@@ -354,9 +361,9 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         if on_finish:
             on_finish(rec)
         # 저장은 따로 띄운 작업으로: 연결이 끊겨 이 생성기가 취소돼도 끝까지 하고, 실패는 콜백이 로그로 남긴다
-        save = asyncio.create_task(asyncio.to_thread(svc.repo.save_rec_log, rec))
+        save = asyncio.create_task(asyncio.to_thread(svc.repo.save_rec_log, rec), context=ctx)
         _pending_saves.add(save)
-        save.add_done_callback(_save_done)
+        save.add_done_callback(_save_done, context=ctx)
         try:
             await asyncio.shield(save)
         except asyncio.CancelledError:

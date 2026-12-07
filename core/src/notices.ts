@@ -63,3 +63,13 @@ export function noticeFor(err: { code: ErrorCode; hint: string; cap?: CapKind | 
   if (suggestions.length) return { notice, suggestions };
   return { notice: { ...notice, detail: err.hint ? `${err.hint}. ${NO_RELAX_DETAIL}` : NO_RELAX_DETAIL }, suggestions };
 }
+
+/** L2: 예상 못 한 오류(Vue 오류 처리기·처리 안 된 Promise·이 사이트 스크립트 오류) 때 화면 위에 띄우는 안내. */
+export const CRASH_NOTICE = "문제가 생겼습니다. 새로고침해 주세요.";
+
+/** window "error" 이벤트가 이 사이트 스크립트에서 났는지. 다른 출처(구글 지도·Turnstile 등) 스크립트 오류와
+ * 출처를 숨긴 "Script error."는 안내를 띄우지 않는다(그 기능은 자체 오류 표시가 있다). */
+export function isOwnScriptError(ev: { message?: string; filename?: string }, origin: string): boolean {
+  if (!ev.filename) return !!ev.message && ev.message !== "Script error.";
+  return ev.filename.startsWith(`${origin}/`);
+}
