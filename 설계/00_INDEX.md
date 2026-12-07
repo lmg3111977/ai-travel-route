@@ -3,14 +3,15 @@
 > 새 대화는 이 파일만 먼저 읽고, "지금 단계" 문서의 요약만 연다. 70줄 이내 유지.
 
 ## 현재 상태
-- **지금 단계:** 구현 1차, S0 ✅ → S1a ✅ → S1b ✅(D-041 Haiku 5.5) → **S2a ✅(2026-12-07)** → **S2b**
+- **지금 단계:** 구현 1차, S0 ✅ → S1a ✅ → S1b ✅(D-041 Haiku 5.5) → S2a ✅ → **S2b ✅(2026-12-07)** → **S3**
 - **S1a 한 일:** `backend/app/contract.py` 계약 정본(accepted·badges·UUIDv7 rec_id), 가짜 SSE → Cloud Run `api`(https://api-368650278995.asia-northeast1.run.app, 최대 인스턴스 2·동시성 20·타임아웃 120초·CPU boost, 이미지 정리 정책 7일/최근 3개), core sse-client·map-renderer, Vue 화면 → Workers(https://ai-travel-route.cacarun37.workers.dev). 배포 주소에서 핀 5개 1초 간격 확인. A-9: 키 2개·지도 API 4개만 켜짐(gcloud 조회). Cloud Build 기본 계정에 빌드 권한 부여(민규 승인)
 - **막힌 것·메모:** Cloud Run 지출 캡 설정 완료(콘솔 "예산 및 한도" → 지출 한도 적용, 범위 ai-travel-route·Cloud Run, 상태 "구성됨" 확인). S0후 평가 d행 "캡 없음"은 낡음. 콜드 스타트 약 3초(첫 핀 4.4초) → S3 "첫 place ≤15초" 측정에 포함해 본다. 실제 Claude 호출 누계 15회 약 $0.15(S1b 측정 2026-12-07), 구글 유료 호출 0회
 - **S1b 진행:** `backend/app/llm.py`(별칭 enum 구조화 출력·증분 파서·검증·FakeLLM), `scripts/measure_first_pick.py`. 실측(첫 호출 제외 4회, 유효율 모두 4/4): Opus 5.5 low 첫 장소 p50 1.20초·1회 $0.019 / Sonnet 5.5 생각 끔 2.28초·$0.010 / Haiku 5.5 생각 끔 1.50초·$0.0005. 녹화 15개 `tests/fixtures/llm/`
 - **S2a 한 일:** `backend/app/schema.sql`(테이블 7개·PostGIS·오사카 시드)·`db.py`, 적재 `import_mymaps_kml`·`ingest_wikivoyage`·`ingest_overture`(릴리스 2026-11-18.0 고정, 상한 D-042). Supabase 적재: mymaps_row 48 · place 101(위키보이지 49·Overture 52; sight 28·food 49·cafe 24) · place_text 46. 두 번 돌려도 행 수 같음(upsert 확인)
 - **삭제 기한:** mymaps_row 좌표·`data/*.kml` = 가져온 날 2026-12-06 + 30일 → **2027-01-05**(S2b 삭제 스크립트, A-12·D-038)
-- **S2b 진행(앞부분 완료):** `resolve_google_ids`·`match_places`·`expire_cache`·갤러리 이름 CSV(`backend/seed/`). 구글 호출: SearchText Pro 69 · IDs Only 69 · Place Details 12(수동 확정 6 + 짝 확인 6), 모두 무료 구간. 병합 11쌍(갤러리↔위키보이지), 수동 판단 10건(seed CSV). 위치를 못 찾은 위키보이지 식당 11곳(체인·노점, 좌표 없음)과 축제 1곳은 active=false. 현재 활성 125곳(sight 27·food 38·cafe 24·테마 미정 갤러리 36), 모두 좌표 있음, 50m 중복 의심 0, expire 검사 6개 PASS. 실행 전 백업 `data/backup_before_s2b_2026-12-07.json`(핀 좌표 포함, 2027-01-05까지 삭제)
-- **다음 첫 작업:** S2b 뒷부분 `enrich_places`(테마 미정 36곳 포함 theme·price_band·stay_min·closed_days·name_ko)
+- **S2b 한 일:** `resolve_google_ids`·`match_places`·`expire_cache`·갤러리 이름 CSV(`backend/seed/`). 구글 호출: SearchText Pro 69 · IDs Only 69 · Place Details 12(수동 확정 6 + 짝 확인 6), 모두 무료 구간. 병합 11쌍(갤러리↔위키보이지), 수동 판단 10건(seed CSV). 위치를 못 찾은 위키보이지 식당 11곳(체인·노점, 좌표 없음)과 축제 1곳은 active=false. 현재 활성 125곳(sight 27·food 38·cafe 24·테마 미정 갤러리 36), 모두 좌표 있음, 50m 중복 의심 0, expire 검사 6개 PASS. 실행 전 백업 `data/backup_before_s2b_2026-12-07.json`(핀 좌표 포함, 2027-01-05까지 삭제)
+- **S2b 보강:** `enrich_places`(CSV `backend/seed/enrich_places.csv`, 근거 default·source·knowledge) 125행·402필드 반영. 도비타신치(성매매 업소 거리) active=false(민규 승인). 끝 기준: 활성 124곳(sight 60·food 39·cafe 25), 테마 없음 0, 좌표 없음 0, 중복 의심(50m+이름 유사) 0, expire 검사 6개 PASS. 반영 전 백업 `data/backup_before_enrich_2026-12-07.json`(구글 캐시 좌표 포함, 2027-01-05까지 삭제). 확신 낮은 값(하루카스 300 가격대, 한국어 읽기 6곳)은 S3 시험 때 다시 봄
+- **다음 첫 작업:** S3(`5_구현계획.md` S3 줄). 실제 Claude 호출 전 민규가 월 한도를 올림
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
