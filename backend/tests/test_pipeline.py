@@ -490,3 +490,9 @@ def test_exclude_leaving_under_12_candidates_is_not_enough_with_reset_hint():
     err = events[-1]
     assert err.type == "error" and err.code == "NOT_ENOUGH_CANDIDATES"
     assert "본 장소" in err.hint
+
+
+def test_not_enough_without_exclusion_effect_keeps_relax_hint():
+    svc = services()
+    events = run(req(duration="half", start_point="umeda", themes=["cafe"], budget="low", exclude_ids=["pl_fx_01"]), svc)
+    assert events[-1].code == "NOT_ENOUGH_CANDIDATES" and "본 장소" not in events[-1].hint

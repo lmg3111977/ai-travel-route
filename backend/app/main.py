@@ -250,6 +250,8 @@ async def replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Ser
             logging.getLogger(__name__).exception("카운터 실패(%s)", key)
             for k, n_ in taken.items():
                 await asyncio.to_thread(_give_back_one, g, f"google:{k}", day, n_)
+            if key != ip_key:  # admit()과 같게: 서버 쪽 실패로 사용자의 시간당 몫을 쓰지 않는다
+                await asyncio.to_thread(_give_back_one, g, ip_key, hour, 1)
             raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
 
     if not await take(ip_key, hour, 1, g.replace_ip_cap):
@@ -273,6 +275,9 @@ async def replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Ser
     usage = {"place": 0, "routes": 0}
     try:
         return await replace.replace_place(req, rec, svc, usage)
+    except replace.StaleRec:
+        logging.getLogger(__name__).warning("바꾸기: rec %s의 루트 장소가 지금 데이터에 없음", req.rec_id)
+        raise Refused(404, ErrorCode.REC_NOT_FOUND, "장소 정보가 바뀌어 이 추천은 더 바꿀 수 없습니다. 다시 추천을 받아 주세요") from None
     except replace.BadRoute:
         raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 지금 루트") from None
     except replace.NoCandidate:

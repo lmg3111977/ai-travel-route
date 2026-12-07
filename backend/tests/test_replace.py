@@ -168,3 +168,38 @@ def test_replace_counts_google_calls_and_returns_unused():
         assert g.limiter.count("global:rec", guard.jst_day_start(datetime.now(timezone.utc))) == before[2]
     finally:
         main.app.dependency_overrides.pop(main.get_services, None)
+
+
+def test_db_get_rec_log_reads_done_rec_within_ttl(monkeypatch):
+    from app import repo as repo_mod
+
+    seen = {}
+
+    class Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, sql, params):
+            seen["sql"], seen["params"] = sql, params
+            row = ("r1", {"duration": "full"}, ["pl_a"], {"order": ["pl_a"]}) if params[0] == "r1" else None
+            return type("Cur", (), {"fetchone": lambda self: row})()
+
+    db = repo_mod.DbRepository("postgresql://x")
+    monkeypatch.setattr(db, "_connect", lambda: Conn())
+    assert db.get_rec_log("r1") == {"id": "r1", "conditions": {"duration": "full"}, "candidate_ids": ["pl_a"],
+                                    "result": {"order": ["pl_a"]}}
+    assert "status = 'done'" in seen["sql"] and seen["params"][1] == repo_mod.REC_REPLACE_TTL
+    assert db.get_rec_log("nope") is None
+
+
+def test_route_place_gone_from_data_is_404_not_422(client, svc):
+    rec, _ = recommend(client, svc)
+    order = rec["result"]["order"]
+    gone = order[-1]
+    places = svc.repo._places
+    svc.repo._places = [p for p in places if p.id != gone]  # 데이터를 다시 적재해 그 장소가 빠진 경우
+    r = client.post("/api/routes/replace", json=body(rec, order[0]))
+    assert r.status_code == 404 and r.json()["code"] == "REC_NOT_FOUND"

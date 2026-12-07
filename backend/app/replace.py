@@ -25,7 +25,11 @@ class NoCandidate(Exception):
 
 
 class BadRoute(Exception):
-    """kept_ids가 그 rec의 후보가 아니거나 지금 데이터에 없음(422)."""
+    """kept_ids가 그 rec의 후보가 아님(요청 오류, 422)."""
+
+
+class StaleRec(Exception):
+    """그 rec 이후 데이터가 바뀌어 루트 장소가 없어짐(서버 쪽 변화, 404 — 다시 추천으로 안내)."""
 
 
 def _conditions(c: dict) -> RouteRequest:
@@ -42,7 +46,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     city = next((c for c in await asyncio.to_thread(svc.repo.cities) if c.code == cond.city), None)
     rows = {r.id: r for r in await asyncio.to_thread(svc.repo.places, cond.city)}
     if city is None or not set(req.kept_ids) <= rows.keys():
-        raise BadRoute("route places are no longer available")
+        raise StaleRec("route places are no longer available")
 
     stays = {p["id"]: p["stay_min"] for p in (rec.get("result") or {}).get("picks", [])}
 

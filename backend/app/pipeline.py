@@ -247,7 +247,8 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     try:
         cands = recommend.select_candidates(pool, req, random.Random(st.seed))
     except recommend.NotEnoughCandidates:
-        if req.exclude_ids:  # R2a: 다시 추천에서 본 장소를 빼서 모자란 경우
+        unexcluded = recommend.filter_places(rows, req.model_copy(update={"exclude_ids": []}), city)
+        if req.exclude_ids and len(unexcluded) >= recommend.MIN_CANDIDATES:  # R2a: 본 장소를 빼서 모자란 경우만
             raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이미 본 장소를 빼니 후보가 모자랍니다. 본 장소를 초기화하고 다시 추천받아 보세요")
         raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "테마를 하나 더 고르거나 덜 알려진 곳 비율을 낮춰 보세요")
     st.candidate_ids = [r.id for r in cands]

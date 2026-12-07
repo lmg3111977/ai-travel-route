@@ -122,6 +122,7 @@ async function replacePlace(id: string) {
     const res = await replaceRoute(apiBase, {
       rec_id: recId, replace_id: id, kept_ids: state.value.places.map((p) => p.id), exclude_ids: [...seen.value],
     });
+    if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다
     state.value = applyReplace(state.value, res);
     remember([res.place.id]);
     try {
@@ -130,7 +131,8 @@ async function replacePlace(id: string) {
       mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
     }
   } catch (e) {
-    replaceError.value = replaceErrorText(e);
+    if (!(e instanceof HttpError)) console.error("바꾸기 실패", e); // 화면 쪽 오류가 같은 안내 문구에 묻히지 않게
+    if (state.value.recId === recId) replaceError.value = replaceErrorText(e);
   } finally {
     replacing.value = null;
   }
