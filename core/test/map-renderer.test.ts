@@ -9,19 +9,33 @@ class Fake {
     made.push(this);
   }
   setMap(m: unknown) { this.map = m; }
+  setOptions(o: object) { Object.assign(this.opts, o); }
 }
+// 가짜 지도: 시점(가운데·줌)을 들고 있고, idle()로 "지도가 멈춤"을 흉내 낸다
+const cam = { lat: 0, lng: 0, zoom: 13 };
+let idle = () => {};
+const handlers: Record<string, () => void> = {};
+const fits: unknown[] = [];
 vi.mock("@googlemaps/js-api-loader", () => ({
   setOptions: () => {},
   importLibrary: async (name: string) => ({
     maps: {
-      Map: class extends Fake { constructor(_el: unknown, o: object) { super("map", o); } fitBounds() {} },
+      Map: class extends Fake {
+        constructor(_el: unknown, o: object) { super("map", o); }
+        fitBounds(b: { pts: unknown[] }) { fits.push(b); Object.assign(cam, { lat: 1, lng: 1, zoom: 10 + b.pts.length }); } // 점이 많을수록(전체 보기) 다른 줌
+        addListener(e: string, f: () => void) { handlers[e] = f; if (e === "idle") idle = f; }
+        getCenter() { return { lat: () => cam.lat, lng: () => cam.lng }; }
+        getZoom() { return cam.zoom; }
+        panTo(p: { lat: number; lng: number }) { Object.assign(cam, p); }
+        setZoom(z: number) { cam.zoom = z; }
+      },
       Polyline: class extends Fake { constructor(o: object) { super("polyline", o); } },
     },
     marker: {
       AdvancedMarkerElement: class extends Fake { constructor(o: object) { super("marker", o); } },
       PinElement: class extends Fake { constructor(o: object) { super("pin", o); } },
     },
-    core: { LatLngBounds: class extends Fake { constructor() { super("bounds"); } extend() {} } },
+    core: { LatLngBounds: class extends Fake { pts: unknown[] = []; constructor() { super("bounds"); } extend(p: unknown) { this.pts.push(p); } } },
   } as Record<string, unknown>)[name],
 }));
 vi.stubGlobal("window", {});
@@ -59,5 +73,75 @@ describe("map renderer showRoute", () => {
 
     r.clear();
     expect(lines.every((l: any) => l.map === null)).toBe(true);
+  });
+
+  it("focus: a leg fades the other lines and fits that leg; a place pans there; null restores and goes home", async () => {
+    const moved: boolean[] = [];
+    const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 }, onMoved: (m) => moved.push(m) });
+    r.addPlace(place("a", 34.67));
+    r.addPlace(place("b", 34.70));
+    const start = { lat: 34.66, lng: 135.5 };
+    const legB = [{ lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.5 }];
+    r.showRoute([
+      { to: "a", dashed: false, estimated: false, path: [start, { lat: 34.67, lng: 135.5 }] },
+      { to: "b", dashed: true, estimated: false, path: legB },
+    ], ["a", "b"], start);
+    idle(); // 전체 보기에서 멈춤 → 기억
+    expect(moved.at(-1)).toBe(false);
+    const [walk, dash] = made.filter((m) => m.kind === "polyline") as any[];
+
+    r.focus({ kind: "leg", to: "b" });
+    expect(walk.opts.strokeOpacity).toBeLessThan(0.5);
+    expect(dash.opts.icons[0].icon.strokeOpacity).toBe(1);
+    expect((fits.at(-1) as any).pts).toEqual(legB);
+    Object.assign(cam, { zoom: 19 }); idle(); // 테스트용 줌(전체 보기 줌과 다름)
+    expect(moved.at(-1)).toBe(true); // 전체 보기에서 벗어남 → 위치 초기화 버튼
+
+    r.focus({ kind: "leg", to: "a" });
+    expect(walk.opts.strokeOpacity).toBe(0.85);
+    expect(dash.opts.icons[0].icon.strokeOpacity).toBeLessThan(0.5);
+
+    r.focus({ kind: "place", id: "b" });
+    expect(walk.opts.strokeOpacity).toBe(0.85); // 장소는 선 색을 바꾸지 않는다
+    expect(dash.opts.icons[0].icon.strokeOpacity).toBe(1);
+    expect(cam).toMatchObject({ lat: 34.7, lng: 135.5 });
+    expect(cam.zoom).toBeGreaterThanOrEqual(16);
+
+    r.resetView();
+    idle();
+    expect(moved.at(-1)).toBe(false);
+    r.focus(null);
+    expect(walk.opts.strokeOpacity).toBe(0.85);
+  });
+
+  it("does not take a hand-dragged view as home when the home fit never settled", async () => {
+    const moved: boolean[] = [];
+    const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 }, onMoved: (m) => moved.push(m) });
+    r.addPlace(place("a", 34.67));
+    const start = { lat: 34.66, lng: 135.5 };
+    r.showRoute([{ to: "a", dashed: false, estimated: false, path: [start, { lat: 34.67, lng: 135.5 }] }], ["a"], start);
+    idle(); // 전체 보기 기억(lat 1, lng 1, zoom 14)
+    r.resetView(); // 이미 전체 보기라 idle이 안 온다고 가정
+    handlers.dragstart();
+    Object.assign(cam, { lat: 5 }); idle();
+    expect(moved.at(-1)).toBe(true);
+  });
+
+  it("a focus that arrives before the home view settles (opening the live map with a card selected) waits, so home stays the whole route", async () => {
+    const moved: boolean[] = [];
+    const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 }, onMoved: (m) => moved.push(m) });
+    r.addPlace(place("a", 34.67));
+    r.addPlace(place("b", 34.70));
+    const start = { lat: 34.66, lng: 135.5 };
+    r.showRoute([
+      { to: "a", dashed: false, estimated: false, path: [start, { lat: 34.67, lng: 135.5 }] },
+      { to: "b", dashed: false, estimated: false, path: [{ lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.5 }] },
+    ], ["a", "b"], start);
+    const homeZoom = cam.zoom;
+    r.focus({ kind: "leg", to: "b" }); // 전체 보기가 멈추기 전
+    idle(); // 전체 보기 기억 → 미뤄 둔 강조 적용
+    expect(cam.zoom).not.toBe(homeZoom);
+    idle();
+    expect(moved.at(-1)).toBe(true); // 강조 시점은 전체 보기가 아니다 → 버튼 보임
   });
 });

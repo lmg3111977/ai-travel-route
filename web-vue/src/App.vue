@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import {
-  addSeen, applyReplace, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, staticMapUrl, streamRoute,
+  addSeen, applyReplace, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type LatLng, type RouteRequest,
+  type LatLng, type MapFocus, type RouteRequest,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -57,6 +57,16 @@ const staticFailed = ref(false);
 // 결과 화면에서만 만든다: 숨은 지도 칸의 <img>도 브라우저가 받아 와서, 대기 중 장소마다 이미지 요청이 생긴다
 const staticSrc = computed(() => showMap.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY && lastStart.value
   ? staticMapUrl(state.value, lastStart.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY }) : "");
+const overlay = computed(() => (staticSrc.value && lastStart.value ? staticOverlay(state.value, lastStart.value) : { lines: [], pins: [] }));
+// 결과 카드를 누르면 지도에서 강조(이동 카드 = 그 선만 진하게·확대, 장소 카드 = 그 위치로). 같은 카드·지도 밖을 누르면 해제
+const focus = ref<MapFocus | null>(null);
+const liveMoved = ref(false); // 라이브 지도가 전체 보기에서 벗어났는지(위치 초기화 버튼)
+function pick(f: MapFocus) { focus.value = sameFocus(focus.value, f) ? null : f; }
+function onLayoutClick(e: MouseEvent) {
+  const t = e.target as Element;
+  if (focus.value && !t.closest(".map-wrap, [data-focus]")) focus.value = null;
+}
+watch(focus, (f) => { if (liveMap.value) renderer?.focus(f); });
 
 async function loadMap() {
   if (!env.VITE_GOOGLE_MAPS_BROWSER_KEY || !env.VITE_GOOGLE_MAP_ID) {
@@ -67,6 +77,7 @@ async function loadMap() {
   try {
     renderer = await createMapRenderer(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: NAMBA,
+      onMoved: (m) => { liveMoved.value = m; },
       onAuthFailure: () => { authFailed = true; renderer = undefined; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
     if (authFailed) renderer = undefined; // 로드 중에 인증 실패가 먼저 온 경우
@@ -81,6 +92,7 @@ function redrawLive() {
   if (!liveMap.value || !renderer || !lastStart.value) return;
   try {
     drawState(renderer, state.value, lastStart.value);
+    if (focus.value) renderer.focus(focus.value);
     mapNote.value = "";
   } catch (err) {
     mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
@@ -149,6 +161,7 @@ async function replacePlace(id: string) {
       rec_id: recId, replace_id: id, kept_ids: state.value.places.map((p) => p.id), exclude_ids: [...seen.value],
     });
     if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다
+    focus.value = null; // 루트가 바뀌면 강조를 푼다
     state.value = applyReplace(state.value, res);
     remember([res.place.id]);
     staticFailed.value = false; // 새 주소로 정적 이미지를 다시 받아 본다
@@ -170,6 +183,8 @@ async function run(excludeIds: string[] = []) {
   refusal.value = null;
   replaceError.value = "";
   lastExcluded.value = excludeIds.length;
+  focus.value = null;
+  liveMoved.value = false;
   liveMap.value = false; // 새 추천은 늘 정적 지도로 시작하고, 대기 중에는 라이브 지도에 그리지 않는다
   staticFailed.value = false;
   renderer?.clear();
@@ -193,7 +208,7 @@ async function run(excludeIds: string[] = []) {
 </script>
 
 <template>
-  <main class="layout">
+  <main class="layout" @click="onLayoutClick">
     <section class="panel" :class="{ wide: isAttributions, solo: !isAttributions && !showMap }">
       <h1><a href="/" class="home">AI 여행 루트</a></h1>
       <AttributionsPage v-if="isAttributions" />
@@ -206,7 +221,7 @@ async function run(excludeIds: string[] = []) {
         </template>
         <ResultPanel v-else-if="state.phase === 'done'" :state="state" :start-time="form.start_time"
                      :start-label="START_KO[form.start_point]" :replacing="replacing" :replace-error="replaceError"
-                     :seen-count="seen.length" :again-disabled="busy || !!replacing || (!!siteKey && !token)"
+                     :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || (!!siteKey && !token)"
                      @back="screen = 'form'" @again="again()" @reset-seen="resetSeen" @replace="replacePlace" />
         <WaitingPanel v-else :state="state" :conn-error="connError" :refusal="refusal" :form="form"
                       :excluded="lastExcluded" :again-disabled="busy || (!!siteKey && !token)"
@@ -217,10 +232,12 @@ async function run(excludeIds: string[] = []) {
     </section>
     <div v-show="showMap" class="map-wrap" data-testid="map-area">
       <StaticMap v-if="!liveMap && staticSrc && !staticFailed" :src="staticSrc"
-                 alt="루트 지도: 출발 S, 방문 순서대로 번호 핀" @error="staticFailed = true" />
+                 :overlay="overlay" :focus="focus" alt="루트 지도: 출발 S, 방문 순서대로 번호 핀" @error="staticFailed = true" />
       <div v-show="liveMap" ref="mapEl" class="map" />
       <button v-if="!liveMap" type="button" class="primary live-btn" :class="{ alone: !staticSrc || staticFailed }"
               data-testid="live-map" @click="openLiveMap">상세 지도 보기</button>
+      <button v-if="liveMap && liveMoved" type="button" class="zoom-reset live" data-testid="live-reset"
+              @click="renderer?.resetView()">위치 초기화</button>
       <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
     </div>
   </main>
@@ -297,11 +314,19 @@ html, body, #app { margin: 0; height: 100%; font-family: system-ui, sans-serif; 
 .map { position: absolute; inset: 0; }
 .static-map { position: absolute; inset: 0; overflow: hidden; background: #f1f3f4; touch-action: none; cursor: grab; user-select: none; }
 .static-map:active { cursor: grabbing; }
-.static-map img { width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; pointer-events: none; }
+.static-layer { position: absolute; inset: 0; transform-origin: 0 0; }
+.static-layer.anim { transition: transform .3s ease; }
+@media (prefers-reduced-motion: reduce) { .static-layer.anim { transition: none; } }
+.static-layer img, .static-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.static-layer text { font-family: system-ui, sans-serif; }
 .zoom-ctl { position: absolute; left: 12px; bottom: 24px; display: flex; flex-direction: column; box-shadow: 0 1px 4px #0004; border-radius: 6px; overflow: hidden; }
 .zoom-ctl button { width: 36px; height: 36px; border: 0; background: #fff; font-size: 20px; cursor: pointer; }
 .zoom-ctl button + button { border-top: 1px solid #e3e3e3; }
 .zoom-reset { position: absolute; right: 12px; top: 8px; padding: 6px 12px; border: 0; border-radius: 6px; background: #fff; box-shadow: 0 1px 4px #0004; font-size: 13px; cursor: pointer; }
+.zoom-reset.live { right: auto; left: 50%; transform: translateX(-50%); }
+[data-focus] { cursor: pointer; }
+.selected.card { border-color: #1a73e8; box-shadow: 0 0 0 1px #1a73e8; } /* 최소 표시, 효과는 V 디자인 때 */
+.selected.tl-leg { background: #e8f0fe; }
 .live-btn { position: absolute; right: 12px; bottom: 24px; box-shadow: 0 1px 4px #0004; }
 .live-btn.alone { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
 .panel.solo { width: 100%; max-width: 480px; margin: 0 auto; }

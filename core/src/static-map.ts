@@ -1,33 +1,87 @@
 import type { LatLng } from "./contract";
 import type { RouteState } from "./route-state";
+import { legPaths } from "./timeline";
 
 /** 경로선 색(D-044: 라이브·정적 지도 공통). 정적 지도 URL은 CSS 변수를 못 써서 여기 둔다. */
 export const WALK_COLOR = "#1a73e8";
 export const TRANSIT_COLOR = "#e8710a";
-const START_COLOR = "#202124";
+export const START_COLOR = "#202124";
 
-/** Maps Static API URL 길이 상한(공식 문서). */
-export const STATIC_MAP_MAX_URL = 16384;
+/** 정적 지도 이미지 한 변(논리 px, scale 2로 받아도 좌표는 이 값 기준). */
+export const STATIC_SIZE = 640;
+const PAD = 48; // 핀·선이 이미지 가장자리에 붙지 않게 남기는 여백
 
-const hex = (c: string) => `0x${c.slice(1)}`;
-const pt = (p: LatLng) => `${+p.lat.toFixed(5)},${+p.lng.toFixed(5)}`;
+/** 지도에서 강조할 대상: 이동 카드(구간, 도착 장소 id로 구분) 또는 장소 카드. */
+export type MapFocus = { kind: "leg"; to: string } | { kind: "place"; id: string };
+export const sameFocus = (a: MapFocus | null, b: MapFocus | null) =>
+  !!a && !!b && a.kind === b.kind && (a.kind === "leg" ? a.to === (b as typeof a).to : a.id === (b as typeof a).id);
+
+type Frame = { center: LatLng; zoom: number };
+export type Box = { x0: number; y0: number; x1: number; y1: number };
+export type OverlayLine = { to: string; points: { x: number; y: number }[]; dashed: boolean };
+export type OverlayPin = { id: string; label: string; x: number; y: number; start: boolean };
+export type StaticOverlay = { lines: OverlayLine[]; pins: OverlayPin[] };
+
+// 웹 메르카토르(구글 지도 좌표계): 0~1 세계 좌표
+const mx = (lng: number) => (lng + 180) / 360;
+const my = (lat: number) => {
+  const s = Math.sin((lat * Math.PI) / 180);
+  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+};
+const unMy = (y: number) => (Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) * 360) / Math.PI - 90;
+const round = (n: number) => +n.toFixed(6);
+
+function allPoints(s: RouteState, start: LatLng): LatLng[] {
+  return [start, ...s.places, ...legPaths(s.legs, s.places, start).flatMap((l) => l.path)];
+}
+
+/** 모든 점이 여백 안에 들어가는 가장 큰 정수 줌과 그 가운데(이미지 좌표를 직접 계산하려고 구글 자동 맞춤 대신 씀). */
+function frameOf(points: LatLng[]): Frame {
+  const xs = points.map((p) => mx(p.lng)), ys = points.map((p) => my(p.lat));
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  let zoom = 18;
+  while (zoom > 0 && Math.max(x1 - x0, y1 - y0) * 256 * 2 ** zoom > STATIC_SIZE - 2 * PAD) zoom--;
+  return { center: { lat: round(unMy((y0 + y1) / 2)), lng: round(((x0 + x1) / 2) * 360 - 180) }, zoom };
+}
+
+function project(p: LatLng, f: Frame) {
+  const w = 256 * 2 ** f.zoom;
+  return { x: STATIC_SIZE / 2 + (mx(p.lng) - mx(f.center.lng)) * w, y: STATIC_SIZE / 2 + (my(p.lat) - my(f.center.lat)) * w };
+}
 
 /**
- * 결과 화면 기본 지도(D-044 ①): 구글 Maps Static API 이미지 주소.
- * 출발 S·방문 순서 1~7 핀, 지점 사이 직선(도보 파랑, `transit_est`만 주황), POI 숨김, map_id 없음, 서명 없이 브라우저 키.
+ * 결과 화면 기본 지도(D-044 ①): 구글 Maps Static API 바탕 이미지 주소(핀·선 없음, POI 숨김, map_id 없음, 서명 없이 브라우저 키).
+ * 핀과 선은 화면이 staticOverlay로 그 위에 그린다(카드를 누르면 선을 연하게 하려고).
  */
 export function staticMapUrl(s: RouteState, start: LatLng, opts: { key: string }): string {
-  const q = new URLSearchParams({ size: "640x640", scale: "2", language: "ko", region: "JP", style: "feature:poi|visibility:off" });
-  q.append("markers", `color:${hex(START_COLOR)}|label:S|${pt(start)}`);
-  s.places.forEach((p, i) => q.append("markers", `label:${i + 1}|${pt(p)}`));
-  const pos = new Map<string, LatLng>(s.places.map((p) => [p.id, p]));
-  pos.set("start", start);
-  for (const l of s.legs) {
-    const a = pos.get(l.from), b = pos.get(l.to);
-    if (!a || !b) continue;
-    const color = l.mode === "transit_est" ? TRANSIT_COLOR : WALK_COLOR;
-    q.append("path", `color:${hex(color)}ff|weight:4|${pt(a)}|${pt(b)}`);
-  }
+  const f = frameOf(allPoints(s, start));
+  const q = new URLSearchParams({
+    center: `${f.center.lat},${f.center.lng}`, zoom: String(f.zoom),
+    size: `${STATIC_SIZE}x${STATIC_SIZE}`, scale: "2", language: "ko", region: "JP", style: "feature:poi|visibility:off",
+  });
   q.append("key", opts.key);
   return `https://maps.googleapis.com/maps/api/staticmap?${q}`;
+}
+
+/** 바탕 이미지(0~640 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발 S, 방문 순서 1~n). */
+export function staticOverlay(s: RouteState, start: LatLng): StaticOverlay {
+  const f = frameOf(allPoints(s, start));
+  return {
+    lines: legPaths(s.legs, s.places, start).map((l) => ({ to: l.to, dashed: l.dashed, points: l.path.map((p) => project(p, f)) })),
+    pins: [
+      { id: "start", label: "S", start: true, ...project(start, f) },
+      ...s.places.map((p, i) => ({ id: p.id, label: String(i + 1), start: false, ...project(p, f) })),
+    ],
+  };
+}
+
+/** 강조 대상이 차지하는 이미지 좌표 상자(구간 = 그 선 전체, 장소 = 핀 둘레). 없으면 null. */
+export function focusBox(o: StaticOverlay, focus: MapFocus | null): Box | null {
+  if (!focus) return null;
+  const pts = focus.kind === "leg"
+    ? o.lines.find((l) => l.to === focus.to)?.points ?? []
+    : o.pins.filter((p) => p.id === focus.id).flatMap((p) => [{ x: p.x - 40, y: p.y - 40 }, { x: p.x + 40, y: p.y + 40 }]);
+  if (!pts.length) return null;
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }

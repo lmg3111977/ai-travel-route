@@ -1,15 +1,23 @@
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import type { LatLng, Place } from "./contract";
 import type { LegPath } from "./timeline";
-import { TRANSIT_COLOR, WALK_COLOR } from "./static-map";
+import { TRANSIT_COLOR, WALK_COLOR, type MapFocus } from "./static-map";
 
 export interface MapRenderer {
   addPlace(p: Place): void;
   removePlace(id: string): void;
   /** 동선: 핀 번호를 방문 순서로 바꾸고, 출발 지점 핀과 구간 선(도보 실선·전철 추정 점선 + "추정" 표시)을 그린다. */
   showRoute(paths: LegPath[], order: string[], start: LatLng): void;
+  /** 카드 강조: 구간이면 다른 선을 연하게 하고 그 선에 맞춰 확대, 장소면 그 위치로 이동, null이면 원래 색·전체 보기. */
+  focus(f: MapFocus | null): void;
+  /** 루트 전체 보기(showRoute가 맞춘 시점)로 돌아간다. 강조는 그대로. */
+  resetView(): void;
   clear(): void;
 }
+
+const FADED = 0.2;
+const dashIcon = (opacity: number) =>
+  [{ icon: { path: "M 0,-1 0,1", strokeOpacity: opacity, strokeColor: TRANSIT_COLOR, scale: 3 }, offset: "0", repeat: "14px" }];
 
 function estimateLabel(): HTMLElement {
   const el = document.createElement("span");
@@ -25,6 +33,7 @@ export async function createMapRenderer(
   opts: {
     apiKey: string; mapId: string; center: google.maps.LatLngLiteral; zoom?: number;
     onAuthFailure?: () => void; // 키·리퍼러 문제는 importLibrary가 실패하지 않고 이 전역 콜백만 불린다
+    onMoved?: (moved: boolean) => void; // 지도가 멈출 때마다: 전체 보기에서 벗어났는지(위치 초기화 버튼용)
   },
 ): Promise<MapRenderer> {
   if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
@@ -36,15 +45,51 @@ export async function createMapRenderer(
   ]);
   const map = new GoogleMap(el, { center: opts.center, zoom: opts.zoom ?? 13, mapId: opts.mapId });
   let markers = new Map<string, { marker: google.maps.marker.AdvancedMarkerElement; pin: google.maps.marker.PinElement }>();
-  let lines: google.maps.Polyline[] = [];
+  let lines: { to: string; dashed: boolean; path: google.maps.LatLngLiteral[]; line: google.maps.Polyline }[] = [];
+  let home: google.maps.LatLngBounds | undefined; // 루트 전체 보기 범위
+  let homeCam: { zoom: number; lat: number; lng: number } | undefined;
+  let capture = false; // 다음 멈춤의 시점을 전체 보기로 기억
+  let queued: MapFocus | undefined; // 전체 보기를 기억하기 전에 온 강조(상세 지도를 열 때)는 기억한 뒤 적용
+
+  function goHome() {
+    if (!home) return;
+    capture = true;
+    map.fitBounds(home, 48);
+  }
+  map.addListener("dragstart", () => { capture = false; }); // fitBounds가 안 움직여 idle이 없었으면, 손으로 옮긴 곳을 전체 보기로 잘못 기억하지 않게
+  map.addListener("idle", () => {
+    const c = map.getCenter(), zoom = map.getZoom();
+    if (!c || zoom === undefined) return;
+    if (capture) { homeCam = { zoom, lat: c.lat(), lng: c.lng() }; capture = false; }
+    if (queued) { const f = queued; queued = undefined; applyFocus(f); return; }
+    opts.onMoved?.(!!homeCam && (zoom !== homeCam.zoom
+      || Math.abs(c.lat() - homeCam.lat) > 1e-7 || Math.abs(c.lng() - homeCam.lng) > 1e-7));
+  });
   let routeMarkers: google.maps.marker.AdvancedMarkerElement[] = []; // 출발 핀·"추정" 표시
   let added = 0; // route 전 핀 번호는 도착 순서
 
   function clearRoute() {
-    lines.forEach((l) => l.setMap(null));
+    lines.forEach((l) => l.line.setMap(null));
     routeMarkers.forEach((m) => (m.map = null));
     lines = [];
     routeMarkers = [];
+  }
+
+  function applyFocus(f: MapFocus | null) {
+    const leg = f?.kind === "leg" ? lines.find((l) => l.to === f.to) : undefined;
+    for (const l of lines) {
+      const on = !leg || l === leg;
+      l.line.setOptions(l.dashed ? { icons: dashIcon(on ? 1 : FADED) }
+        : { strokeOpacity: on ? 0.85 : FADED, strokeWeight: leg && on ? 6 : 4 });
+    }
+    if (leg) {
+      const b = new LatLngBounds();
+      leg.path.forEach((pt) => b.extend(pt));
+      map.fitBounds(b, 80);
+    } else if (f?.kind === "place") {
+      const pos = markers.get(f.id)?.marker.position;
+      if (pos) { map.panTo(pos); map.setZoom(Math.max(map.getZoom() ?? 0, 16)); }
+    } else goHome();
   }
 
   return {
@@ -71,12 +116,9 @@ export async function createMapRenderer(
       routeMarkers.push(new AdvancedMarkerElement({ map, position: start, title: "출발 지점", content: startPin }));
       for (const p of paths) {
         p.path.forEach((pt) => bounds.extend(pt));
-        lines.push(p.dashed
-          ? new Polyline({
-            map, path: p.path, strokeOpacity: 0,
-            icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: 1, strokeColor: TRANSIT_COLOR, scale: 3 }, offset: "0", repeat: "14px" }],
-          })
-          : new Polyline({ map, path: p.path, strokeColor: WALK_COLOR, strokeOpacity: 0.85, strokeWeight: 4 }));
+        lines.push({ to: p.to, dashed: p.dashed, path: p.path, line: p.dashed
+          ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1) })
+          : new Polyline({ map, path: p.path, strokeColor: WALK_COLOR, strokeOpacity: 0.85, strokeWeight: 4 }) });
         if (p.estimated) {
           const mid = p.path[Math.floor((p.path.length - 1) / 2)];
           const end = p.path[Math.ceil((p.path.length - 1) / 2)];
@@ -86,13 +128,23 @@ export async function createMapRenderer(
         }
       }
       markers.forEach(({ marker }) => marker.position && bounds.extend(marker.position));
-      map.fitBounds(bounds, 48);
+      home = bounds;
+      goHome();
     },
+    focus(f) {
+      queued = capture && f ? f : undefined;
+      if (!queued) applyFocus(f);
+    },
+    resetView: goHome,
     clear() {
       markers.forEach(({ marker }) => (marker.map = null));
       markers = new Map();
       clearRoute();
+      home = undefined;
+      homeCam = undefined;
+      queued = undefined;
       added = 0;
     },
   };
+
 }

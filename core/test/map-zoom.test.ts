@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INITIAL_VIEW, MAX_ZOOM, isInitialView, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
+import { INITIAL_VIEW, MAX_ZOOM, fitBox, isInitialView, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
 
 describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
   it("초기 상태는 배율 1·위치 0", () => {
@@ -50,5 +50,15 @@ describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
     // 확대 전 중심 아래 이미지 좌표 (150,100)이 새 중심 (160,110)에 온다
     expect(v.x + v.scale * 150).toBeCloseTo(160);
     expect(v.y + v.scale * 100).toBeCloseTo(110);
+  });
+
+  it("fitBox: 상자 가운데가 틀 가운데로 오고 여백 안에 들어간다(contain 여백 포함)", () => {
+    // 틀 1000×640, 이미지 640 → 한 변 640, 가로 여백 180
+    const v = fitBox({ x0: 300, y0: 300, x1: 380, y1: 340 }, 1000, 640, 640, 40);
+    expect(v.scale).toBe(MAX_ZOOM); // (560/80=7, 560/40=14) → 4로 묶임
+    expect(v.x + v.scale * (180 + 340)).toBeCloseTo(500);
+    expect(v.y + v.scale * 320).toBeCloseTo(320);
+    const all = fitBox({ x0: 0, y0: 0, x1: 640, y1: 640 }, 640, 640, 640, 40);
+    expect(all.scale).toBe(1); // 이미지보다 큰 상자도 1배 아래로 줄이지 않는다
   });
 });

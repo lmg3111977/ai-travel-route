@@ -32,3 +32,15 @@ export function pinchStep(v: ZoomView, prev: [Point, Point], next: [Point, Point
   const zoomed = zoomAt(v, d ? dist(next) / d : 1, a.x, a.y);
   return panBy(zoomed, b.x - a.x, b.y - a.y);
 }
+
+/**
+ * 틀(w×h) 안에 object-fit: contain으로 놓인 정사각 이미지(한 변 imgSize)에서, 이미지 좌표 상자가
+ * 틀 가운데에 여백 pad를 두고 보이도록 하는 보기(배율은 1~4배로 묶음).
+ */
+export function fitBox(b: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number, imgSize: number, pad = 40): ZoomView {
+  const side = Math.min(w, h), k = side / imgSize;
+  const bw = Math.max((b.x1 - b.x0) * k, 1), bh = Math.max((b.y1 - b.y0) * k, 1);
+  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min((w - 2 * pad) / bw, (h - 2 * pad) / bh)));
+  const cx = (w - side) / 2 + k * (b.x0 + b.x1) / 2, cy = (h - side) / 2 + k * (b.y0 + b.y1) / 2;
+  return { scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy };
+}

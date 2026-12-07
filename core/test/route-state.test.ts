@@ -117,6 +117,8 @@ describe("drawState (map loaded after places arrived)", () => {
       removePlace: (id) => calls.push(`remove:${id}`),
       showRoute: (_paths, order) => calls.push(`route:${order.join(",")}`),
       clear: () => calls.push("clear"),
+      focus: () => calls.push("focus"),
+      resetView: () => calls.push("reset"),
     };
     return { r, calls };
   }

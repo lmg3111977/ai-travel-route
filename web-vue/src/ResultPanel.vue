@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { buildTimeline, placeMapsUrl, type Leg, type RouteState } from "@ai-travel/core";
+import { buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
 
 const props = defineProps<{
   state: RouteState; startTime: string; startLabel: string;
-  replacing: string | null; replaceError: string; seenCount: number; againDisabled: boolean;
+  replacing: string | null; replaceError: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
 }>();
-defineEmits<{ back: []; again: []; resetSeen: []; replace: [id: string] }>();
+const emit = defineEmits<{ back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus] }>();
+/** 카드를 누르면 지도 강조. 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다. */
+function pick(e: Event, f: MapFocus) {
+  if (!(e.target as Element).closest("a, button")) emit("focus", f);
+}
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
@@ -40,13 +44,19 @@ function legText(l: Leg) {
         <li v-if="r.kind === 'start'" class="tl-start">
           <span class="time">{{ r.time }}</span> 출발 · {{ startLabel }}
         </li>
-        <li v-else-if="r.kind === 'leg'" class="tl-leg" :class="{ dashed: r.leg.mode === 'transit_est' }" data-testid="leg">
+        <li v-else-if="r.kind === 'leg'" class="tl-leg" data-testid="leg" data-focus tabindex="0"
+            :class="{ dashed: r.leg.mode === 'transit_est', selected: sameFocus(focus, { kind: 'leg', to: r.leg.to }) }"
+            @click="pick($event, { kind: 'leg', to: r.leg.to })" @keydown.enter.self="pick($event, { kind: 'leg', to: r.leg.to })"
+            @keydown.space.self.prevent="pick($event, { kind: 'leg', to: r.leg.to })">
           {{ legText(r.leg) }}
           <span v-if="r.leg.estimated" class="badge est" data-testid="estimate-badge">추정</span>
           <a v-if="r.leg.maps_url" :href="r.leg.maps_url" target="_blank" rel="noopener" data-testid="leg-link">
             {{ r.leg.mode === "transit_est" ? "대중교통 길찾기" : "길찾기" }}</a>
         </li>
-        <li v-else class="tl-stop card" data-testid="place-card">
+        <li v-else class="tl-stop card" data-testid="place-card" data-focus tabindex="0"
+            :class="{ selected: sameFocus(focus, { kind: 'place', id: r.place.id }) }"
+            @click="pick($event, { kind: 'place', id: r.place.id })" @keydown.enter.self="pick($event, { kind: 'place', id: r.place.id })"
+            @keydown.space.self.prevent="pick($event, { kind: 'place', id: r.place.id })">
           <div class="name">
             <span class="num">{{ r.index }}</span>
             {{ r.place.name_ko }} <small>{{ r.place.name_local }}</small>
