@@ -1,6 +1,7 @@
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import type { LatLng, Place } from "./contract";
 import type { LegPath } from "./timeline";
+import { TRANSIT_COLOR, WALK_COLOR } from "./static-map";
 
 export interface MapRenderer {
   addPlace(p: Place): void;
@@ -9,9 +10,6 @@ export interface MapRenderer {
   showRoute(paths: LegPath[], order: string[], start: LatLng): void;
   clear(): void;
 }
-
-const WALK_COLOR = "#1a73e8";
-const TRANSIT_COLOR = "#e8710a";
 
 function estimateLabel(): HTMLElement {
   const el = document.createElement("span");

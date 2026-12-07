@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import {
-  addSeen, applyReplace, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, legPaths, reduceRoute, streamRoute,
+  addSeen, applyReplace, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, staticMapUrl, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type RouteRequest,
 } from "@ai-travel/core";
@@ -22,7 +22,7 @@ const siteKey = env.VITE_TURNSTILE_SITE_KEY || "";
 const isAttributions = location.pathname.replace(/\/+$/, "") === "/attributions";
 
 const mapEl = ref<HTMLElement>();
-const mapNote = ref("지도를 불러오는 중…");
+const mapNote = ref("");
 const cities = ref<City[]>([]);
 const loadError = ref("");
 const screen = ref<"form" | "waiting">("form");
@@ -47,26 +47,52 @@ const canAgain = computed(() => screen.value === "waiting" && !busy.value
   && (state.value.phase === "done" || state.value.error?.code === "NOT_ENOUGH_CANDIDATES"));
 let renderer: MapRenderer | undefined;
 let authFailed = false;
-let lastStart: LatLng | null = null; // 지금 보여 주는 결과의 출발 좌표(지도가 늦게 준비되면 다시 그릴 때 씀)
+let mapLoading: Promise<void> | undefined; // Maps JS는 [상세 지도 보기]를 처음 누를 때 한 번만 불러온다(D-044 ③)
+const lastStart = ref<LatLng | null>(null); // 지금 보여 주는 결과의 출발 좌표
+// D-044: 지도 영역은 결과 화면에만. 기본은 정적 이미지, [상세 지도 보기] 뒤에만 라이브 지도
+const showMap = computed(() => !isAttributions && screen.value === "waiting" && state.value.phase === "done");
+const liveMap = ref(false);
+const staticFailed = ref(false);
+// 결과 화면에서만 만든다: 숨은 지도 칸의 <img>도 브라우저가 받아 와서, 대기 중 장소마다 이미지 요청이 생긴다
+const staticSrc = computed(() => showMap.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY && lastStart.value
+  ? staticMapUrl(state.value, lastStart.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY }) : "");
 
 async function loadMap() {
   if (!env.VITE_GOOGLE_MAPS_BROWSER_KEY || !env.VITE_GOOGLE_MAP_ID) {
-    mapNote.value = "지도 키가 없어 목록만 보여 줍니다(web-vue/.env).";
+    mapNote.value = "지도 키가 없어 상세 지도를 볼 수 없습니다(web-vue/.env).";
     return;
   }
+  mapNote.value = "지도를 불러오는 중…";
   try {
     renderer = await createMapRenderer(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: NAMBA,
       onAuthFailure: () => { authFailed = true; renderer = undefined; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
     if (authFailed) renderer = undefined; // 로드 중에 인증 실패가 먼저 온 경우
-    else {
-      mapNote.value = "";
-      if (lastStart) drawState(renderer, state.value, lastStart); // 지도보다 먼저 온 핀·동선 따라잡기
-    }
+    else mapNote.value = "";
   } catch (e) {
-    mapNote.value = `지도를 불러오지 못했습니다: ${(e as Error).message}`;
+    mapNote.value = `상세 지도를 불러오지 못했습니다(새로고침 후 다시 시도): ${(e as Error).message}`;
   }
+}
+
+/** 라이브 지도에 지금 결과를 처음부터 다시 그린다(열 때·바꾸기 뒤). */
+function redrawLive() {
+  if (!liveMap.value || !renderer || !lastStart.value) return;
+  try {
+    drawState(renderer, state.value, lastStart.value);
+    mapNote.value = "";
+  } catch (err) {
+    mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
+  }
+}
+
+async function openLiveMap() {
+  liveMap.value = true;
+  await nextTick(); // 지도 칸이 보인 뒤에 그려야 fitBounds가 맞는다
+  mapLoading ??= loadMap();
+  await mapLoading;
+  if (!renderer) liveMap.value = false; // 불러오기 실패면 정적 지도로 돌아가고 안내 문구를 남긴다
+  redrawLive();
 }
 
 onMounted(async () => {
@@ -76,7 +102,6 @@ onMounted(async () => {
     return;
   }
   if (!siteKey && !env.DEV) loadError.value = "VITE_TURNSTILE_SITE_KEY가 비어 있어 요청이 거절됩니다(배포 빌드 확인).";
-  loadMap();
   try {
     cities.value = await fetchCities(apiBase);
   } catch (e) {
@@ -125,11 +150,8 @@ async function replacePlace(id: string) {
     if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다
     state.value = applyReplace(state.value, res);
     remember([res.place.id]);
-    try {
-      if (renderer && lastStart) drawState(renderer, state.value, lastStart);
-    } catch (err) {
-      mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
-    }
+    staticFailed.value = false; // 새 주소로 정적 이미지를 다시 받아 본다
+    redrawLive(); // 정적 지도는 staticSrc가 상태에서 다시 만든다
   } catch (e) {
     if (!(e instanceof HttpError)) console.error("바꾸기 실패", e); // 화면 쪽 오류가 같은 안내 문구에 묻히지 않게
     if (state.value.recId === recId) replaceError.value = replaceErrorText(e);
@@ -147,20 +169,15 @@ async function run(excludeIds: string[] = []) {
   refusal.value = null;
   replaceError.value = "";
   lastExcluded.value = excludeIds.length;
+  liveMap.value = false; // 새 추천은 늘 정적 지도로 시작하고, 대기 중에는 라이브 지도에 그리지 않는다
+  staticFailed.value = false;
   renderer?.clear();
   const req = { ...form.value, themes: [...form.value.themes], turnstile_token: turnstileToken, exclude_ids: excludeIds };
   const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
-  lastStart = start;
+  lastStart.value = start;
   try {
     await streamRoute(apiBase, req, (e) => {
       state.value = reduceRoute(state.value, e);
-      try { // 지도 오류가 스트림을 끊어 "연결 실패"로 보이지 않게
-        if (e.type === "place") renderer?.addPlace(e);
-        else if (e.type === "place_removed") renderer?.removePlace(e.id);
-        else if (e.type === "route") renderer?.showRoute(legPaths(e.legs, state.value.places, start), e.order, start);
-      } catch (err) {
-        mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
-      }
     });
   } catch (e) {
     refusal.value = e instanceof HttpError ? refusalOf(e) : null;
@@ -176,7 +193,7 @@ async function run(excludeIds: string[] = []) {
 
 <template>
   <main class="layout">
-    <section class="panel" :class="{ wide: isAttributions }">
+    <section class="panel" :class="{ wide: isAttributions, solo: !isAttributions && !showMap }">
       <h1><a href="/" class="home">AI 여행 루트</a></h1>
       <AttributionsPage v-if="isAttributions" />
       <template v-else>
@@ -197,9 +214,13 @@ async function run(excludeIds: string[] = []) {
       </template>
       <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a></footer>
     </section>
-    <div v-if="!isAttributions" class="map-wrap">
-      <div ref="mapEl" class="map" />
-      <p v-if="mapNote" class="map-note">{{ mapNote }}</p>
+    <div v-show="showMap" class="map-wrap" data-testid="map-area">
+      <img v-if="!liveMap && staticSrc && !staticFailed" class="static-map" data-testid="static-map" :src="staticSrc"
+           alt="루트 지도: 출발 S, 방문 순서대로 번호 핀" @error="staticFailed = true">
+      <div v-show="liveMap" ref="mapEl" class="map" />
+      <button v-if="!liveMap" type="button" class="primary live-btn" :class="{ alone: !staticSrc || staticFailed }"
+              data-testid="live-map" @click="openLiveMap">상세 지도 보기</button>
+      <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
     </div>
   </main>
 </template>
@@ -273,9 +294,14 @@ html, body, #app { margin: 0; height: 100%; font-family: system-ui, sans-serif; 
 .notice-txt p { margin: 2px 0; }
 .map-wrap { flex: 1; position: relative; }
 .map { position: absolute; inset: 0; }
+.static-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #f1f3f4; }
+.live-btn { position: absolute; right: 12px; bottom: 24px; box-shadow: 0 1px 4px #0004; }
+.live-btn.alone { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
+.panel.solo { width: 100%; max-width: 480px; margin: 0 auto; }
 .map-note { position: absolute; top: 8px; left: 8px; margin: 0; padding: 6px 10px; background: #fffc; border-radius: 4px; font-size: 13px; }
 @media (max-width: 640px) {
   .layout { flex-direction: column-reverse; }
   .panel { width: 100%; height: 55%; }
+  .panel.solo { height: 100%; }
 }
 </style>

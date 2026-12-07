@@ -78,7 +78,7 @@ function legText(l: Leg) {
 
     <p class="sources" data-testid="sources">
       장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
-      지도·도보 경로: Google. 전철 시간은 직선거리로 어림한 값이라 "추정"으로 표시해요.
+      지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 직선거리로 어림한 값이라 "추정"으로 표시해요.
     </p>
     <button type="button" data-testid="back" @click="$emit('back')">조건 바꾸기</button>
   </section>
