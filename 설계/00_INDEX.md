@@ -3,7 +3,7 @@
 > 새 대화는 이 파일만 먼저 읽고, "지금 단계" 문서의 요약만 연다. 70줄 이내 유지.
 
 ## 현재 상태
-- **지금 단계:** 구현 1차, S0 ✅ → S1a ✅ → S1b ✅(D-041 Haiku 5.5) → S2a ✅ → S2b ✅ → S3 ✅ → **S4 ✅(2026-12-07)** → **S5**
+- **지금 단계:** 구현 1차, S0 ✅ → S1a ✅ → S1b ✅(D-041 Haiku 5.5) → S2a ✅ → S2b ✅ → S3 ✅ → S4 ✅ → **S5 ✅(2026-12-07) — 1차 완료**
 - **S1a 한 일:** `backend/app/contract.py` 계약 정본(accepted·badges·UUIDv7 rec_id), 가짜 SSE → Cloud Run `api`(https://api-368650278995.asia-northeast1.run.app, 최대 인스턴스 2·동시성 20·타임아웃 120초·CPU boost, 이미지 정리 정책 7일/최근 3개), core sse-client·map-renderer, Vue 화면 → Workers(https://ai-travel-route.cacarun37.workers.dev). 배포 주소에서 핀 5개 1초 간격 확인. A-9: 키 2개·지도 API 4개만 켜짐(gcloud 조회). Cloud Build 기본 계정에 빌드 권한 부여(민규 승인)
 - **막힌 것·메모:** Cloud Run 지출 캡 설정 완료(콘솔 "예산 및 한도" → 지출 한도 적용, 범위 ai-travel-route·Cloud Run, 상태 "구성됨" 확인). S0후 평가 d행 "캡 없음"은 낡음. 콜드 스타트 약 3초(첫 핀 4.4초) → S3 "첫 place ≤15초" 측정에 포함해 본다. 실제 Claude 호출 누계 55회 약 $0.18(S5 확인 1회 포함, S1b 15회 $0.148 + S3 측정 20회 $0.009 + S3 배포 측정 10회 약 $0.004 + S4 확인 9회 약 $0.004, 2026-12-07), 구글 유료 호출 0회(businessStatus Pro 69회, 월 5,000 무료 안)
 - **S1b 진행:** `backend/app/llm.py`(별칭 enum 구조화 출력·증분 파서·검증·FakeLLM), `scripts/measure_first_pick.py`. 실측(첫 호출 제외 4회, 유효율 모두 4/4): Opus 5.5 low 첫 장소 p50 1.20초·1회 $0.019 / Sonnet 5.5 생각 끔 2.28초·$0.010 / Haiku 5.5 생각 끔 1.50초·$0.0005. 녹화 15개 `tests/fixtures/llm/`
@@ -18,8 +18,9 @@
 - **S4 배포 ✅(2026-12-07, 위임):** 이미지 `backend:s4-1`, 확인용 상한 25로 배포(api-00005-rxs) → `verify_s4.py --cold` 9/9 통과(가장 느린 done 4.06초, 콜드 3.86초, 휴무 위반 0, 추정 배지·링크 빠짐 0, AI 대체 0) → 상한 15로 되돌림(api-00006-s6c). 되돌릴 곳 api-00004-wts(S3). 1.2km 넘는 구간이 많아(실행당 1~5구간) 전철 추정 계수·장소 묶음은 2차에서 다시 봄
 - **S5 한 일:** `backend/app/guard.py`(IP 속도 제한: XFF 오른쪽·IPv6 /64·HMAC 키, 시간당 10회 [제안] · Turnstile siteverify · 일일 상한을 rate_limit 카운터로 · 구글 카운터 LA 자정), `jobs.py`(`POST /internal/jobs/daily`, `X-Job-Secret`: 30일 재조회 하루 20건 [제안]·만료 삭제·DB 깨우기·오래된 rate_limit 정리), 오류 코드 `BOT_CHECK_FAILED`(403), 한도 안내·조건 완화 화면, `/attributions`. `X-Job-Secret`이 맞으면 Turnstile만 건너뜀(배포 확인용). Cloud Run에서 TURNSTILE_SECRET·JOB_SECRET·DATABASE_URL 없으면 시작 거부. pytest 345·core 32·빌드 통과. Secret Manager에 JOB_SECRET(무작위, 값 미출력) 추가
 - **S5 배포(2026-12-07, 위임·Turnstile 비밀 이동은 민규 승인):** Turnstile 위젯(민규 생성), TURNSTILE_SECRET·JOB_SECRET Secret Manager(비밀 5개), 이미지 `backend:s5-1`, 현재 리비전 api-00010-j9r(되돌릴 곳 api-00006-s6c=S4). 확인: 토큰 없이 403 BOT_CHECK_FAILED · 매일 작업 헤더 없음/틀림 401 · GOOGLE_PLACE_DAILY_CAP=1 → 429 DAILY_CAP(Claude 0회) · DAILY_REC_CAP=1 → 1회 done, 2회째 429 → 15로 복구. rec_log done 40행 중 지어낸 장소 0, result 키는 order·picks뿐(구글 필드 0). 구글 콘솔 쿼터 1 시험은 생략(단위 시험으로 대신, 콘솔 쿼터 변경 피함). 이 확인에 Claude 1회
-- **1차 성공 체크리스트:** 1분 안 동선 ✅(S4 9/9) · Jaccard ✅(S3) · 지어낸 장소 0 ✅ · 한도 안내 ✅(429 문구 3종) · 출처 `/attributions` ✅, 30일 작업 예약 ⏳(Scheduler) · 구글 데이터 규칙 ✅(rec_log 점검)
-- **다음 첫 작업:** Cloud Scheduler 매일 작업(LA 00:10 `POST /internal/jobs/daily`, 헤더 `X-Job-Secret`) — 민규 승인 대기(비밀을 Scheduler 설정에 둠) → 1차 완료
+- **1차 성공 체크리스트:** 1분 안 동선 ✅(S4 9/9) · Jaccard ✅(S3) · 지어낸 장소 0 ✅ · 한도 안내 ✅(429 문구 3종) · 출처 `/attributions` ✅, 30일 작업 예약 ✅(Scheduler) · 구글 데이터 규칙 ✅(rec_log 점검)
+- **S5 매일 작업 ✅(2026-12-07):** 인증을 Cloud Scheduler OIDC로 바꿈(google-auth로 서명·audience·서비스 계정 이메일 확인, 공유 비밀은 수동 실행용으로만, 저장하는 비밀 없음). 서비스 계정 `scheduler-invoker`, Cloud Scheduler API 켬, 작업 `daily-job`(LA 00:10, asia-northeast1). 이미지 `backend:s5-2` → 리비전 api-00011-nhl(되돌릴 곳 api-00010-j9r). 수동 실행 1회 200(Google-Cloud-Scheduler). `--set-env-vars` 구분자를 `^|^`로(이메일의 @와 충돌)
+- **다음 첫 작업:** 2차(추천 품질) 계획 쪼개기 — `5_구현계획.md` "2~4차"의 R1~R4. 2차 시작 전 민규에게 범위·순서 확인
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
