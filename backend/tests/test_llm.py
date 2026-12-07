@@ -282,3 +282,26 @@ def test_anthropic_llm_keeps_partial_usage_when_cut_off():
     asyncio.run(run())
     assert live.last_usage_partial is True
     assert live.last_usage["input_tokens"] == 100
+
+
+def test_anthropic_llm_resets_usage_when_call_fails_before_streaming():
+    """앞 요청이 끊겨 남긴 partial 사용량이, 스트림 전에 실패한 다음 요청에 더해지지 않게 시작할 때 비운다."""
+    import anthropic
+    import httpx2
+
+    def handler(request):
+        return httpx2.Response(429, json={"type": "error", "error": {"type": "rate_limit_error", "message": "x"}})
+
+    client = anthropic.AsyncAnthropic(
+        api_key="test-not-a-key", max_retries=0,
+        http_client=anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)))
+    live = llm.AnthropicLLM(client=client)
+    live.last_usage, live.last_usage_partial = {"input_tokens": 3000, "output_tokens": 0}, True
+
+    async def run():
+        async for _ in live.stream(llm.MODELS["haiku"], "sys", "user"):
+            pass
+
+    with pytest.raises(anthropic.RateLimitError):
+        asyncio.run(run())
+    assert live.last_usage is None and live.last_usage_partial is False

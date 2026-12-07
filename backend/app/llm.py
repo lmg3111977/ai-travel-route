@@ -252,6 +252,7 @@ class AnthropicLLM:
         self.last_stop_reason: str | None = None
 
     async def stream(self, model: ModelConfig, system: str, user: str) -> AsyncIterator[str]:
+        self.last_usage, self.last_usage_partial = None, False  # 스트림 전에 실패해도 앞 요청 값이 남지 않게
         kwargs = {}
         if model.thinking is not None:
             kwargs["thinking"] = model.thinking

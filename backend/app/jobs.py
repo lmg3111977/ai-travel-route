@@ -35,11 +35,19 @@ MASK_DETAILS = "id,location"  # Place Details Essentials
 
 WAKE_SQL = "SELECT count(*) FROM place WHERE active"
 CACHE_SQL = "SELECT google_place_id, fetched_at FROM place_geo_cache ORDER BY fetched_at"
+# 매일 작업용: used = 추천이 이 캐시로 좌표를 얻는 장소(활성·테마 있음·geom 없음)가 있는지
+JOB_CACHE_SQL = """
+SELECT c.google_place_id, c.fetched_at,
+       EXISTS (SELECT 1 FROM place p WHERE p.google_place_id = c.google_place_id
+               AND p.active AND p.theme IS NOT NULL AND p.geom IS NULL) AS used
+FROM place_geo_cache c ORDER BY c.fetched_at
+"""
 # 추천 SQL(repo.PLACES_SQL)이 좌표를 못 얻는 활성 장소: geom 없음 + 캐시 행 없음
 MISSING_SQL = """
 SELECT p.google_place_id FROM place p
 LEFT JOIN place_geo_cache c ON c.google_place_id = p.google_place_id
-WHERE p.active AND p.geom IS NULL AND p.google_place_id IS NOT NULL AND c.google_place_id IS NULL
+WHERE p.active AND p.theme IS NOT NULL AND p.geom IS NULL AND p.google_place_id IS NOT NULL
+  AND c.google_place_id IS NULL
 ORDER BY p.id
 """
 UPDATE_CACHE_SQL = "UPDATE place_geo_cache SET lat = %s, lng = %s, fetched_at = now() WHERE google_place_id = %s"
@@ -120,7 +128,7 @@ class DbJobStore:
 
     def cache_rows(self) -> list[dict]:
         with self._connect() as conn:
-            return [{"google_place_id": g, "fetched_at": f} for g, f in conn.execute(CACHE_SQL)]
+            return [{"google_place_id": g, "fetched_at": f, "used": u} for g, f, u in conn.execute(JOB_CACHE_SQL)]
 
     def missing_place_ids(self) -> list[str]:
         with self._connect() as conn:
@@ -155,7 +163,10 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     nulled = await t(store.null_expired_pins)
     targets = refresh_targets(sorted(await t(store.cache_rows), key=lambda r: r["fetched_at"]), now)
     missing = await t(store.missing_place_ids)
-    queue = list(dict.fromkeys(missing + [r["google_place_id"] for r in targets["refresh"]]))
+    used = lambda r: r.get("used", True)  # noqa: E731
+    # 캐시 없음 → 추천에 쓰는 장소의 만료 임박 순 → 추천에 안 쓰는 캐시(비활성·병합 장소)
+    queue = list(dict.fromkeys(missing + [r["google_place_id"] for r in targets["refresh"] if used(r)]
+                               + [r["google_place_id"] for r in targets["refresh"] if not used(r)]))
     day = guard.la_day_start(now)
     refreshed, deletes = set(), []
     stopped = "no_locator" if queue and not locator else None  # GOOGLE_MODE가 live가 아님
@@ -174,7 +185,7 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
         try:
             lat, lng = await asyncio.wait_for(locator.get_location(gid), timeout=remaining)
         except LocationError as e:
-            if e.code == 404:
+            if e.code == 404:  # 구글에서 사라진 장소: 캐시는 지우고, 장소 비활성화는 사람이 한다(gone에 이름)
                 deletes.append(gid)
                 continue
             log.warning("위치 재조회 중단: %s", e)
@@ -190,12 +201,14 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
         await t(store.upsert_cache, gid, lat, lng)  # 건별 저장: 중간에 끊겨도 받은 것은 남는다
         refreshed.add(gid)
     done = refreshed | set(deletes)
-    dropped = [r["google_place_id"] for r in targets["overdue"] if r["google_place_id"] not in done]
-    deletes += dropped
+    leftover = [r for r in targets["overdue"] if r["google_place_id"] not in done]
+    gone = list(deletes)
+    deletes += [r["google_place_id"] for r in leftover]
+    dropped = [r for r in leftover if used(r)]  # 추천에 쓰는 장소의 좌표를 잃은 경우만 실패로 본다
     await t(store.delete_cache, deletes)
     missing_left = len(await t(store.missing_place_ids))
     purged = await t(store.purge_rate_limit, now - timedelta(days=RATE_LIMIT_KEEP_DAYS))
     return {"places_active": active, "pins_nulled": nulled, "refresh_due": len(targets["refresh"]),
             "missing": len(missing), "refreshed": len(refreshed), "deleted": len(deletes),
-            "overdue_dropped": len(dropped), "missing_left": missing_left, "stopped": stopped,
+            "overdue_dropped": len(dropped), "missing_left": missing_left, "gone": gone, "stopped": stopped,
             "rate_limit_purged": purged}

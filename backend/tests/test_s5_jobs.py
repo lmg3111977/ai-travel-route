@@ -349,3 +349,26 @@ def test_malformed_token_is_rejected_without_fetching_keys(monkeypatch):
         with pytest.raises(ValueError):
             main._verify_id_token(junk, AUD)
     assert fetched == []
+
+
+def test_missing_sql_matches_recommendation_filter():
+    sql = " ".join(jobs.MISSING_SQL.split())
+    assert "p.active" in sql and "p.theme IS NOT NULL" in sql and "p.geom IS NULL" in sql
+
+
+def test_overdue_cache_of_unused_place_does_not_fail_job():
+    """비활성·병합된 장소의 캐시(추천에 안 쓰임)는 못 받아 지워도 실패로 보지 않고, 재조회도 쓰는 장소 뒤로."""
+    rows = [{"google_place_id": "unused_old", "fetched_at": days_ago(32), "used": False},
+            {"google_place_id": "used_old", "fetched_at": days_ago(31)}]
+    store = FakeStore(rows)
+    loc = FakeLocator()
+    out = run(store, loc, place_cap=150, limit=1)
+    assert loc.calls == ["used_old"]
+    assert store.deletes == ["unused_old"] and out["overdue_dropped"] == 0
+    assert not jobs.needs_attention(out)
+
+
+def test_google_404_for_missing_place_is_named_in_result():
+    store = FakeStore(cache(n_due=0), missing=["closed_shop"])
+    out = run(store, FakeLocator(gone={"closed_shop"}), place_cap=150)
+    assert out["gone"] == ["closed_shop"] and out["missing_left"] == 1  # 사람이 장소를 비활성으로 바꿔야 함
