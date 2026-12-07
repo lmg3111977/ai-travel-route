@@ -120,7 +120,8 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     nulled = await t(store.null_expired_pins)
     targets = refresh_targets(await t(store.cache_rows), now)
     day = guard.la_day_start(now)
-    updates, deletes, stopped = [], [], None
+    updates, deletes = [], []
+    stopped = "no_locator" if targets["refresh"] and not locator else None  # GOOGLE_MODE가 live가 아님
     for r in targets["refresh"][:limit] if locator else []:
         gid = r["google_place_id"]
         if not await t(limiter.take, "google:place", day, 1, place_cap):

@@ -9,7 +9,9 @@ place_geo_cache: fetched_at이 27일 넘으면 Place Details Essentials(id·loca
   구글에서 사라진 장소(404)는 캐시를 지운다 → 그 장소는 위치가 없어 추천 SQL에서 빠진다.
 mymaps_row: retrieved_at + 30일이 지나면 lat·lng를 NULL(검색 전이라도). KML 원본 삭제 기한도 출력한다(A-12, 파일은 지우지 않음).
 끝 기준 "핀 좌표가 DB에 남지 않음·재적재로 되살아나지 않음"을 PASS/FAIL로 출력한다.
-GetPlace 하루 쿼터 150 — --limit(기본 140)만큼만 부른다. 매일 한 번(S5 Cloud Scheduler) 돌리는 것을 가정한다.
+GetPlace 하루 쿼터 150 — --limit(기본 140)만큼만 부른다. 매일 도는 작업은 S5부터 app/jobs.py(POST /internal/jobs/daily)이고
+이 스크립트는 손으로 돌리는 검사용이다. 반영 모드는 서비스의 구글 카운터(rate_limit google:place)를 거치지 않으니
+그날 사용자 요청 몫이 모자랄 수 있다.
 """
 import argparse
 import json

@@ -21,8 +21,9 @@ function loadApi(win: Win): Promise<TurnstileApi> {
     const s = win.document.createElement("script");
     s.src = TURNSTILE_SCRIPT;
     s.async = true;
-    s.onload = () => (win.turnstile ? resolve(win.turnstile) : reject(new Error("turnstile 없음")));
-    s.onerror = () => { loading = undefined; reject(new Error("Turnstile 스크립트를 불러오지 못했습니다")); };
+    const fail = (msg: string) => { loading = undefined; reject(new Error(msg)); }; // 다음 마운트에서 다시 시도
+    s.onload = () => (win.turnstile ? resolve(win.turnstile) : fail("Turnstile을 불러오지 못했습니다"));
+    s.onerror = () => fail("Turnstile 스크립트를 불러오지 못했습니다");
     win.document.head.appendChild(s);
   });
   return loading;

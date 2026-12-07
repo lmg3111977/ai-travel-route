@@ -61,6 +61,7 @@ onMounted(async () => {
     loadError.value = "VITE_API_BASE_URL이 비어 있습니다(web-vue/.env 확인).";
     return;
   }
+  if (!siteKey && !env.DEV) loadError.value = "VITE_TURNSTILE_SITE_KEY가 비어 있어 요청이 거절됩니다(배포 빌드 확인).";
   loadMap();
   try {
     cities.value = await fetchCities(apiBase);

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import hmac
 import logging
 import os
@@ -130,14 +131,18 @@ class Admission:
     routes: int = 0    # google:routes에 미리 잡은 최악 값
 
 
+def _give_back_one(g: guard.Guard, key: str, day: datetime, n: int) -> None:
+    if n > 0:
+        try:
+            g.limiter.give_back(key, day, n)
+        except Exception:
+            logging.getLogger(__name__).warning("카운터 돌려주기 실패(%s)", key, exc_info=True)
+
+
 def _give_back(g: guard.Guard, adm: Admission, rec_n: int, place_n: int, routes_n: int) -> None:
-    for key, day, n in (("global:rec", adm.rec_day, rec_n), ("google:place", adm.google_day, place_n),
-                        ("google:routes", adm.google_day, routes_n)):
-        if n > 0:
-            try:
-                g.limiter.give_back(key, day, n)
-            except Exception:
-                logging.getLogger(__name__).warning("카운터 돌려주기 실패(%s)", key, exc_info=True)
+    _give_back_one(g, "global:rec", adm.rec_day, rec_n)
+    _give_back_one(g, "google:place", adm.google_day, place_n)
+    _give_back_one(g, "google:routes", adm.google_day, routes_n)
 
 
 async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = Depends(get_services),
@@ -145,13 +150,24 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
     """스트림 열기 전 검사: IP 속도 제한(429 RATE_LIMITED) → Turnstile(403 BOT_CHECK_FAILED) →
     서비스 일일 상한(실제 Claude일 때만, 429 DAILY_CAP) → 구글 호출 카운터(실제 구글일 때만, 429 DAILY_CAP)."""
     now = datetime.now(timezone.utc)
-    take = lambda key, day, n, cap: asyncio.to_thread(g.limiter.take, key, day, n, cap)  # noqa: E731
     ip = guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
-    if not await take(guard.ip_key(ip), guard.hour_start(now), 1, g.ip_cap):
+    ip_key, hour = guard.ip_key(ip), guard.hour_start(now)
+    adm = Admission(req=req, rec_day=guard.jst_day_start(now), google_day=guard.la_day_start(now))
+
+    async def take(key, day, n, cap) -> bool:
+        try:
+            return await asyncio.to_thread(g.limiter.take, key, day, n, cap)
+        except Exception:  # 카운터를 못 세면 열지 않는다(닫힌 쪽). 앞서 잡은 몫은 돌려준다
+            logging.getLogger(__name__).exception("카운터 실패(%s)", key)
+            await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.place, adm.routes)
+            if key != ip_key:
+                await asyncio.to_thread(_give_back_one, g, ip_key, hour, 1)
+            raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+
+    if not await take(ip_key, hour, 1, g.ip_cap):
         raise Refused(429, ErrorCode.RATE_LIMITED, "요청이 너무 잦습니다. 한 시간쯤 뒤에 다시 시도해 주세요")
     if g.turnstile and not (req.turnstile_token and await g.turnstile.verify(req.turnstile_token, ip)):
         raise Refused(403, ErrorCode.BOT_CHECK_FAILED, "자동 요청 확인에 실패했습니다. 확인 상자를 다시 체크해 주세요")
-    adm = Admission(req=req, rec_day=guard.jst_day_start(now), google_day=guard.la_day_start(now))
     if svc.llm_label != "fake":
         if not await take("global:rec", adm.rec_day, 1, g.daily_rec_cap):
             raise Refused(429, ErrorCode.DAILY_CAP, "오늘 추천 횟수를 다 썼습니다. 내일(한국 시간 자정 이후) 다시 시도해 주세요")
@@ -178,20 +194,24 @@ def _release_unused(g: guard.Guard, svc: pipeline.Services, adm: Admission, rec:
                adm.routes - walk if adm.routes else 0)
 
 
-@app.post("/api/routes", response_class=EventSourceResponse, responses={403: {}, 422: {}, 429: {}})
+@app.post("/api/routes", response_class=EventSourceResponse, responses={403: {}, 422: {}, 429: {}, 503: {}})
 async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depends(get_services),
                  g: guard.Guard = Depends(get_guard)) -> AsyncIterable[ServerSentEvent]:
     finished: dict = {}
     try:
-        async for event in pipeline.run_route(adm.req, svc, on_finish=finished.update):
-            yield sse(event)
+        # aclosing: 연결이 끊겨도 안쪽 파이프라인을 바로 닫아 rec_log 행(finished)을 받은 뒤 정산한다
+        async with contextlib.aclosing(pipeline.run_route(adm.req, svc, on_finish=finished.update)) as events:
+            async for event in events:
+                yield sse(event)
     finally:
-        # 연결이 끊겨 이 생성기가 취소돼도 돌려주기는 끝까지 한다(pipeline의 rec_log 저장과 같은 방식)
+        # 이 생성기가 취소돼도 돌려주기는 끝까지 한다(pipeline의 rec_log 저장과 같은 방식)
         task = asyncio.create_task(asyncio.to_thread(_release_unused, g, svc, adm, finished))
         try:
             await asyncio.shield(task)
-        except (asyncio.CancelledError, Exception):
+        except asyncio.CancelledError:
             pass
+        except Exception:
+            logging.getLogger(__name__).exception("카운터 정산 실패")
 
 
 def require_job_secret(x_job_secret: str = Header(default="")) -> None:
@@ -211,6 +231,11 @@ def get_job_deps() -> tuple[jobs.JobStore, jobs.Locator | None]:
 
 
 @app.post("/internal/jobs/daily", dependencies=[Depends(require_job_secret)], include_in_schema=False)
-async def daily_job(deps=Depends(get_job_deps), g: guard.Guard = Depends(get_guard)) -> dict:
+async def daily_job(deps=Depends(get_job_deps), g: guard.Guard = Depends(get_guard)) -> JSONResponse:
+    """구글 재조회가 오류로 멈추면 502: 저장·삭제는 끝냈지만 Cloud Scheduler가 실패로 기록하게 한다."""
     store, locator = deps
-    return await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap)
+    result = await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap)
+    if result["stopped"] == "google_error":
+        logging.getLogger(__name__).error("매일 작업: 구글 위치 재조회 실패 %s", result)
+        return JSONResponse(result, status_code=502)
+    return JSONResponse(result)

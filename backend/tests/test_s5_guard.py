@@ -226,6 +226,8 @@ def test_build_guard_caps_from_env():
     assert isinstance(g.limiter, guard.MemoryLimiter) and g.turnstile is None
     assert (g.daily_rec_cap, g.google_place_cap, g.google_routes_cap) == (3, 1, guard.DEFAULT_GOOGLE_ROUTES_CAP)
     assert isinstance(guard.build_guard({"DATABASE_URL": "postgresql://x"}).limiter, guard.DbLimiter)
+    with pytest.raises(RuntimeError):  # Cloud Run에서 메모리 카운터면 인스턴스마다 0 → 상한이 풀린다
+        guard.build_guard({"K_SERVICE": "api", "TURNSTILE_SECRET": "s"})
 
 
 class FakeHttp:
@@ -251,5 +253,53 @@ def test_turnstile_verifier_posts_siteverify_and_fails_closed():
     assert asyncio.run(v.verify("tok", "203.0.113.1")) is True
     assert ok.sent == (guard.SITEVERIFY_URL, {"secret": "secret-x", "response": "tok", "remoteip": "203.0.113.1"})
     assert asyncio.run(guard.TurnstileVerifier("s", client=FakeHttp({"success": False})).verify("t", "i")) is False
+    bad_secret = FakeHttp({"success": False, "error-codes": ["invalid-input-secret"]})
+    assert asyncio.run(guard.TurnstileVerifier("s", client=bad_secret).verify("t", "i")) is False
     assert asyncio.run(guard.TurnstileVerifier("s", client=FakeHttp(exc=OSError("down"))).verify("t", "i")) is False
     assert asyncio.run(v.verify("x" * 2049, "i")) is False  # 2048자 넘는 토큰은 보내지도 않는다
+
+
+def test_disconnect_before_claude_gives_back_daily_cap():
+    """연결이 끊겨 스트림 생성기가 닫혀도 안의 파이프라인을 끝내고, Claude를 안 불렀으면 일일 상한을 돌려준다."""
+    import asyncio
+    import time
+    svc = live_services(google=True)
+    slow_places = svc.repo.places
+    svc.repo.places = lambda city: (time.sleep(0.5), slow_places(city))[1]  # Claude 단계 전에 끊기게 늦춘다
+    g = guard.Guard(limiter=guard.MemoryLimiter(), daily_rec_cap=5)
+    now = datetime.now(UTC)
+    rec_day, google_day = guard.jst_day_start(now), guard.la_day_start(now)
+    for key, day, n, cap in (("global:rec", rec_day, 1, 5), ("google:place", google_day, 9, 150),
+                             ("google:routes", google_day, 7, 300)):
+        assert g.limiter.take(key, day, n, cap)
+    adm = main.Admission(req=main.RouteRequest(**BODY), rec_day=rec_day, google_day=google_day,
+                         rec=1, place=9, routes=7)
+
+    async def go():
+        gen = main.routes(adm, svc, g)
+        await gen.__anext__()  # accepted
+        await gen.__anext__()  # stage filtering
+        await gen.aclose()     # 사용자가 탭을 닫음(Claude 부르기 전)
+    asyncio.run(go())
+    assert g.limiter.count("global:rec", rec_day) == 0
+    assert g.limiter.count("google:place", google_day) == 0
+    assert g.limiter.count("google:routes", google_day) == 0
+
+
+def test_ipv4_mapped_ipv6_uses_ipv4_key():
+    assert guard.ip_key("::ffff:203.0.113.7") == guard.ip_key("203.0.113.7")
+    assert guard.ip_key("::ffff:203.0.113.7") != guard.ip_key("::ffff:203.0.113.8")
+
+
+def test_limiter_db_error_is_friendly_and_returns_taken(setup):
+    c, g = setup(daily_rec_cap=5)
+    real_take = g.limiter.take
+
+    def flaky(key, window, n, cap):
+        if key == "global:rec":
+            raise OSError("db down")
+        return real_take(key, window, n, cap)
+    g.limiter.take = flaky
+    r = c.post("/api/routes", json=BODY, headers={"X-Forwarded-For": "203.0.113.20"})
+    assert r.status_code == 503 and r.json()["code"] == "INTERNAL"
+    assert g.limiter.count(guard.ip_key("203.0.113.20"), guard.hour_start(datetime.now(UTC))) == 0

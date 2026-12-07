@@ -52,6 +52,8 @@ def client_ip(xff: str | None, peer: str | None) -> str:
 def ip_key(ip: str) -> str:
     try:
         addr = ipaddress.ip_address(ip)
+        if addr.version == 6 and addr.ipv4_mapped:  # ::ffff:a.b.c.d는 IPv4 한 주소
+            addr = addr.ipv4_mapped
         net = str(ipaddress.ip_network(f"{addr}/64", strict=False)) if addr.version == 6 else str(addr)
     except ValueError:
         net = ip
@@ -155,7 +157,14 @@ class TurnstileVerifier:
         try:
             r = await self._client.post(SITEVERIFY_URL, data={"secret": self._secret, "response": token,
                                                               "remoteip": ip})
-            return r.status_code == 200 and r.json().get("success") is True
+            body = r.json() if r.status_code == 200 else {}
+            if body.get("success") is True:
+                return True
+            codes = body.get("error-codes") or [f"http {r.status_code}"]
+            # 비밀 값이 틀리면 모든 사용자가 403 → 봇과 구분되게 error로 남긴다
+            level = logging.ERROR if {"invalid-input-secret", "missing-input-secret"} & set(codes) else logging.INFO
+            log.log(level, "Turnstile 거절 %s", codes)
+            return False
         except Exception:
             log.warning("Turnstile siteverify 실패", exc_info=True)
             return False
@@ -184,7 +193,10 @@ class Guard:
 
 
 def build_guard(env) -> Guard:
-    """DATABASE_URL이 있으면 DB 카운터(rate_limit), 없으면 메모리. 상한은 환경변수로 낮춰 배포 후 초과를 확인할 수 있다."""
+    """DATABASE_URL이 있으면 DB 카운터(rate_limit), 없으면 메모리. 상한은 환경변수로 낮춰 배포 후 초과를 확인할 수 있다.
+    Cloud Run에서 DATABASE_URL이 비면 시작을 막는다(메모리 카운터는 인스턴스마다·재시작마다 0이라 상한이 풀린다)."""
+    if env.get("K_SERVICE") and not env.get("DATABASE_URL"):
+        raise RuntimeError("DATABASE_URL must be set on Cloud Run (rate_limit counters)")
     return Guard(
         limiter=DbLimiter(env["DATABASE_URL"]) if env.get("DATABASE_URL") else MemoryLimiter(),
         turnstile=turnstile_from_env(env),

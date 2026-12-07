@@ -113,6 +113,7 @@ def test_no_locator_skips_refresh_but_still_deletes_overdue():
     store = FakeStore(cache(n_due=2, n_overdue=1))
     out = run(store, None, place_cap=150)
     assert store.saved == ([], ["old0"]) and out["refreshed"] == 0
+    assert out["stopped"] == "no_locator"  # 설정 문제가 결과에 드러난다
 
 
 # --- 엔드포인트 인증 ---
@@ -162,3 +163,15 @@ def test_expire_script_shares_job_targets():
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
     import expire_cache
     assert expire_cache.refresh_targets is jobs.refresh_targets
+
+
+def test_job_endpoint_reports_google_error_as_502(monkeypatch):
+    store = FakeStore(cache(n_due=2))
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, FakeLocator(fail_after=0))
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value")
+    try:
+        r = TestClient(main.app).post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"})
+        assert r.status_code == 502 and r.json()["stopped"] == "google_error"  # 스케줄러가 실패로 본다
+        assert store.saved is not None  # 받은 것 저장·삭제는 끝냈다
+    finally:
+        main.app.dependency_overrides.pop(main.get_job_deps, None)
