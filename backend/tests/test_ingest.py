@@ -41,8 +41,11 @@ def test_schema_locks_out_data_api_roles():
     assert len(tables) == 7
     for t in tables:
         assert f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;" in sql, t
-    assert "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;" in sql
-    assert "ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;" in sql
+    roles = "anon, authenticated, service_role"  # service_role도 이 서비스는 쓰지 않는다(키 유출 대비)
+    for kind in ("TABLES", "SEQUENCES", "FUNCTIONS"):
+        assert f"REVOKE ALL ON ALL {kind} IN SCHEMA public FROM {roles};" in sql, kind
+        assert f"ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON {kind} FROM {roles};" in sql, kind
+    assert "ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;" in sql
     assert "CREATE POLICY" not in sql  # 정책이 없어야 RLS가 Data API 롤을 전부 막는다
 
 

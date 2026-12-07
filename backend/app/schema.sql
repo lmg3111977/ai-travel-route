@@ -115,9 +115,10 @@ INSERT INTO city (code, name_ko, bbox, start_points) VALUES (
 ) ON CONFLICT (code) DO UPDATE SET name_ko = EXCLUDED.name_ko, bbox = EXCLUDED.bbox,
                                    start_points = EXCLUDED.start_points;
 
--- L1(D-045): Supabase Data API 롤(anon·authenticated)을 모든 테이블에서 막는다. 이 서비스는 Data API를 쓰지 않는다.
+-- L1(D-045): Supabase Data API 롤(anon·authenticated, 그리고 쓰지 않는 service_role)을 모든 테이블에서 막는다. 이 서비스는 Data API를 쓰지 않는다.
 -- RLS를 켜고 정책을 두지 않으면 anon·authenticated는 행을 못 본다. 서버 롤 postgres는 bypassrls라 영향 없음(2026-12-07 확인).
 -- 기본 권한이 anon에 TRUNCATE·TRIGGER·REFERENCES를 줘 왔으므로 회수하고, 앞으로 만들 테이블에도 안 붙게 한다.
+-- supabase_admin이 public에 만드는 객체의 기본 권한은 postgres가 못 바꾼다 → 대시보드에서 Data API를 끄면 완전(민규 콘솔).
 -- 되돌리기: ALTER TABLE <t> DISABLE ROW LEVEL SECURITY; (권한은 Supabase 기본값으로 되돌릴 필요 없음 — Data API를 쓰지 않음)
 ALTER TABLE city ENABLE ROW LEVEL SECURITY;
 ALTER TABLE place ENABLE ROW LEVEL SECURITY;
@@ -126,7 +127,10 @@ ALTER TABLE mymaps_row ENABLE ROW LEVEL SECURITY;
 ALTER TABLE place_geo_cache ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rec_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE rate_limit ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
-ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated, service_role;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated, service_role;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;  -- 함수는 PUBLIC에도 기본으로 EXECUTE가 붙는다
