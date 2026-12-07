@@ -1,0 +1,279 @@
+"""S2b resolve_google_ids·name_match 시험: 구글은 가짜 HTTP(transport 주입), DB 없음.
+
+좌표는 모두 지어낸 값이다(갤러리 핀 아님).
+"""
+import csv
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+BACKEND = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND / "scripts"))
+
+import name_match as nm  # noqa: E402
+import resolve_google_ids as rg  # noqa: E402
+
+SEED = BACKEND / "seed" / "mymaps_names.csv"
+
+
+class FakeTransport:
+    """(method, url, headers, body) → 미리 넣은 응답. 받은 요청을 기록한다."""
+
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    def __call__(self, method, url, headers, body):
+        self.requests.append({"method": method, "url": url, "headers": headers,
+                              "body": json.loads(body) if body else None})
+        resp = self.responses.pop(0)
+        if isinstance(resp, Exception):
+            raise resp
+        return resp
+
+
+def gplace(pid, lat, lng, name=None):
+    p = {"id": pid, "location": {"latitude": lat, "longitude": lng}}
+    if name:
+        p["displayName"] = {"text": name, "languageCode": "ja"}
+    return p
+
+
+# ---------- 이름 비교 ----------
+
+def test_name_score_same_japanese_name_is_100():
+    assert nm.name_score(["通天閣"], ["通天閣"]) == 100
+
+
+def test_name_score_romaji_matches_english():
+    # 일본어 이름을 cutlet으로 로마자화해 영어 이름과 비교(장음 ou·uu는 접는다)
+    assert nm.name_score(["通天閣"], ["Tsutenkaku"]) >= 90
+
+
+def test_name_score_unrelated_is_low():
+    assert nm.name_score(["Osaka Castle"], ["Kuromon Market"]) < 50
+
+
+def test_name_score_subset_is_not_perfect():
+    # "Osaka"가 "Osaka Castle"의 일부라고 100점이 되면 안 된다(token_set 계열 금지)
+    assert nm.name_score(["Osaka"], ["Osaka Castle"]) < 85
+
+
+def test_name_score_ignores_empty():
+    assert nm.name_score([None, ""], ["通天閣"]) == 0
+
+
+# ---------- 이름 CSV ----------
+
+def test_seed_names_cover_48_rows_without_coordinates():
+    with SEED.open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 48
+    assert set(rows[0]) == {"map_id", "layer", "name_norm", "name_ja", "name_en", "confidence"}
+    assert {r["confidence"] for r in rows} <= {"high", "medium", "low"}
+    assert len({(r["map_id"], r["layer"], r["name_norm"]) for r in rows}) == 48
+    names = rg.load_names(SEED)
+    assert names[(rows[0]["map_id"], rows[0]["layer"], rows[0]["name_norm"])]["name_ja"]
+
+
+# ---------- 요청 필드 마스크(SKU) ----------
+
+def test_gallery_search_uses_pro_mask_and_pin_bias():
+    t = FakeTransport([{"places": []}])
+    client = rg.PlacesClient("KEY", transport=t)
+    client.search("通天閣", rg.MASK_PRO, bias=rg.circle(34.65, 135.50, rg.BIAS_RADIUS_M))
+    req = t.requests[0]
+    assert req["method"] == "POST" and req["url"] == rg.SEARCH_URL
+    assert req["headers"]["X-Goog-FieldMask"] == "places.id,places.displayName,places.location"
+    assert req["headers"]["X-Goog-Api-Key"] == "KEY"
+    assert req["body"]["textQuery"] == "通天閣"
+    assert req["body"]["locationBias"]["circle"]["center"] == {"latitude": 34.65, "longitude": 135.50}
+    assert "KEY" not in req["url"]  # 키는 주소에 넣지 않는다(로그·오류에 남지 않게)
+    assert client.calls == {"search_pro": 1}
+
+
+def test_ids_only_search_requests_only_id_field():
+    t = FakeTransport([{"places": [{"id": "G1"}]}])
+    client = rg.PlacesClient("KEY", transport=t)
+    out = client.search("Cafe X", rg.MASK_IDS, restriction=rg.rect_around(34.66, 135.50, 150))
+    assert t.requests[0]["headers"]["X-Goog-FieldMask"] == "places.id"
+    assert "locationRestriction" in t.requests[0]["body"]
+    assert out == [{"id": "G1"}]
+    assert client.calls == {"search_ids": 1}
+
+
+def test_get_location_uses_details_essentials_mask():
+    t = FakeTransport([{"id": "G1", "location": {"latitude": 34.1, "longitude": 135.1}}])
+    client = rg.PlacesClient("KEY", transport=t)
+    assert client.get_location("G1") == (34.1, 135.1)
+    assert t.requests[0]["method"] == "GET"
+    assert t.requests[0]["url"].endswith("/places/G1")
+    assert t.requests[0]["headers"]["X-Goog-FieldMask"] == "id,location"
+    assert client.calls == {"details_essentials": 1}
+
+
+def test_search_without_results_returns_empty_list():
+    client = rg.PlacesClient("KEY", transport=FakeTransport([{}]))
+    assert client.search("없는 곳", rg.MASK_PRO) == []
+
+
+def test_api_error_message_has_no_key():
+    err = rg.PlacesError(403, "PERMISSION_DENIED")
+    client = rg.PlacesClient("SECRETKEY", transport=FakeTransport([err]))
+    with pytest.raises(rg.PlacesError) as e:
+        client.search("x", rg.MASK_PRO)
+    assert "SECRETKEY" not in str(e.value)
+
+
+def test_api_key_never_in_repr():
+    assert "SECRETKEY" not in repr(rg.PlacesClient("SECRETKEY", transport=FakeTransport([])))
+
+
+# ---------- 갤러리 판정(100m·애매) ----------
+
+PIN = (34.6525, 135.5063)
+NAMES = ["通天閣", "Tsutenkaku Tower", "츠텐카쿠"]
+
+
+def test_judge_matched_within_100m_and_name_ok():
+    res = [gplace("G1", 34.6528, 135.5063, "通天閣")]  # 약 33m
+    d = rg.judge_gallery(PIN, NAMES, res)
+    assert d["status"] == "matched" and d["google_place_id"] == "G1"
+    assert (d["lat"], d["lng"]) == (34.6528, 135.5063)
+    assert d["distance_m"] < 100
+
+
+def test_judge_manual_when_over_100m():
+    res = [gplace("G1", 34.6540, 135.5063, "通天閣")]  # 약 167m
+    d = rg.judge_gallery(PIN, NAMES, res)
+    assert d["status"] == "manual" and d["reason"] == "far"
+    assert d["google_place_id"] == "G1"  # 후보로 남긴다
+
+
+def test_judge_manual_when_no_result():
+    d = rg.judge_gallery(PIN, NAMES, [])
+    assert d["status"] == "manual" and d["reason"] == "no_result" and d["google_place_id"] is None
+
+
+def test_judge_manual_when_name_mismatch():
+    res = [gplace("G1", 34.6526, 135.5063, "新世界市場")]
+    d = rg.judge_gallery(PIN, NAMES, res)
+    assert d["status"] == "manual" and d["reason"] == "name"
+
+
+def test_judge_manual_when_ambiguous_second_result():
+    # 100m 안에 이름이 같은(더 잘 맞는) 다른 장소가 또 있으면 애매
+    res = [gplace("G1", 34.6526, 135.5063, "通天閣 展望台"), gplace("G2", 34.6527, 135.5064, "通天閣")]
+    d = rg.judge_gallery(PIN, NAMES, res)
+    assert d["status"] == "manual" and d["reason"] == "ambiguous"
+
+
+def test_judge_result_never_contains_display_name():
+    res = [gplace("G1", 34.6528, 135.5063, "通天閣")]
+    d = rg.judge_gallery(PIN, NAMES, res)
+    assert "通天閣" not in json.dumps(d, ensure_ascii=False)
+
+
+# ---------- DB에 쓸 값 ----------
+
+ROW = {"map_id": "M", "layer": "간사이", "name_norm": "츠텐카쿠", "name": "츠텐카쿠",
+       "lat": PIN[0], "lng": PIN[1]}
+OUR = {"name_ja": "通天閣", "name_en": "Tsutenkaku Tower", "confidence": "high"}
+
+
+def test_gallery_place_row_is_google_cache_without_geom():
+    d = {"status": "matched", "google_place_id": "G1", "lat": 34.6528, "lng": 135.5063, "distance_m": 33}
+    p = rg.gallery_place_row(OUR, d)
+    assert p["origin"] == "mymaps" and p["is_community_pick"] is True
+    assert p["coord_source"] == "google_cache" and p["google_place_id"] == "G1"
+    assert "lat" not in p and "lng" not in p and "geom" not in p  # 위치는 캐시에만
+    assert p["name_ja"] == "通天閣" and p["lesser_known"] is False
+    assert p["id"] == rg.gallery_place_row(OUR, d)["id"]  # 같은 구글 ID → 같은 장소 ID
+
+
+def test_gallery_writes_null_pin_for_matched_and_manual():
+    matched = {"status": "matched", "google_place_id": "G1", "lat": 1, "lng": 2, "distance_m": 3}
+    manual = {"status": "manual", "reason": "far", "google_place_id": "G1", "lat": 1, "lng": 2,
+              "distance_m": 300}
+    for d in (matched, manual):
+        params = rg.mymaps_update(ROW, d, place_id="pl_x" if d["status"] == "matched" else None)
+        assert params["lat"] is None and params["lng"] is None
+    assert "lat = NULL" in rg.UPDATE_MYMAPS_SQL and "lng = NULL" in rg.UPDATE_MYMAPS_SQL
+
+
+def test_manual_candidate_row_keeps_no_coordinates():
+    d = {"status": "manual", "reason": "far", "google_place_id": "G1", "lat": 34.6540,
+         "lng": 135.5063, "distance_m": 167.2}
+    c = rg.manual_candidate(ROW, d)
+    assert c == {"map_id": "M", "layer": "간사이", "name_norm": "츠텐카쿠", "candidate_place_id": "G1",
+                 "reason": "far", "distance_m": "167", "decision": ""}
+
+
+def test_manual_csv_roundtrip(tmp_path):
+    f = tmp_path / "manual.csv"
+    c = rg.manual_candidate(ROW, {"status": "manual", "reason": "no_result", "google_place_id": None,
+                                  "lat": None, "lng": None, "distance_m": None})
+    rg.save_manual(f, [c])
+    assert rg.load_manual(f) == [c]
+    assert rg.load_manual(tmp_path / "없음.csv") == []
+
+
+def test_manual_decision_parsing():
+    assert rg.decision_place_id({"decision": "accept", "candidate_place_id": "G1"}) == "G1"
+    assert rg.decision_place_id({"decision": "ChIJabc", "candidate_place_id": "G1"}) == "ChIJabc"
+    assert rg.decision_place_id({"decision": "reject", "candidate_place_id": "G1"}) == "reject"
+    assert rg.decision_place_id({"decision": "", "candidate_place_id": "G1"}) is None
+    assert rg.decision_place_id({"decision": "accept", "candidate_place_id": ""}) is None
+
+
+# ---------- 그 밖의 장소 ----------
+
+def test_other_without_geom_needs_name_and_bbox():
+    our = ["Kuromon Market", "黒門市場"]
+    ok = [gplace("G1", 34.6650, 135.5060, "黒門市場")]
+    assert rg.judge_other(our, ok)["google_place_id"] == "G1"
+    out_of_box = [gplace("G1", 35.0, 135.76, "黒門市場")]  # 교토
+    assert rg.judge_other(our, out_of_box)["google_place_id"] is None
+    wrong = [gplace("G1", 34.6650, 135.5060, "大阪城")]
+    assert rg.judge_other(our, wrong)["google_place_id"] is None
+
+
+def test_rect_around_contains_point():
+    r = rg.rect_around(34.66, 135.50, 150)["rectangle"]
+    assert r["low"]["latitude"] < 34.66 < r["high"]["latitude"]
+    assert r["low"]["longitude"] < 135.50 < r["high"]["longitude"]
+    assert (r["high"]["latitude"] - 34.66) * 111_000 == pytest.approx(150, rel=0.05)
+
+
+# ---------- 쿼터 나눔 ----------
+
+def test_plan_respects_limit_gallery_first():
+    gallery = [{"k": i} for i in range(48)]
+    nogeom = [{"k": i} for i in range(21)]
+    geom = [{"k": i} for i in range(80)]
+    p = rg.plan(gallery, nogeom, geom, phase="gallery", limit=140)
+    assert len(p["gallery"]) == 48 and p["nogeom"] == [] and p["geom"] == []
+    assert p["calls"] == {"search_pro": 48, "search_ids": 0}
+    p = rg.plan([], nogeom, geom, phase="others", limit=60)
+    assert len(p["nogeom"]) == 21 and len(p["geom"]) == 39  # Pro(위치 필요) 먼저
+    assert p["calls"] == {"search_pro": 21, "search_ids": 39}
+    assert p["left"] == 41
+
+
+def test_plan_limit_cannot_exceed_daily_quota():
+    with pytest.raises(ValueError):
+        rg.plan([], [], [], phase="others", limit=151)
+
+
+def test_network_error_becomes_places_error(monkeypatch):
+    import urllib.error
+
+    def boom(*a, **k):
+        raise urllib.error.URLError("down")
+
+    monkeypatch.setattr(rg.urllib.request, "urlopen", boom)
+    with pytest.raises(rg.PlacesError) as e:
+        rg.urllib_transport("GET", "https://example.invalid", {}, None)
+    assert e.value.code == 0
