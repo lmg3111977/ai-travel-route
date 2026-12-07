@@ -19,6 +19,9 @@ _to_delete/
 # 원본 데이터
 data/
 
+# 평가 결과(R4 scripts/eval_quality.py)
+backend/eval_out/
+
 # 빌드·의존성
 .venv/
 __pycache__/
