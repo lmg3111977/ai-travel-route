@@ -98,9 +98,20 @@ class DailyCapExceeded(Exception):
     pass
 
 
-# rec_log 저장이 계속 실패해도 상한이 열리지 않게 프로세스 안에서도 센다(JST 날짜별)
+# rec_log 저장이 계속 실패해도 상한이 열리지 않게 프로세스 안에서도 센다(JST 날짜별, DB 계산과 같은 조건)
 _local_count: dict = {"day": None, "n": 0}
 
+
+def _local_today() -> dict:
+    today = jst_today()
+    if _local_count["day"] != today:
+        _local_count.update(day=today, n=0)
+    return _local_count
+
+
+def _count_local(rec: dict) -> None:
+    if not rec["is_test"] and rec["model"] != "fake" and rec["meta"]["llm_calls"] > 0:
+        _local_today()["n"] += 1
 
 
 async def check_daily_cap(svc: pipeline.Services = Depends(get_services)) -> None:
@@ -109,12 +120,8 @@ async def check_daily_cap(svc: pipeline.Services = Depends(get_services)) -> Non
     if svc.llm_label == "fake":
         return
     cap = int(os.environ.get("DAILY_REC_CAP", DEFAULT_DAILY_REC_CAP))
-    today = jst_today()
-    if _local_count["day"] != today:
-        _local_count.update(day=today, n=0)
-    if max(_local_count["n"], await asyncio.to_thread(svc.repo.count_service_recs_today)) >= cap:
+    if max(_local_today()["n"], await asyncio.to_thread(svc.repo.count_service_recs_today)) >= cap:
         raise DailyCapExceeded
-    _local_count["n"] += 1  # 이 프로세스가 오늘 연 실제 Claude 스트림 수
 
 
 @app.exception_handler(DailyCapExceeded)
@@ -125,5 +132,5 @@ async def daily_cap(request: Request, exc: DailyCapExceeded) -> JSONResponse:
 @app.post("/api/routes", response_class=EventSourceResponse, dependencies=[Depends(check_daily_cap)],
           responses={422: {}, 429: {}})
 async def routes(req: RouteRequest, svc: pipeline.Services = Depends(get_services)) -> AsyncIterable[ServerSentEvent]:
-    async for event in pipeline.run_route(req, svc):
+    async for event in pipeline.run_route(req, svc, on_finish=_count_local):
         yield sse(event)

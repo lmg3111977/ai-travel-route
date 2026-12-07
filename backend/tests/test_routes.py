@@ -114,6 +114,21 @@ def test_daily_cap_holds_even_if_rec_log_save_fails(monkeypatch):
         main.app.dependency_overrides.clear()
 
 
+def test_daily_cap_ignores_runs_without_claude_call(monkeypatch):
+    live = make_services(label="claude-haiku-5-5")
+    main.app.dependency_overrides[main.get_services] = lambda: live
+    monkeypatch.setenv("DAILY_REC_CAP", "1")
+    monkeypatch.setattr(main, "_local_count", {"day": None, "n": 0})
+    narrow = {**BODY, "duration": "half", "start_point": "umeda", "themes": ["cafe"], "budget": "low"}
+    try:
+        c = TestClient(main.app)
+        for _ in range(2):  # 후보 부족(Claude 안 부름)은 상한에 세지 않는다
+            assert "NOT_ENOUGH_CANDIDATES" in c.post("/api/routes", json=narrow).text
+        assert c.post("/api/routes", json=BODY).status_code == 200
+    finally:
+        main.app.dependency_overrides.clear()
+
+
 def test_fake_mode_ignores_daily_cap(client, monkeypatch):
     monkeypatch.setenv("DAILY_REC_CAP", "0")
     assert client.post("/api/routes", json=BODY).status_code == 200

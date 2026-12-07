@@ -12,7 +12,7 @@ import json
 import logging
 import random
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -25,6 +25,8 @@ from app.repo import PlaceRow, Repository
 from app.status import CLOSED, StatusChecker
 
 log = logging.getLogger(__name__)
+DATA_RELEASE = "overture-2026-11-18.0"
+WIKIVOYAGE_LICENSE = "CC BY-SA 4.0"
 _pending_saves: set[asyncio.Task] = set()  # 저장 작업이 GC되지 않게 참조 보관
 
 
@@ -32,8 +34,6 @@ def _save_done(t: asyncio.Task) -> None:
     _pending_saves.discard(t)
     if not t.cancelled() and t.exception() is not None:
         log.error("rec_log 저장 실패", exc_info=t.exception())
-DATA_RELEASE = "overture-2026-11-18.0"
-WIKIVOYAGE_LICENSE = "CC BY-SA 4.0"
 
 
 @dataclass(frozen=True)
@@ -263,7 +263,8 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
 
 
 async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = None,
-                    is_test: bool = False) -> AsyncIterator:
+                    is_test: bool = False, on_finish: Callable[[dict], None] | None = None) -> AsyncIterator:
+    """on_finish: rec_log 행을 저장하기 직전에 받는 콜백(main의 프로세스 안 일일 카운터)."""
     rec_id = rec_id or new_rec_id()
     started_at = datetime.now(timezone.utc)
     t0 = time.monotonic()
@@ -320,6 +321,8 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                      "retry_reason": st.retry_reason, "status_failures": st.status_failures,
                      "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
+        if on_finish:
+            on_finish(rec)
         # 저장은 따로 띄운 작업으로: 연결이 끊겨 이 생성기가 취소돼도 끝까지 하고, 실패는 콜백이 로그로 남긴다
         save = asyncio.create_task(asyncio.to_thread(svc.repo.save_rec_log, rec))
         _pending_saves.add(save)
