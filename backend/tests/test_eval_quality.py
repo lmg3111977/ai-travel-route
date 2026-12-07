@@ -314,3 +314,80 @@ def test_ops_summary_percentiles():
     assert s["n"] == 20 and s["first_place_p50"] == 10000 and s["first_place_p95"] == 19000
     assert s["latency_p95"] == 38000 and s["fallback_ratio"] == pytest.approx(0.25) and s["invalid_aliases"] == 1
     assert eq.ops_summary([])["n"] == 0
+
+
+# ── 1회차 리뷰 반영 ─────────────────────────────────────────
+
+def test_ai_intro_all_template_fails_aggregate(fake_runs):
+    ctx, runs = fake_runs
+    dead = [copy_run(r) for r in runs]
+    for r in dead:  # AI 소개가 전부 템플릿으로 바뀐 상황(예: 모델이 소개마다 숫자를 넣음)
+        r.events = [e.model_copy(update={"basis": "template", "text": eq.recommend.template_intro(ctx.places[e.id])})
+                    if e.type == "intro" else e for e in r.events]
+    report = eq.evaluate(dead, ctx.places, ctx.city, no_ai=False)
+    assert report.ai_intro_ratio == 0 and report.aggregate["ai_intro"] and not report.passed
+    assert eq.evaluate(runs, ctx.places, ctx.city, no_ai=False).ai_intro_ratio == 1
+
+
+def test_window_after_midnight_is_caught(fake_runs):
+    ctx, runs = fake_runs
+    bad = copy_run(next(r for r in runs if r.req.start_time == "18:00"))
+    route = next(e for e in bad.events if e.type == "route")
+    tl = list(route.timeline)
+    tl[-1] = tl[-1].model_copy(update={"arrive": "00:30", "depart": "01:10"})
+    bad.events = [route.model_copy(update={"timeline": tl}) if e is route else e for e in bad.events]
+    assert "window" in failing(eq.evaluate([bad], ctx.places, ctx.city, no_ai=False))[bad.case["name"]]
+
+
+def test_lesser_known_check_needs_high_and_low(fake_runs):
+    ctx, runs = fake_runs
+    only_mid = [r for r in runs if r.req.lesser_known == "mid"]
+    assert eq.evaluate(only_mid, ctx.places, ctx.city, no_ai=False).aggregate["lesser_known"]
+
+
+def test_live_judge_rejects_bad_note_score():
+    client = _StubClient(lambda kw: _Msg(json.dumps({"items": [
+        {"id": i, "no_fact": 5, "grounded": 5, "natural": 5, "note": 0, "reason": "-"}
+        for i in ("pl_fx_01", "pl_fx_02")]})))
+    judge = eq.LiveJudge(eq.llm.MODELS["opus"], api_key="unused", client=client)
+    with pytest.raises(ValueError):
+        asyncio.run(judge.ascore(_items(note="조용한 곳")))
+
+
+def test_config_problems_exit_2(tmp_path, monkeypatch, capsys):
+    assert eq.main(["--judge-live", "--out-dir", str(tmp_path)]) == 2  # --live 없이 유료 심사 금지
+    monkeypatch.setattr(eq, "env_value", lambda name: None)
+    assert eq.main(["--db", "--out-dir", str(tmp_path)]) == 2
+    assert eq.main(["--live", "--judge-live", "--out-dir", str(tmp_path)]) == 2  # 생성 전에 멈춤
+    out = capsys.readouterr().out
+    assert out.count("설정 문제") == 3 and "Traceback" not in out
+    assert not list(tmp_path.glob("*.json"))
+
+
+def test_db_connection_failure_is_config_problem(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(eq, "env_value", lambda name: "postgresql://user:pw@db.invalid/x")
+
+    def boom(url=None):
+        raise OSError("could not connect to db.invalid user=user")
+    monkeypatch.setattr(eq.db, "connect", boom)
+    assert eq.main(["--db", "--out-dir", str(tmp_path)]) == 2
+    out = capsys.readouterr().out
+    assert "OSError" in out and "db.invalid" not in out
+
+
+def test_blind_refuses_different_case_sets(tmp_path, capsys):
+    assert eq.main(["--out-dir", str(tmp_path), "--out", "full"]) == 0
+    assert eq.main(["--max-calls", "5", "--out-dir", str(tmp_path), "--out", "part"]) == 1
+    capsys.readouterr()
+    assert eq.main(["--blind", str(tmp_path / "full.json"), str(tmp_path / "part.json"),
+                    "--out-dir", str(tmp_path), "--out", "s"]) == 2
+    assert "사례가 다릅니다" in capsys.readouterr().out and not (tmp_path / "s.md").exists()
+
+
+def test_no_ai_filter_hides_only_intended_failure():
+    import logging
+    rec = logging.LogRecord("app.pipeline", logging.ERROR, "", 0, "LLM 호출 실패", None,
+                            (eq.NoAiError, eq.NoAiError("x"), None))
+    other = logging.LogRecord("app.pipeline", logging.ERROR, "", 0, "파이프라인 실패", None,
+                              (KeyError, KeyError("k"), None))
+    assert eq._hide_no_ai_failure(rec) is False and eq._hide_no_ai_failure(other) is True

@@ -12,10 +12,14 @@
 결정적 검사(사례마다): done · 지어낸 장소 0(후보 밖 id·지어낸 별칭) · 개수(half 3~4·full 5~7, 시간으로 뺀 곳은 order에서만 빠짐)
 · 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경 · 시간창 · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
 · rec_log에 구글 유래 값 없음. 합계 검사: 같은 조건 반복 Jaccard 평균 ≤0.5, 다른 조건 Jaccard 평균 ≤0.3(A-7: AI 대체가 없는 실행만),
-AI 대체 비율 ≤10%(--no-ai면 건너뜀), 덜 알려진 곳 비율 평균 high ≥ low. 종료 코드 0 = 모두 통과, 1 = 하나라도 미달·상한에 멈춤,
-2 = 설정 문제(DB·키 없음 등).
-LLM 심사(--judge 가짜 결정적 점수 / --judge-live 실제 Claude): AI 소개(basis=wikivoyage)마다 1~5점 — 사실 주장 없음(A-5)·
-발췌와 어긋남 없음·자연스러운 한국어·note 반영(있을 때). 종료 코드에는 넣지 않는다(품질 수치).
+AI 대체 비율 ≤10%, AI 소개 비율(대체 아닌 실행에서 발췌 있는 장소 중 basis=wikivoyage) ≥50% — 이 셋은 --no-ai면 건너뜀,
+덜 알려진 곳 비율 평균 high ≥ low(둘 중 하나가 없으면 판정 불가 = 실패).
+종료 코드 0 = 모두 통과, 1 = 검사 하나라도 미달·호출 상한에 멈춤·심사 못 한 사례 있음·결과에 금지 필드,
+2 = 설정 문제(DB 주소·키 없음, DB 연결 실패, --judge-live를 --live 없이 씀, 블라인드 두 파일의 사례가 다름).
+LLM 심사(--judge 가짜 결정적 점수 / --judge-live 실제 Claude, --live와 함께만): AI 소개(basis=wikivoyage)마다 1~5점 —
+사실 주장 없음(A-5)·발췌와 어긋남 없음·자연스러운 한국어·note 반영(있을 때). 점수는 종료 코드에 넣지 않는다(품질 수치).
+호출 상한 --max-calls(기본 90)는 생성·심사 합계다. 생성은 사례마다 2회(재시도) 여유가 있을 때만 시작하고, 재시도가 많아
+심사 몫이 모자라면 남은 심사를 건너뛰고 1로 끝난다(최악 = 생성 80 + 심사 40 = 120회).
 결과는 eval_out/(git 밖)에 JSON으로 남긴다: 장소 id·지표·검사 결과·AI 소개 문장만(장소 이름·좌표·구간·영업 정보는 넣지 않는다).
 키·DB 주소는 환경변수 또는 backend/.env에서 읽고 출력하지 않는다.
 """
@@ -51,6 +55,7 @@ DEFAULT_WEEKDAY = 4
 CALLS_PER_RUN = 2           # 생성 1회 + 재시도 1회(파이프라인 정본 4번)
 SAME_MAX, DIFF_MAX = 0.5, 0.3
 FALLBACK_MAX = 0.1          # [제안] AI 대체 비율 상한
+AI_INTRO_MIN = 0.5          # [제안] 발췌 있는 장소 중 AI 소개 비율 하한(숫자 등으로 다 템플릿이 되면 기능이 죽은 것)
 WINDOW_SLACK_MIN = 15       # [제안] 구글 도보 시간이 추정보다 길어 넘는 몫(정본 7번: 다시 빼지 않음)
 # 결과 파일·rec_log.result에 있으면 안 되는 구글 유래·이름 필드
 BANNED_KEYS = ("lat", "lng", "legs", "timeline", "polyline", "businessStatus", "maps_url",
@@ -91,6 +96,10 @@ class BudgetExceeded(Exception):
     pass
 
 
+class ConfigError(Exception):
+    """설정 문제(종료 코드 2). 메시지에 키·DB 주소를 넣지 않는다."""
+
+
 @dataclass
 class Budget:
     """이 스크립트 안의 Claude 호출 상한(생성·심사 합계, 가짜 모드도 똑같이 센다)."""
@@ -122,12 +131,16 @@ class CountingLLM:
             self.last_usage_partial = getattr(self.inner, "last_usage_partial", False)
 
 
+class NoAiError(RuntimeError):
+    pass
+
+
 class NoAiLLM:
     """--no-ai: 늘 실패해 파이프라인이 AI 없는 대체(정본 4번)로 가게 한다(블라인드 비교의 기준선)."""
     last_usage = None
 
     async def stream(self, model, system, user):
-        raise RuntimeError("no-ai 기준선")
+        raise NoAiError("no-ai 기준선")
         yield  # pragma: no cover  (async generator로 만들기 위함)
 
 
@@ -173,17 +186,17 @@ def build_context(*, live: bool, db: bool, no_ai: bool, max_calls: int) -> Conte
     if db:
         url = env_value("DATABASE_URL")
         if not url:
-            raise SystemExit("DATABASE_URL이 필요합니다(환경변수 또는 backend/.env)")
+            raise ConfigError("DATABASE_URL이 필요합니다(환경변수 또는 backend/.env)")
         inner_repo = ReadOnlyDbRepository(url)
     else:
         inner_repo = FixtureRepository(FIXTURE_PATH)
     if live:
         key = env_value("ANTHROPIC_API_KEY")
         if not key:
-            raise SystemExit("ANTHROPIC_API_KEY가 필요합니다(환경변수 또는 backend/.env)")
+            raise ConfigError("ANTHROPIC_API_KEY가 필요합니다(환경변수 또는 backend/.env)")
         inner_llm, label = llm.AnthropicLLM(api_key=key), model.model_id
     elif no_ai:
-        logging.getLogger("app.pipeline").setLevel(logging.CRITICAL)  # 일부러 낸 실패의 traceback을 사례마다 찍지 않게
+        logging.getLogger("app.pipeline").addFilter(_hide_no_ai_failure)
         inner_llm, label = NoAiLLM(), "no-ai"
     else:
         inner_llm, label = llm.PromptFakeLLM(), "fake"
@@ -191,11 +204,28 @@ def build_context(*, live: bool, db: bool, no_ai: bool, max_calls: int) -> Conte
     repo = MemoryRepo(inner_repo)
     svc = pipeline.Services(repo=repo, llm=CountingLLM(inner_llm, budget), model=model,
                             status=FakeStatusChecker(), walker=routing.FakeWalkRouter(), llm_label=label)
-    city = next(c for c in repo.cities() if c.code == "osaka")
-    places = {p.id: p for p in repo.places("osaka")}
+    city, places = load_places(repo)
     labels = {"llm": label, "places": "db" if db else "fixture", "google": "fake",
               "prompt_version": llm.PROMPT_VERSION, "data_release": pipeline.DATA_RELEASE}
     return Context(svc, repo, budget, city, places, labels)
+
+
+def _hide_no_ai_failure(record: logging.LogRecord) -> bool:
+    """--no-ai가 일부러 낸 LLM 실패 로그만 숨긴다(다른 파이프라인 오류는 그대로 보인다)."""
+    return not (record.getMessage() == "LLM 호출 실패" and record.exc_info
+                and isinstance(record.exc_info[1], NoAiError))
+
+
+def load_places(repo) -> tuple[CityInfo, dict[str, PlaceRow]]:
+    """DB 연결 실패는 종류만 알리는 설정 문제로(psycopg 메시지에 호스트·사용자명이 섞일 수 있음)."""
+    try:
+        city = next((c for c in repo.cities() if c.code == "osaka"), None)
+        places = {p.id: p for p in repo.places("osaka")}
+    except Exception as e:
+        raise ConfigError(f"장소 읽기 실패({type(e).__name__}). 연결 주소·네트워크를 확인하세요.") from None
+    if city is None or not places:
+        raise ConfigError("오사카 도시·장소가 없습니다")
+    return city, places
 
 
 class ReadOnlyDbRepository(DbRepository):
@@ -217,7 +247,10 @@ class ReadOnlyDbRepository(DbRepository):
 async def run_case(ctx: Context, case: dict) -> CaseRun:
     req = make_request(case)
     events = [e async for e in pipeline.run_route(req, ctx.svc, is_test=True)]
-    return CaseRun(case, req, events, ctx.repo.recs[-1])
+    rec = ctx.repo.recs[-1]
+    if rec["id"] != events[0].rec_id:  # 저장이 빠지면 앞 사례 기록으로 검사하지 않게
+        raise RuntimeError(f"{case['name']}: rec_log 기록을 찾지 못함")
+    return CaseRun(case, req, events, rec)
 
 
 async def run_all(ctx: Context, cases: list[dict]) -> tuple[list[CaseRun], bool]:
@@ -290,12 +323,14 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
     if route is None or [t.id for t in route.timeline] != order:
         c["window"].append("타임라인이 order와 다름")
     elif order:
-        t0, end = _minutes(req.start_time), _minutes(req.start_time) + routing.WINDOW_MIN[req.duration]
-        first, last = route.timeline[0], route.timeline[-1]
-        if _minutes(first.arrive) < t0:
-            c["window"].append(f"첫 도착 {first.arrive} < 출발 {req.start_time}")
-        if _minutes(last.arrive) > end or _minutes(last.depart) + (24 * 60 if last.depart < req.start_time else 0) \
-                > end + WINDOW_SLACK_MIN:
+        t0 = _minutes(req.start_time)
+        end = t0 + routing.WINDOW_MIN[req.duration]
+
+        def since_start(hhmm: str) -> int:  # 타임라인은 24시로 감긴다(routing._clock) → 출발 전 시각은 다음 날로
+            m = _minutes(hhmm)
+            return m + 24 * 60 if m < t0 else m
+        last = route.timeline[-1]
+        if since_start(last.arrive) > end or since_start(last.depart) > end + WINDOW_SLACK_MIN:
             c["window"].append(f"마지막 {last.arrive}~{last.depart} 시간창 밖")
 
     intros = [e for e in run.events if e.type == "intro"]
@@ -347,6 +382,7 @@ class Report:
     diversity: dict
     fallback_ratio: float
     lesser_known_by_level: dict
+    ai_intro_ratio: float | None
     passed: bool
 
 
@@ -357,8 +393,10 @@ def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *
         rows.append({"name": r.case["name"], "checks": checks, "failed": any(checks.values()),
                      "metrics": case_metrics(r, places)})
     div = diversity(runs)
-    agg: dict[str, list[str]] = {"diversity_same": [], "diversity_diff": [], "fallback": [], "lesser_known": []}
+    agg: dict[str, list[str]] = {"diversity_same": [], "diversity_diff": [], "fallback": [], "ai_intro": [],
+                                 "lesser_known": []}
     fb = sum(r.rec["fallback_reason"] is not None for r in runs) / len(runs) if runs else 0.0
+    ai_intro = ai_intro_ratio(runs, places)
     if not no_ai:  # 기준선(--no-ai)은 전부 AI 대체라 다양성(A-7)·대체 비율을 판정하지 않는다
         if div["same_mean"] is None or div["same_mean"] > SAME_MAX:
             agg["diversity_same"].append(f"같은 조건 Jaccard {fmt(div['same_mean'])} (기준 ≤{SAME_MAX})")
@@ -366,16 +404,33 @@ def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *
             agg["diversity_diff"].append(f"다른 조건 Jaccard {fmt(div['diff_mean'])} (기준 ≤{DIFF_MAX})")
         if fb > FALLBACK_MAX:
             agg["fallback"].append(f"AI 대체 비율 {fb:.2f} (기준 ≤{FALLBACK_MAX})")
+        if ai_intro is not None and ai_intro < AI_INTRO_MIN:
+            agg["ai_intro"].append(f"AI 소개 비율 {ai_intro:.2f} (기준 ≥{AI_INTRO_MIN})")
     by_level: dict[str, list[float]] = {}
     for r, row in zip(runs, rows):
         v = row["metrics"]["lesser_known_ratio"]
         if v is not None:
             by_level.setdefault(r.req.lesser_known, []).append(v)
     lk = {k: round(statistics.mean(v), 3) for k, v in sorted(by_level.items())}
-    if "high" in lk and "low" in lk and lk["high"] < lk["low"]:
+    if "high" not in lk or "low" not in lk:
+        agg["lesser_known"].append(f"high·low 사례가 없어 판정 불가 {lk}")
+    elif lk["high"] < lk["low"]:
         agg["lesser_known"].append(f"덜 알려진 곳 비율 high {lk['high']} < low {lk['low']}")
     passed = bool(runs) and not any(row["failed"] for row in rows) and not any(agg.values())
-    return Report(rows, agg, div, fb, lk, passed)
+    return Report(rows, agg, div, fb, lk, ai_intro, passed)
+
+
+def ai_intro_ratio(runs: list[CaseRun], places: dict[str, PlaceRow]) -> float | None:
+    """AI 대체가 아닌 done 실행에서, 발췌가 있는 장소 중 AI 소개(basis=wikivoyage) 비율. 대상이 없으면 None."""
+    eligible = ai = 0
+    for r in runs:
+        if r.rec["status"] != "done" or r.rec["fallback_reason"] is not None:
+            continue
+        for e in r.events:
+            if e.type == "intro" and e.id in places and places[e.id].excerpt:
+                eligible += 1
+                ai += e.basis == "wikivoyage"
+    return ai / eligible if eligible else None
 
 
 # ── LLM 심사 ─────────────────────────────────────────────────
@@ -464,9 +519,10 @@ class LiveJudge:
         out = []
         for i in items:
             s = got.get(i.place_id)
-            if s is None or not all(1 <= s[k] <= 5 for k in RUBRIC[:3]):
+            scored = RUBRIC if i.note else RUBRIC[:3]
+            if s is None or not all(1 <= s[k] <= 5 for k in scored):
                 raise ValueError(f"심사 점수 형식 오류 {i.place_id}")
-            out.append({**s, "note": s["note"] if i.note and 1 <= s["note"] <= 5 else None})
+            out.append({**s, "note": s["note"] if i.note else None})
         return out
 
 
@@ -491,8 +547,9 @@ async def run_judge(runs, places, judge, budget: Budget) -> tuple[list[dict], in
         budget.take()
         try:
             got = await judge.ascore(items)
-        except Exception as e:  # 한 사례 실패는 미채점으로 세고 계속(내용은 종류만)
-            print(f"  심사 실패 {items[0].case}: {type(e).__name__}")
+        except Exception as e:  # 한 사례 실패는 미채점으로 세고 계속. 스크립트 문구(ValueError)만 내용까지
+            detail = f": {e}" if isinstance(e, ValueError) else ""
+            print(f"  심사 실패 {items[0].case}: {type(e).__name__}{detail}")
             skipped += 1
             continue
         scores += [{"case": items[0].case, **s} for s in got]
@@ -544,15 +601,28 @@ def print_report(report: Report, runs: list[CaseRun], labels: dict, budget: Budg
           f"AI 대체 {report.fallback_ratio:.2f}")
     print(f"다양성: 같은 조건 Jaccard 평균 {fmt(d['same_mean'])} ({d['same_pairs']}쌍, 기준 ≤{SAME_MAX}) · "
           f"다른 조건 {fmt(d['diff_mean'])} ({d['diff_pairs']}쌍, 기준 ≤{DIFF_MAX})")
-    print(f"덜 알려진 곳 비율(lesser_known별 평균): {report.lesser_known_by_level}")
+    print(f"덜 알려진 곳 비율(lesser_known별 평균): {report.lesser_known_by_level} · "
+          f"AI 소개 비율(발췌 있는 곳): {fmt(report.ai_intro_ratio)}")
     for k, v in report.aggregate.items():
         if v:
             print(f"합계 검사 실패 {k}: {'; '.join(v)}")
-    tokens = {k: sum(r.rec["tokens"][k] for r in runs) for k in ("input_tokens", "output_tokens")}
+    tokens = gen_tokens(runs)
     print(f"Claude 호출 {budget.calls}회(상한 {budget.max_calls}) · 생성 토큰 입력 {tokens['input_tokens']} / "
-          f"출력 {tokens['output_tokens']}")
+          f"출력 {tokens['output_tokens']} · 생성 비용 약 ${llm.MODELS['haiku'].cost(tokens):.4f}")
     if stopped:
         print(f"호출 상한 {budget.max_calls}회에 닿아 {len(runs)}개 사례에서 멈춤")
+
+
+def gen_tokens(runs: list[CaseRun]) -> dict:
+    return {k: sum(r.rec["tokens"][k] for r in runs) for k in ("input_tokens", "output_tokens")}
+
+
+def banned_keys_in(o) -> set[str]:
+    if isinstance(o, dict):
+        return {k for k in o if k in BANNED_KEYS}.union(*(banned_keys_in(v) for v in o.values()))
+    if isinstance(o, list):
+        return set().union(*(banned_keys_in(v) for v in o))
+    return set()
 
 
 def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Budget, stopped: bool,
@@ -580,7 +650,8 @@ def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Bu
     return {"created_at": datetime.now().isoformat(timespec="seconds"), "labels": labels, "calls": budget.calls,
             "max_calls": budget.max_calls, "stopped": stopped, "passed": report.passed and not stopped,
             "aggregate": report.aggregate, "diversity": report.diversity, "fallback_ratio": report.fallback_ratio,
-            "lesser_known_by_level": report.lesser_known_by_level,
+            "lesser_known_by_level": report.lesser_known_by_level, "ai_intro_ratio": report.ai_intro_ratio,
+            "generation_tokens": gen_tokens(runs),
             **({"judge": {k: v for k, v in judge.items() if k != "scores"}} if judge else {}), "cases": cases}
 
 
@@ -641,8 +712,14 @@ def blind_sheet(a: dict, b: dict, label_a: str, label_b: str, places: dict[str, 
 def run_blind(args) -> int:
     pa, pb = Path(args.blind[0]), Path(args.blind[1])
     a, b = (json.loads(p.read_text(encoding="utf-8")) for p in (pa, pb))
-    repo = MemoryRepo(ReadOnlyDbRepository(env_value("DATABASE_URL")) if args.db else FixtureRepository(FIXTURE_PATH))
-    places = {p.id: p for p in repo.places("osaka")}
+    names_a, names_b = ({c["name"] for c in x["cases"]} for x in (a, b))
+    if names_a != names_b:  # 다른 사례 파일·상한에 멈춘 실행끼리 비교하지 않게
+        raise ConfigError(f"두 결과의 사례가 다릅니다: {pa.stem}에만 {sorted(names_a - names_b)}, "
+                          f"{pb.stem}에만 {sorted(names_b - names_a)}")
+    if args.db and not env_value("DATABASE_URL"):
+        raise ConfigError("DATABASE_URL이 필요합니다(환경변수 또는 backend/.env)")
+    _, places = load_places(ReadOnlyDbRepository(env_value("DATABASE_URL")) if args.db
+                            else FixtureRepository(FIXTURE_PATH))
     md, key = blind_sheet(a, b, pa.stem, pb.stem, places, args.blind_seed)
     sheet = out_path(args, ".md", "blind")
     sheet.parent.mkdir(parents=True, exist_ok=True)
@@ -729,10 +806,23 @@ def parse_args(argv=None):
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    try:
+        return _main(args)
+    except ConfigError as e:
+        print(f"설정 문제: {e}")
+        return 2
+
+
+def _main(args) -> int:
     if args.ops:
         return run_ops(args)
     if args.blind:
         return run_blind(args)
+    if args.judge_live and not args.live:
+        raise ConfigError("--judge-live는 --live와 함께만 씁니다(가짜 소개를 유료로 심사하지 않게)")
+    judge_key = env_value("ANTHROPIC_API_KEY") if args.judge_live else None
+    if args.judge_live and not judge_key:
+        raise ConfigError("ANTHROPIC_API_KEY가 필요합니다(환경변수 또는 backend/.env)")
     judge_on = args.judge or args.judge_live
     judge_model = llm.MODELS[args.judge_model] if judge_on else None
     cases = load_cases(Path(args.cases))
@@ -745,14 +835,7 @@ def main(argv=None) -> int:
 
     judge = None
     if judge_on:
-        if args.judge_live:
-            key = env_value("ANTHROPIC_API_KEY")
-            if not key:
-                print("ANTHROPIC_API_KEY가 없어 심사를 건너뜁니다.")
-                return 2
-            judge_impl = LiveJudge(judge_model, key)
-        else:
-            judge_impl = FakeJudge()
+        judge_impl = LiveJudge(judge_model, judge_key) if args.judge_live else FakeJudge()
         scores, skipped = asyncio.run(run_judge(runs, ctx.places, judge_impl, ctx.budget))
         summary = judge_summary(scores)
         tokens = getattr(judge_impl, "tokens", None)
@@ -765,7 +848,12 @@ def main(argv=None) -> int:
         stopped = stopped or skipped > 0
 
     path = out_path(args, ".json", "eval" + ("-live" if args.live else "-noai" if args.no_ai else ""))
-    write_json(path, result_payload(report, runs, ctx.labels, ctx.budget, stopped, judge))
+    payload = result_payload(report, runs, ctx.labels, ctx.budget, stopped, judge)
+    leaked = banned_keys_in(payload)
+    if leaked:  # 구글 유래·이름 필드가 섞이면 파일로 남기지 않는다
+        print(f"결과에 금지 필드 {sorted(leaked)} — 파일을 쓰지 않음")
+        return 1
+    write_json(path, payload)
     passed = report.passed and not stopped
     print(f"결과 파일: {path}")
     print(f"판정: {'통과' if passed else '미달'}(결정적 검사{', 호출 상한·심사 누락 없음' if judge_on else ''})")
