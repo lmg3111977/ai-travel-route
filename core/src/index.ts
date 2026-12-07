@@ -8,3 +8,4 @@ export * from "./notices";
 export * from "./turnstile";
 export * from "./replace";
 export * from "./static-map";
+export * from "./map-zoom";
