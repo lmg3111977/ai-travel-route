@@ -74,14 +74,26 @@ app.add_middleware(
 )
 
 
-def error_response(status: int, code: ErrorCode, hint: str = "") -> JSONResponse:
-    return JSONResponse(ErrorEvent(code=code, hint=hint).model_dump(mode="json"), status_code=status)
+def error_response(status: int, code: ErrorCode, hint: str = "", cap: str | None = None) -> JSONResponse:
+    body = ErrorEvent(code=code, hint=hint, cap=cap).model_dump(mode="json", exclude_none=True)
+    return JSONResponse(body, status_code=status)
+
+
+FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간", "start_time": "출발 시각",
+            "start_point": "출발 지점", "budget": "예산", "companion": "동행", "themes": "테마",
+            "lesser_known": "덜 알려진 곳 비율", "seed": "seed", "turnstile_token": "확인 토큰"}
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
-    fields = sorted({".".join(str(p) for p in e["loc"][1:]) for e in exc.errors()})
-    return error_response(422, ErrorCode.INVALID_REQUEST, ", ".join(fields))
+    """화면에 그대로 보이는 안내라 필드 이름을 조건 입력 화면의 한국어 이름으로 바꾼다(모르는 필드는 '요청 형식')."""
+    names = []
+    for e in exc.errors():
+        loc = e["loc"][1:]
+        name = FIELD_KO.get(str(loc[0]), "요청 형식") if loc else "요청 형식"
+        if name not in names:
+            names.append(name)
+    return error_response(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: " + ", ".join(names))
 
 
 def sse(event) -> ServerSentEvent:
@@ -102,13 +114,13 @@ async def cities(svc: pipeline.Services = Depends(get_services)) -> list[City]:
 class Refused(Exception):
     """스트림을 열기 전 거절(429·403). 본문은 스트림 안 error 이벤트와 같은 모양."""
 
-    def __init__(self, status: int, code: ErrorCode, hint: str) -> None:
-        self.status, self.code, self.hint = status, code, hint
+    def __init__(self, status: int, code: ErrorCode, hint: str, cap: str | None = None) -> None:
+        self.status, self.code, self.hint, self.cap = status, code, hint, cap
 
 
 @app.exception_handler(Refused)
 async def refused(request: Request, exc: Refused) -> JSONResponse:
-    return error_response(exc.status, exc.code, exc.hint)
+    return error_response(exc.status, exc.code, exc.hint, exc.cap)
 
 
 @lru_cache(maxsize=1)
@@ -170,7 +182,8 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
         raise Refused(403, ErrorCode.BOT_CHECK_FAILED, "자동 요청 확인에 실패했습니다. 확인 상자를 다시 체크해 주세요")
     if svc.llm_label != "fake":
         if not await take("global:rec", adm.rec_day, 1, g.daily_rec_cap):
-            raise Refused(429, ErrorCode.DAILY_CAP, "오늘 추천 횟수를 다 썼습니다. 내일(한국 시간 자정 이후) 다시 시도해 주세요")
+            raise Refused(429, ErrorCode.DAILY_CAP, "오늘 추천 횟수를 다 썼습니다. 내일(한국 시간 자정 이후) 다시 시도해 주세요",
+                          cap="service")
         adm.rec = 1
     wants = (("google:place", guard.PLACE_PER_REQUEST if getattr(svc.status, "real_calls", False) else 0,
               g.google_place_cap),
@@ -179,7 +192,7 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
     for key, n, cap in wants:
         if n and not await take(key, adm.google_day, n, cap):
             await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.place, adm.routes)
-            raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT)
+            raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT, cap="google")
         setattr(adm, key.split(":")[1], n)
     return adm
 

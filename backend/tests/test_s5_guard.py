@@ -148,7 +148,7 @@ def test_daily_cap_is_atomic_429(setup):
     c, g = setup(daily_rec_cap=1)
     assert c.post("/api/routes", json=BODY).status_code == 200
     r = c.post("/api/routes", json=BODY)
-    assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP"
+    assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP" and r.json()["cap"] == "service"
 
 
 def test_daily_cap_gives_back_runs_without_claude_call(setup):
@@ -172,6 +172,7 @@ def test_google_counter_exhausted_is_429_daily_cap(setup):
                    guard.PLACE_PER_REQUEST)  # 오늘 몫을 다 쓴 상태
     r = c.post("/api/routes", json=BODY)
     assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP" and "지도" in r.json()["hint"]
+    assert r.json()["cap"] == "google"  # 화면은 hint 문구가 아니라 이 계약 필드로 구분한다
     rec_day = guard.jst_day_start(datetime.now(UTC))
     assert g.limiter.count("global:rec", rec_day) == 1  # 구글에서 막힌 요청은 Claude 상한을 돌려준다
 

@@ -13,7 +13,7 @@ export interface RouteRequest {
   companion: "solo" | "friends" | "couple" | "family";
   themes: Theme[];
   lesser_known: "low" | "mid" | "high";
-  seed?: number | null;
+  seed?: number | null; // 0 이상 2^31 미만 정수(rec_log.seed int4)
   turnstile_token?: string | null;
 }
 
@@ -35,7 +35,11 @@ export interface ErrorBody {
   type: "error";
   code: ErrorCode;
   hint: string;
+  cap?: CapKind | null;
 }
+
+/** DAILY_CAP일 때만: service = 서비스 일일 추천 상한(JST 자정), google = 구글 호출 카운터(LA 자정). 없으면 예전 서버. */
+export type CapKind = "service" | "google";
 
 export type ErrorCode =
   | "RATE_LIMITED" | "DAILY_CAP" | "BOT_CHECK_FAILED" | "INVALID_REQUEST"
@@ -78,4 +82,4 @@ export type RouteEvent =
       attribution: { url: string; license: string; modified: boolean } | null;
     }
   | { type: "done"; rec_id: string; fallback: boolean }
-  | { type: "error"; code: ErrorCode; hint: string };
+  | { type: "error"; code: ErrorCode; hint: string; cap?: CapKind | null };

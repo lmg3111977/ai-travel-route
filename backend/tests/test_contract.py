@@ -33,10 +33,23 @@ def test_defaults_fill_city_date_and_time():
     {"start_time": "20:01"},
     {"start_time": "9:00"},
     {"trip_date": "2000-01-01"},
+    {"seed": -1},
+    {"seed": 2**31},            # rec_log.seed는 int4 — 넘으면 추천은 되고 기록만 실패하던 문제(1차 독립 검토)
 ])
 def test_invalid_requests_are_rejected(patch):
     with pytest.raises(ValidationError):
         RouteRequest(**{**VALID, **patch})
+
+
+def test_seed_fits_int4():
+    assert RouteRequest(**VALID, seed=2**31 - 1).seed == 2**31 - 1
+    assert RouteRequest(**VALID, seed=0).seed == 0
+
+
+def test_error_event_cap_field_is_optional():
+    from app.contract import ErrorEvent
+    assert ErrorEvent(code="DAILY_CAP").cap is None
+    assert ErrorEvent(code="DAILY_CAP", cap="google").cap == "google"
 
 
 def test_trip_date_window_is_today_to_90_days():

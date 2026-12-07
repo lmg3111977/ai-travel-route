@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { initialRouteState, reduceRoute, STAGES, stageLabel } from "../src/route-state";
+import { drawState, initialRouteState, reduceRoute, STAGES, stageLabel } from "../src/route-state";
+import type { MapRenderer } from "../src/map-renderer";
 import { defaultTripDate, maxTripDate, fetchCities } from "../src/conditions";
 import { errorNotice } from "../src/notices";
 import type { Place, RouteEvent } from "../src/contract";
@@ -91,5 +92,50 @@ describe("conditions", () => {
   it("maps error codes to Korean messages", () => {
     expect(errorNotice("DAILY_CAP").title).toMatch(/오늘/);  // errorMessage → errorNotice(S5)
     expect(errorNotice("NOT_ENOUGH_CANDIDATES", "힌트").detail).toContain("힌트");
+  });
+});
+
+describe("unknown server values (server deployed before the front)", () => {
+  it("ignores an unknown event type instead of breaking the state", () => {
+    const s0 = run([{ type: "accepted", rec_id: "r1" }]);
+    const s1 = reduceRoute(s0, { type: "brand_new_event", x: 1 } as unknown as RouteEvent);
+    expect(s1).toBe(s0);
+  });
+
+  it("shows an unknown error code as a generic retry notice", () => {
+    const n = errorNotice("SOMETHING_NEW" as never, "");
+    expect(n.kind).toBe("retry");
+    expect(n.title.length).toBeGreaterThan(0);
+  });
+});
+
+describe("drawState (map loaded after places arrived)", () => {
+  function recorder() {
+    const calls: string[] = [];
+    const r: MapRenderer = {
+      addPlace: (p) => calls.push(`add:${p.id}`),
+      removePlace: (id) => calls.push(`remove:${id}`),
+      showRoute: (_paths, order) => calls.push(`route:${order.join(",")}`),
+      clear: () => calls.push("clear"),
+    };
+    return { r, calls };
+  }
+  const start = { lat: 34.66, lng: 135.5 };
+
+  it("redraws pins already received", () => {
+    const { r, calls } = recorder();
+    drawState(r, run([place("a"), place("b")]), start);
+    expect(calls).toEqual(["clear", "add:a", "add:b"]);
+  });
+
+  it("redraws the route when it already came", () => {
+    const { r, calls } = recorder();
+    const leg = (from: string, to: string) => ({
+      from, to, mode: "walk" as const, minutes: 5, meters: 300, polyline: null, estimated: false, maps_url: null,
+    });
+    const s = run([place("a"), place("b"),
+      { type: "route", order: ["b", "a"], legs: [leg("start", "b"), leg("b", "a")], timeline: [] }]);
+    drawState(r, s, start);
+    expect(calls).toEqual(["clear", "add:b", "add:a", "route:b,a"]);
   });
 });

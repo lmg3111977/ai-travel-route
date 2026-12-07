@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
 import {
-  createMapRenderer, defaultTripDate, fetchCities, initialRouteState, legPaths, reduceRoute, streamRoute,
-  HttpError, StreamEndedError, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type RouteRequest,
+  createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, legPaths, reduceRoute, streamRoute,
+  HttpError, StreamEndedError, type CapKind, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
+  type LatLng, type RouteRequest,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -28,7 +28,8 @@ const loadError = ref("");
 const screen = ref<"form" | "waiting">("form");
 const state = ref(initialRouteState());
 const connError = ref("");
-const refusal = ref<{ code: ErrorCode; hint: string } | null>(null); // 스트림 열기 전 거절(403·422·429)
+type Refusal = { code: ErrorCode; hint: string; cap?: CapKind | null };
+const refusal = ref<Refusal | null>(null); // 스트림 열기 전 거절(403·422·429)
 const token = ref<string | null>(null);
 const busy = ref(false);
 const form = ref<Required<Omit<RouteRequest, "seed" | "turnstile_token">>>({
@@ -37,6 +38,7 @@ const form = ref<Required<Omit<RouteRequest, "seed" | "turnstile_token">>>({
 });
 let renderer: MapRenderer | undefined;
 let authFailed = false;
+let lastStart: LatLng | null = null; // 지금 보여 주는 결과의 출발 좌표(지도가 늦게 준비되면 다시 그릴 때 씀)
 
 async function loadMap() {
   if (!env.VITE_GOOGLE_MAPS_BROWSER_KEY || !env.VITE_GOOGLE_MAP_ID) {
@@ -49,7 +51,10 @@ async function loadMap() {
       onAuthFailure: () => { authFailed = true; renderer = undefined; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
     if (authFailed) renderer = undefined; // 로드 중에 인증 실패가 먼저 온 경우
-    else mapNote.value = "";
+    else {
+      mapNote.value = "";
+      if (lastStart) drawState(renderer, state.value, lastStart); // 지도보다 먼저 온 핀·동선 따라잡기
+    }
   } catch (e) {
     mapNote.value = `지도를 불러오지 못했습니다: ${(e as Error).message}`;
   }
@@ -66,14 +71,14 @@ onMounted(async () => {
   try {
     cities.value = await fetchCities(apiBase);
   } catch (e) {
-    loadError.value = `도시 목록을 불러오지 못했습니다: ${(e as Error).message}`;
+    loadError.value = `도시 목록을 불러오지 못해 추천을 시작할 수 없습니다. 새로고침해 주세요(${(e as Error).message}).`;
   }
 });
 
-function refusalOf(e: HttpError): { code: ErrorCode; hint: string } | null {
+function refusalOf(e: HttpError): Refusal | null {
   try {
     const body = JSON.parse(e.body) as ErrorBody;
-    if (body.type === "error") return { code: body.code, hint: body.hint };
+    if (body.type === "error") return { code: body.code, hint: body.hint, cap: body.cap };
   } catch { /* JSON이 아니면 상태 코드만 */ }
   return null;
 }
@@ -93,6 +98,7 @@ async function run() {
   renderer?.clear();
   const req = { ...form.value, themes: [...form.value.themes], turnstile_token: turnstileToken };
   const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
+  lastStart = start;
   try {
     await streamRoute(apiBase, req, (e) => {
       state.value = reduceRoute(state.value, e);
@@ -123,7 +129,7 @@ async function run() {
       <template v-else>
         <p v-if="loadError" class="status error">{{ loadError }}</p>
         <template v-if="screen === 'form'">
-          <ConditionForm v-model="form" :cities="cities" :disabled="busy || !apiBase || (!!siteKey && !token)"
+          <ConditionForm v-model="form" :cities="cities" :disabled="busy || !apiBase || !cities.length || (!!siteKey && !token)"
                          @submit="run" />
           <TurnstileBox v-if="siteKey" v-model="token" :site-key="siteKey" />
         </template>

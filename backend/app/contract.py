@@ -41,7 +41,7 @@ class RouteRequest(BaseModel):
     companion: Literal["solo", "friends", "couple", "family"]
     themes: list[Theme] = Field(min_length=1, max_length=3)
     lesser_known: Literal["low", "mid", "high"]
-    seed: int | None = None
+    seed: int | None = Field(default=None, ge=0, lt=2**31)  # rec_log.seed는 int4
     turnstile_token: str | None = None  # S5부터 검사
 
     @field_validator("trip_date")
@@ -172,6 +172,9 @@ class ErrorEvent(BaseModel):
     type: Literal["error"] = "error"
     code: ErrorCode
     hint: str = ""
+    # DAILY_CAP일 때만: service = 서비스 일일 추천 상한(JST 자정), google = 구글 호출 카운터(LA 자정).
+    # 없으면(None) 본문에서 빠진다(예전 클라이언트와 호환).
+    cap: Literal["service", "google"] | None = None
 
 
 Event = Annotated[

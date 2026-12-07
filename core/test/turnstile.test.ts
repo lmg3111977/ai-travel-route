@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { renderTurnstile } from "../src/turnstile";
+
+async function freshModule() { // 모듈 안 로딩 상태(loading)를 시험마다 비운다
+  vi.resetModules();
+  return (await import("../src/turnstile")).renderTurnstile;
+}
 
 function fakeWin() {
   const calls: string[] = [];
@@ -22,5 +27,35 @@ describe("renderTurnstile", () => {
     w.remove();
     expect(tokens).toEqual(["tok-1", null, null]);
     expect(calls).toEqual(["render:1x00000000000000000000AA", "remove:w1"]);
+  });
+
+  it("retries loading the script on the next mount after a load failure", async () => {
+    const renderTurnstile = await freshModule();
+    const scripts: { src?: string; onload?: () => void; onerror?: () => void }[] = [];
+    const win: { turnstile?: unknown; document: Document } = {
+      document: {
+        createElement: () => { const s = {}; scripts.push(s); return s; },
+        head: { appendChild: () => {} },
+      } as unknown as Document,
+    };
+    const first = renderTurnstile({} as HTMLElement, "k", () => {}, win as never);
+    scripts[0].onerror!();                                   // 광고 차단·네트워크 오류
+    await expect(first).rejects.toThrow(/불러오지 못했습니다/);
+    const second = renderTurnstile({} as HTMLElement, "k", () => {}, win as never);
+    expect(scripts).toHaveLength(2);                         // 실패를 기억하지 않고 새로 붙인다
+    win.turnstile = { render: () => "w2", remove: () => {} };
+    scripts[1].onload!();
+    await expect(second).resolves.toHaveProperty("remove");
+  });
+
+  it("fails when the script loads but turnstile is missing", async () => {
+    const renderTurnstile = await freshModule();
+    const scripts: { onload?: () => void }[] = [];
+    const win = {
+      document: { createElement: () => { const s = {}; scripts.push(s); return s; }, head: { appendChild: () => {} } },
+    };
+    const p = renderTurnstile({} as HTMLElement, "k", () => {}, win as never);
+    scripts[0].onload!();
+    await expect(p).rejects.toThrow(/Turnstile/);
   });
 });

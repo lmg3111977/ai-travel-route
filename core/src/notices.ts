@@ -1,4 +1,4 @@
-import type { ErrorCode, RouteRequest, Theme } from "./contract";
+import type { CapKind, ErrorCode, RouteRequest, Theme } from "./contract";
 
 /** 오류·거절 안내 화면(S5). limit = 한도 초과(429), bot = Turnstile 실패(403), relax = 조건 완화 제안, retry = 다시 시도. */
 export interface Notice {
@@ -17,10 +17,12 @@ const NOTICES: Record<ErrorCode, Notice> = {
   INTERNAL: { kind: "retry", title: "서버 오류가 났어요", detail: "잠시 뒤 다시 시도해 주세요." },
 };
 
-/** 서버 hint가 있으면 설명으로 쓴다. 같은 DAILY_CAP이라도 구글 카운터(hint에 "지도")는 제목을 바꾼다. */
-export function errorNotice(code: ErrorCode, hint = ""): Notice {
-  const base = NOTICES[code];
-  if (code === "DAILY_CAP" && hint.includes("지도")) {
+/** 서버 hint가 있으면 설명으로 쓴다. 같은 DAILY_CAP이라도 구글 카운터(cap = "google")는 제목을 바꾼다.
+ * cap이 없는 예전 서버 응답만 hint 문구("지도")로 구분한다. 모르는 code는 INTERNAL(다시 시도)로 보여 준다. */
+export function errorNotice(code: ErrorCode, hint = "", cap?: CapKind | null): Notice {
+  const base = NOTICES[code] ?? NOTICES.INTERNAL;
+  const google = cap ? cap === "google" : hint.includes("지도");
+  if (code === "DAILY_CAP" && google) {
     return { kind: "limit", title: "지도 서비스 사용량이 오늘은 다 찼어요", detail: hint };
   }
   if (code === "NOT_ENOUGH_CANDIDATES") return { ...base, detail: hint ? `${hint}. ${base.detail}` : base.detail };
@@ -47,4 +49,16 @@ export function relaxSuggestions(f: RelaxForm): RelaxSuggestion[] {
   if (f.budget !== "high") out.push({ label: "예산 넉넉히", patch: { budget: f.budget === "low" ? "mid" : "high" } });
   if (f.duration === "half") out.push({ label: "하루 일정으로(더 넓은 범위에서 찾기)", patch: { duration: "full" } });
   return out;
+}
+
+const NO_RELAX_DETAIL = "조건을 더 넓힐 수 없어요. 출발 지점이나 날짜를 바꿔 다시 시도해 주세요.";
+
+/** 안내 상자에 그릴 내용: 문구 + (후보 부족이면) 조건 완화 버튼. 넓힐 조건이 없으면 "아래처럼" 대신 다른 안내. */
+export function noticeFor(err: { code: ErrorCode; hint: string; cap?: CapKind | null }, form: RelaxForm):
+  { notice: Notice; suggestions: RelaxSuggestion[] } {
+  const notice = errorNotice(err.code, err.hint, err.cap);
+  if (notice.kind !== "relax") return { notice, suggestions: [] };
+  const suggestions = relaxSuggestions(form);
+  if (suggestions.length) return { notice, suggestions };
+  return { notice: { ...notice, detail: err.hint ? `${err.hint}. ${NO_RELAX_DETAIL}` : NO_RELAX_DETAIL }, suggestions };
 }

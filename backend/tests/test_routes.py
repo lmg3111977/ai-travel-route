@@ -96,6 +96,14 @@ def test_invalid_request_is_422_with_fixed_code(client):
     r = client.post("/api/routes", json={**BODY, "themes": []})
     assert r.status_code == 422
     assert r.json()["type"] == "error" and r.json()["code"] == "INVALID_REQUEST"
+    assert "테마" in r.json()["hint"] and "themes" not in r.json()["hint"]  # 화면에 영어 필드명을 내지 않는다
+
+
+def test_invalid_request_hint_names_fields_in_korean(client):
+    r = client.post("/api/routes", json={**BODY, "trip_date": "2000-01-01", "themes": ["x"], "extra": 1})
+    hint = r.json()["hint"]
+    assert "여행 날짜" in hint and "테마" in hint
+    assert "trip_date" not in hint and "themes" not in hint
 
 
 def use_guard(**caps):

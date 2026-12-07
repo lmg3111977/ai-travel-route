@@ -1,4 +1,6 @@
-import type { ErrorCode, Leg, Place, RouteEvent } from "./contract";
+import type { CapKind, ErrorCode, LatLng, Leg, Place, RouteEvent } from "./contract";
+import type { MapRenderer } from "./map-renderer";
+import { legPaths } from "./timeline";
 
 export type StageName = Extract<RouteEvent, { type: "stage" }>["name"];
 export type Intro = Extract<RouteEvent, { type: "intro" }>;
@@ -24,7 +26,7 @@ export interface RouteState {
   timeline: { id: string; arrive: string; depart: string }[];
   intros: Record<string, Intro>;
   fallback: boolean;
-  error: { code: ErrorCode; hint: string } | null;
+  error: { code: ErrorCode; hint: string; cap?: CapKind | null } | null;
 }
 
 export function initialRouteState(): RouteState {
@@ -59,6 +61,15 @@ export function reduceRoute(s: RouteState, e: RouteEvent): RouteState {
     case "done":
       return { ...s, phase: "done", fallback: e.fallback };
     case "error":
-      return { ...s, phase: "error", error: { code: e.code, hint: e.hint } };
+      return { ...s, phase: "error", error: { code: e.code, hint: e.hint, cap: e.cap } };
+    default:
+      return s; // 서버가 먼저 배포돼 모르는 이벤트가 와도 화면을 깨지 않는다
   }
+}
+
+/** 지금까지 받은 상태를 지도에 처음부터 다시 그린다(지도가 place 이벤트보다 늦게 준비된 경우). */
+export function drawState(r: MapRenderer, s: RouteState, start: LatLng): void {
+  r.clear();
+  s.places.forEach((p) => r.addPlace(p));
+  if (s.legs.length) r.showRoute(legPaths(s.legs, s.places, start), s.places.map((p) => p.id), start);
 }

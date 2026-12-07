@@ -87,4 +87,18 @@ describe("streamRoute", () => {
     await expect(streamRoute("https://api.example", REQ, () => {}, { fetch: fn }))
       .rejects.toMatchObject({ status: 429 });
   });
+
+  it("rejects on a broken JSON event and still closes the connection", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { c.enqueue(enc.encode('data: {"type":"accepted","rec_id":"r1"}\n\ndata: {"type": oops\n\n')); },
+      cancel() { cancelled = true; },
+    });
+    const fn = (async () => new Response(body, { status: 200 })) as unknown as typeof fetch;
+    const got: string[] = [];
+    await expect(streamRoute("https://api.example", REQ, (e) => got.push(e.type), { fetch: fn }))
+      .rejects.toBeInstanceOf(SyntaxError);
+    expect(got).toEqual(["accepted"]);   // 깨진 이벤트 앞의 이벤트는 전달됐다
+    expect(cancelled).toBe(true);        // 해석 오류로 빠져나가도 연결을 닫는다
+  });
 });

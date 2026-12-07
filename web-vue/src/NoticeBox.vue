@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { errorNotice, relaxSuggestions, type ErrorCode, type RelaxForm, type RelaxSuggestion } from "@ai-travel/core";
+import { noticeFor, type CapKind, type ErrorCode, type RelaxForm, type RelaxSuggestion } from "@ai-travel/core";
 
 /** 오류·거절 안내(S5): 한도 초과(429 종류별)·사람 확인 실패(403)·후보 부족(조건 완화 제안)·다시 시도. */
-const props = defineProps<{ code: ErrorCode; hint: string; form: RelaxForm }>();
+const props = defineProps<{ code: ErrorCode; hint: string; cap?: CapKind | null; form: RelaxForm }>();
 defineEmits<{ relax: [patch: RelaxSuggestion["patch"]] }>();
 
-const notice = computed(() => errorNotice(props.code, props.hint));
-const suggestions = computed(() => (notice.value.kind === "relax" ? relaxSuggestions(props.form) : []));
+const view = computed(() => noticeFor({ code: props.code, hint: props.hint, cap: props.cap }, props.form));
+const notice = computed(() => view.value.notice);
+const suggestions = computed(() => view.value.suggestions);
 </script>
 
 <template>

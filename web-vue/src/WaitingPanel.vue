@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { STAGES, stageLabel, type ErrorCode, type RelaxForm, type RelaxSuggestion, type RouteState } from "@ai-travel/core";
+import { STAGES, stageLabel, type CapKind, type ErrorCode, type RelaxForm, type RelaxSuggestion, type RouteState } from "@ai-travel/core";
 import NoticeBox from "./NoticeBox.vue";
 
 const props = defineProps<{
-  state: RouteState; connError: string; refusal: { code: ErrorCode; hint: string } | null; form: RelaxForm;
+  state: RouteState; connError: string; refusal: { code: ErrorCode; hint: string; cap?: CapKind | null } | null; form: RelaxForm;
 }>();
 defineEmits<{ back: []; relax: [patch: RelaxSuggestion["patch"]] }>();
 
@@ -27,7 +27,7 @@ const problem = computed(() => props.refusal ?? props.state.error);
       </li>
     </ol>
 
-    <NoticeBox v-if="problem" :code="problem.code" :hint="problem.hint" :form="form" @relax="$emit('relax', $event)" />
+    <NoticeBox v-if="problem" :code="problem.code" :hint="problem.hint" :cap="problem.cap" :form="form" @relax="$emit('relax', $event)" />
     <p v-else-if="state.phase === 'waiting' && !connError" class="status" data-testid="status">
       {{ state.stage ? stageLabel(state.stage) + "…" : "요청 보내는 중…" }}
     </p>

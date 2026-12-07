@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorNotice, relaxSuggestions, type RelaxForm } from "../src/notices";
+import { errorNotice, noticeFor, relaxSuggestions, type RelaxForm } from "../src/notices";
 
 const form: RelaxForm = {
   duration: "half", budget: "low", themes: ["cafe"], lesser_known: "high",
@@ -13,9 +13,24 @@ describe("errorNotice", () => {
     const cap = errorNotice("DAILY_CAP", "오늘 추천 횟수를 다 썼습니다.");
     expect(cap.kind).toBe("limit");
     expect(cap.title).toMatch(/오늘/);
-    const google = errorNotice("DAILY_CAP", "지도 서비스의 하루 사용량을 다 썼습니다.");
+    const google = errorNotice("DAILY_CAP", "지도 서비스의 하루 사용량을 다 썼습니다.", "google");
     expect(google.title).toMatch(/지도/);   // 같은 DAILY_CAP이어도 구글 카운터는 제목이 다르다
     expect(google.title).not.toBe(cap.title);
+  });
+
+  it("tells the two DAILY_CAP kinds apart by the contract field, not by hint wording", () => {
+    expect(errorNotice("DAILY_CAP", "하루 사용량을 다 썼습니다", "google").title).toMatch(/지도/);
+    expect(errorNotice("DAILY_CAP", "지도 문구가 들어간 서비스 상한", "service").title).not.toMatch(/지도/);
+  });
+
+  it("still recognises the google cap from an older server without the field", () => {
+    expect(errorNotice("DAILY_CAP", "지도 서비스의 하루 사용량을 다 썼습니다.").title).toMatch(/지도/);
+  });
+
+  it("shows the Korean field names the server sends for 422", () => {
+    const n = errorNotice("INVALID_REQUEST", "다시 확인할 항목: 여행 날짜");
+    expect(n.kind).toBe("invalid");
+    expect(n.detail).toContain("여행 날짜");
   });
 
   it("falls back to fixed text when the hint is empty", () => {
@@ -45,5 +60,22 @@ describe("relaxSuggestions", () => {
   it("returns nothing when conditions are already the widest", () => {
     expect(relaxSuggestions({ duration: "full", budget: "high", themes: ["sight", "food", "cafe"],
       lesser_known: "low" })).toEqual([]);
+  });
+});
+
+describe("noticeFor", () => {
+  const widest: RelaxForm = { duration: "full", budget: "high", themes: ["sight", "food", "cafe"], lesser_known: "low" };
+
+  it("offers relax buttons when a condition can be widened", () => {
+    const { notice, suggestions } = noticeFor({ code: "NOT_ENOUGH_CANDIDATES", hint: "후보 9곳" }, form);
+    expect(suggestions.length).toBeGreaterThan(0);
+    expect(notice.detail).toMatch(/넓혀/);
+  });
+
+  it("does not say 'widen as below' when there is nothing to widen", () => {
+    const { notice, suggestions } = noticeFor({ code: "NOT_ENOUGH_CANDIDATES", hint: "후보 9곳" }, widest);
+    expect(suggestions).toEqual([]);
+    expect(notice.detail).not.toMatch(/아래/);
+    expect(notice.detail).toMatch(/출발 지점|날짜/);
   });
 });
