@@ -14,7 +14,8 @@
 - **S3 진행(구현 병합, live 측정 남음):** `backend/app/{pipeline,recommend,repo,routing,status}.py`(SQL 필터→테마 할당→Claude→검증·재시도·AI 없는 대체→영업 확인→stage·place·place_removed·intro), `GET /api/cities`, 조건·대기 화면(`web-vue/src/`, `core/src/route-state.ts`), 측정 `scripts/measure_jaccard.py`. 가짜 모드 pytest 260·core 18·빌드 통과. 개발 기본 가짜 LLM은 프롬프트를 읽는 PromptFakeLLM. 영업 확인 실패·시간 초과는 장소 유지, CLOSED_*만 제외([제안], 4_설계). businessStatus는 Places Pro 등급(월 5,000 무료). 스키마 변경 없음(rec_log meta)
 - **S3 live 측정 ✅(2026-12-07, Haiku 5.5 20회 $0.009, 구글 가짜):** 같은 조건 Jaccard 평균 0.21(≤0.5) · 다른 조건 0.00/0.08/0.00(≤0.3) · 지어낸 ID 0/20 · AI 대체 0 · 서버 안 첫 place p50 1.83초·최대 3.05초 · lesser_known=high community_pick 비율 0~0.33. rec_log 시험 행 20(is_test)
 - **S3 배포 ✅(2026-12-07, 민규 승인):** Secret Manager API 켬, 비밀 3개(ANTHROPIC_API_KEY·DATABASE_URL·GOOGLE_MAPS_SERVER_KEY) + compute 서비스 계정 secretAccessor. 이미지 `backend:s3-1` → 리비전 api-00004-wts(되돌릴 곳 api-00003-rcs), LLM_MODE=live·GOOGLE_MODE=live·DAILY_REC_CAP=15. 프론트 재배포. 배포 주소 10회 첫 place 최대 2.31초(≤15초)·전부 Haiku·대체 0. 봇 차단은 S5(Turnstile)까지 없음 — 하루 15회 상한과 월 한도가 막음
-- **다음 첫 작업:** S4(`5_구현계획.md` S4 줄)
+- **S4 진행(구현 병합, 배포 확인 남음):** 순서 전수 탐색(추정 시간 기준, [제안] 4_설계 7번), 1.2km 이하 구글 도보 폴리라인(실패 시 직선 + "추정"), 초과 구간 점선 + "추정" + 대중교통 링크, `route` 이벤트, core `timeline.ts`·map-renderer 폴리라인, 결과 화면 `ResultPanel.vue`, `web-vue/README` 변환 메모, 확인 스크립트 `scripts/verify_s4.py`. pytest 291·core 26·tsc·빌드 통과. 로컬 5173 가짜 백엔드로 지도 동선(번호 핀·도보 실선·추정 점선)·타임라인·카드·출처 문구 화면 확인. 서버 키에 Routes 허용·API 켜짐 확인
+- **다음 첫 작업:** S4 배포(이미지 새 태그, 환경변수 그대로) → 일일 상한이 남은 날(JST 자정 초기화, 9회 필요) `verify_s4.py --base-url <배포 주소> --cold`(Claude 9~18회, businessStatus ≤81, Routes ≤63). 민규 확인 후
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
