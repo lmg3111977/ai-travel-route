@@ -9,7 +9,8 @@
 - **S1b 진행:** `backend/app/llm.py`(별칭 enum 구조화 출력·증분 파서·검증·FakeLLM), `scripts/measure_first_pick.py`. 실측(첫 호출 제외 4회, 유효율 모두 4/4): Opus 5.5 low 첫 장소 p50 1.20초·1회 $0.019 / Sonnet 5.5 생각 끔 2.28초·$0.010 / Haiku 5.5 생각 끔 1.50초·$0.0005. 녹화 15개 `tests/fixtures/llm/`
 - **S2a 한 일:** `backend/app/schema.sql`(테이블 7개·PostGIS·오사카 시드)·`db.py`, 적재 `import_mymaps_kml`·`ingest_wikivoyage`·`ingest_overture`(릴리스 2026-11-18.0 고정, 상한 D-042). Supabase 적재: mymaps_row 48 · place 101(위키보이지 49·Overture 52; sight 28·food 49·cafe 24) · place_text 46. 두 번 돌려도 행 수 같음(upsert 확인)
 - **삭제 기한:** mymaps_row 좌표·`data/*.kml` = 가져온 날 2026-12-06 + 30일 → **2027-01-05**(S2b 삭제 스크립트, A-12·D-038)
-- **다음 첫 작업:** S2b
+- **S2b 진행(앞부분 완료):** `resolve_google_ids`·`match_places`·`expire_cache`·갤러리 이름 CSV(`backend/seed/`). 구글 호출: SearchText Pro 69 · IDs Only 69 · Place Details 12(수동 확정 6 + 짝 확인 6), 모두 무료 구간. 병합 11쌍(갤러리↔위키보이지), 수동 판단 10건(seed CSV). 위치를 못 찾은 위키보이지 식당 11곳(체인·노점, 좌표 없음)과 축제 1곳은 active=false. 현재 활성 125곳(sight 27·food 38·cafe 24·테마 미정 갤러리 36), 모두 좌표 있음, 50m 중복 의심 0, expire 검사 6개 PASS. 실행 전 백업 `data/backup_before_s2b_2026-12-07.json`(핀 좌표 포함, 2027-01-05까지 삭제)
+- **다음 첫 작업:** S2b 뒷부분 `enrich_places`(테마 미정 36곳 포함 theme·price_band·stay_min·closed_days·name_ko)
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
