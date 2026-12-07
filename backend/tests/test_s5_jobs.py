@@ -148,6 +148,56 @@ def test_job_endpoint_runs_with_secret(client, monkeypatch):
     assert r.status_code == 200 and r.json()["refreshed"] == 1 and store.woke == 1
 
 
+SA = "scheduler-invoker@proj.iam.gserviceaccount.com"
+AUD = "https://api.example.run.app/internal/jobs/daily"
+
+
+@pytest.fixture
+def oidc(client, monkeypatch):
+    """Cloud Scheduler OIDC: 구글 서명 검증은 가짜로 바꾸고, 받은 토큰·audience를 기록한다."""
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value")
+    monkeypatch.setenv("JOB_OIDC_AUDIENCE", AUD)
+    monkeypatch.setenv("JOB_INVOKER_EMAIL", SA)
+    seen = []
+
+    def fake_verify(token, audience):
+        seen.append((token, audience))
+        if token == "good":
+            return {"email": SA, "email_verified": True}
+        if token == "other-sa":
+            return {"email": "someone@proj.iam.gserviceaccount.com", "email_verified": True}
+        if token == "unverified":
+            return {"email": SA, "email_verified": False}
+        raise ValueError("bad signature")
+
+    monkeypatch.setattr(main, "_verify_id_token", fake_verify)
+    return client, seen
+
+
+def test_job_endpoint_runs_with_scheduler_oidc_token(oidc):
+    (c, store), seen = oidc
+    r = c.post("/internal/jobs/daily", headers={"Authorization": "Bearer good"})
+    assert r.status_code == 200 and store.woke == 1
+    assert seen == [("good", AUD)]  # audience를 반드시 넘겨 검증
+
+
+@pytest.mark.parametrize("token", ["bad", "other-sa", "unverified"])
+def test_job_endpoint_rejects_invalid_or_foreign_oidc_token(oidc, token):
+    (c, store), _ = oidc
+    assert c.post("/internal/jobs/daily", headers={"Authorization": f"Bearer {token}"}).status_code == 401
+    assert store.woke == 0
+
+
+def test_job_endpoint_oidc_disabled_without_config(client, monkeypatch):
+    c, store = client
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value")
+    monkeypatch.delenv("JOB_OIDC_AUDIENCE", raising=False)
+    monkeypatch.delenv("JOB_INVOKER_EMAIL", raising=False)
+    monkeypatch.setattr(main, "_verify_id_token", lambda t, a: {"email": SA, "email_verified": True})
+    assert c.post("/internal/jobs/daily", headers={"Authorization": "Bearer good"}).status_code == 401
+    assert store.woke == 0
+
+
 def test_job_endpoint_needs_database(monkeypatch):
     monkeypatch.setenv("JOB_SECRET", "s3cret-value")
     main.get_job_deps.cache_clear()

@@ -214,11 +214,33 @@ async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depen
             logging.getLogger(__name__).exception("카운터 정산 실패")
 
 
-def require_job_secret(x_job_secret: str = Header(default="")) -> None:
-    """Cloud Scheduler가 보내는 공유 비밀 헤더. JOB_SECRET이 비어 있으면 항상 거절(닫힌 쪽으로)."""
+def _verify_id_token(token: str, audience: str) -> dict:
+    """구글이 서명한 ID 토큰(OIDC)을 검증해 클레임을 돌려준다. 실패하면 ValueError 등."""
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token
+
+    return id_token.verify_oauth2_token(token, google_requests.Request(), audience)
+
+
+def require_job_secret(x_job_secret: str = Header(default=""), authorization: str = Header(default="")) -> None:
+    """매일 작업 인증. ① Cloud Scheduler OIDC 토큰(JOB_OIDC_AUDIENCE·JOB_INVOKER_EMAIL이 둘 다 있을 때만,
+    서명·audience·서비스 계정 이메일 확인) 또는 ② 공유 비밀 헤더 X-Job-Secret(수동 실행·확인용).
+    설정이 비면 그 방식은 꺼진다(닫힌 쪽으로)."""
     secret = os.environ.get("JOB_SECRET", "").strip()  # build_guard와 같은 값
-    if not secret or not hmac.compare_digest(x_job_secret.encode(), secret.encode()):
-        raise HTTPException(401, "unauthorized")
+    if secret and x_job_secret and hmac.compare_digest(x_job_secret.encode(), secret.encode()):
+        return
+    audience = os.environ.get("JOB_OIDC_AUDIENCE", "").strip()
+    invoker = os.environ.get("JOB_INVOKER_EMAIL", "").strip()
+    scheme, _, token = authorization.partition(" ")
+    if audience and invoker and scheme.lower() == "bearer" and token:
+        try:
+            claims = _verify_id_token(token, audience)
+        except Exception as e:  # 토큰 내용은 남기지 않고 종류만
+            logging.getLogger(__name__).warning("매일 작업: OIDC 토큰 검증 실패 (%s)", type(e).__name__)
+            claims = {}
+        if claims.get("email") == invoker and claims.get("email_verified") is True:
+            return
+    raise HTTPException(401, "unauthorized")
 
 
 @lru_cache(maxsize=1)
