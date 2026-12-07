@@ -278,3 +278,26 @@ def test_deep_health_without_database_is_ok():
         assert r.status_code == 200 and r.json() == {"ok": True, "db": "none"}
     finally:
         main.app.dependency_overrides.pop(main.get_db_health, None)
+
+
+def test_deep_health_in_flight_check_does_not_take_a_thread():
+    """확인 중(잠금이 잡힘)에 온 호출은 스레드를 기다리지 않고 직전 결과로 답한다."""
+    calls = []
+    h = main.DbHealth(lambda: calls.append(1))
+    h._lock.acquire()
+    try:
+        assert asyncio.run(h.check()) is False and calls == []
+    finally:
+        h._lock.release()
+    assert asyncio.run(h.check()) is True and calls == [1]
+
+
+def test_deep_health_releases_lock_after_timeout():
+    """시간 초과로 503을 준 뒤에도 확인 스레드가 끝나면 잠금이 풀려 다음 확인이 다시 DB를 본다."""
+    import time as _t
+    clock = Clock()
+    h = main.DbHealth(lambda: _t.sleep(0.3), timeout_s=0.05, clock=clock)
+    assert asyncio.run(h.check()) is False
+    _t.sleep(0.5)
+    assert h._lock.acquire(blocking=False)
+    h._lock.release()

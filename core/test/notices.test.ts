@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CRASH_NOTICE, errorNotice, isOwnScriptError, noticeFor, relaxSuggestions, type RelaxForm } from "../src/notices";
+import { CRASH_NOTICE, errorNotice, isOwnRejection, isOwnScriptError, noticeFor, relaxSuggestions, type RelaxForm } from "../src/notices";
 
 const form: RelaxForm = {
   duration: "half", budget: "low", themes: ["cafe"], lesser_known: "high",
@@ -88,5 +88,12 @@ describe("crash notice (L2)", () => {
     expect(isOwnScriptError({ message: "Script error.", filename: "" }, origin)).toBe(false);
     expect(isOwnScriptError({ message: "boom", filename: `${origin}.evil.example/x.js` }, origin)).toBe(false);
     expect(CRASH_NOTICE).toContain("새로고침");
+    const own = new Error("ours");
+    own.stack = `TypeError: ours\n    at run (${origin}/assets/index-abc.js:1:10)`;
+    expect(isOwnRejection(own, origin)).toBe(true);
+    const maps = new Error("maps");
+    maps.stack = "Error: maps\n    at x (https://maps.googleapis.com/maps-api-v3/api/js/main.js:1:2)";
+    expect(isOwnRejection(maps, origin)).toBe(false);
+    expect(isOwnRejection("plain string", origin)).toBe(false);
   });
 });

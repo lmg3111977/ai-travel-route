@@ -73,3 +73,9 @@ export function isOwnScriptError(ev: { message?: string; filename?: string }, or
   if (!ev.filename) return !!ev.message && ev.message !== "Script error.";
   return ev.filename.startsWith(`${origin}/`);
 }
+
+/** 처리 안 된 Promise 거절이 이 사이트 코드에서 났는지(스택에 이 출처가 있음). 구글 지도·Turnstile 같은
+ * 다른 출처 스크립트의 내부 거절은 안내를 띄우지 않는다. 스택 없는 값(Error가 아님)도 띄우지 않는다. */
+export function isOwnRejection(reason: unknown, origin: string): boolean {
+  return reason instanceof Error && typeof reason.stack === "string" && reason.stack.includes(`${origin}/`);
+}

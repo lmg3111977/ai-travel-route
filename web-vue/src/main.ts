@@ -1,5 +1,5 @@
 import { createApp } from "vue";
-import { CRASH_NOTICE, isOwnScriptError } from "@ai-travel/core";
+import { CRASH_NOTICE, isOwnRejection, isOwnScriptError } from "@ai-travel/core";
 import App from "./App.vue";
 
 /** L2: 예상 못 한 오류 안내. Vue 화면이 깨져도 보이게 Vue 밖(body 맨 위)에 한 번만 만든다. 서버로는 보내지 않는다. */
@@ -25,7 +25,9 @@ function showCrash(err: unknown): void {
 window.addEventListener("error", (e) => {
   if (isOwnScriptError(e, location.origin)) showCrash(e.error ?? e.message);
 });
-window.addEventListener("unhandledrejection", (e) => showCrash(e.reason));
+window.addEventListener("unhandledrejection", (e) => {
+  if (isOwnRejection(e.reason, location.origin)) showCrash(e.reason);
+});
 
 const app = createApp(App);
 app.config.errorHandler = (err, _instance, info) => showCrash({ err, info });

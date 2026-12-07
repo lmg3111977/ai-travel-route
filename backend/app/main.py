@@ -94,6 +94,9 @@ class CatchUnhandled:
             log.exception("처리 안 된 예외 %s %s", scope.get("method"), scope.get("path"))
             if not started:
                 await error_response(500, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요")(scope, receive, send)
+            else:  # 시작된 응답은 닫아 준다(uvicorn이 '응답 미완료'를 또 찍지 않게)
+                with contextlib.suppress(Exception):
+                    await send({"type": "http.response.body", "body": b"", "more_body": False})
 
 
 app = FastAPI(title="AI 여행 루트 API")
@@ -150,7 +153,8 @@ def _db_ping(url: str) -> None:
 
 
 class DbHealth:
-    """DB까지 보는 가동 확인. 결과(성공·실패 모두)를 ttl_s 동안 재사용한다. 확인은 스레드 하나만 동시에 한다."""
+    """DB까지 보는 가동 확인. 결과(성공·실패 모두)를 ttl_s 동안 재사용한다. 확인은 한 번에 하나만:
+    확인 중에 온 호출은 스레드를 잡지 않고 직전 결과로 답한다(DB가 느릴 때 공용 스레드 풀이 차지 않게)."""
 
     def __init__(self, ping, ttl_s: float = DB_HEALTH_TTL_S, timeout_s: float = DB_HEALTH_TIMEOUT_S,
                  clock=time.monotonic) -> None:
@@ -159,9 +163,7 @@ class DbHealth:
         self._ok, self._until = False, float("-inf")
 
     def _check(self) -> bool:
-        with self._lock:
-            if self._clock() < self._until:
-                return self._ok
+        try:  # 잠금은 check()가 잡아 두었다
             try:
                 self._ping()
                 ok = True
@@ -170,10 +172,16 @@ class DbHealth:
                 ok = False
             self._ok, self._until = ok, self._clock() + self.ttl_s
             return ok
+        finally:
+            self._lock.release()
 
     async def check(self) -> bool:
+        if self._clock() < self._until or not self._lock.acquire(blocking=False):
+            return self._ok
+        # 잠금을 잡은 뒤 바로(await 전에) 스레드에 넘긴다: 이 요청이 취소·시간 초과돼도 _check가 돌아 잠금을 푼다
+        fut = asyncio.get_running_loop().run_in_executor(None, self._check)
         try:
-            return await asyncio.wait_for(asyncio.to_thread(self._check), self.timeout_s)
+            return await asyncio.wait_for(asyncio.shield(fut), self.timeout_s)
         except TimeoutError:
             log.warning("deep health: DB 확인 %s초 초과", self.timeout_s)
             return False
@@ -314,7 +322,7 @@ async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depen
         except asyncio.CancelledError:
             pass
         except Exception:
-            logging.getLogger(__name__).exception("카운터 정산 실패")
+            log.exception("카운터 정산 실패 rec %s", finished.get("id"))
 
 
 @app.post("/api/routes/replace", responses={404: {}, 409: {}, 422: {}, 429: {}, 503: {}})
