@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS place (
     price_band       smallint CHECK (price_band BETWEEN 1 AND 3),
     stay_min         smallint CHECK (stay_min > 0),
     closed_days      smallint[] CHECK (closed_days <@ ARRAY[1,2,3,4,5,6,7]::smallint[]),  -- ISO 1=월~7=일
-    enrich_basis     jsonb,                    -- 필드별 'default'|'source'
+    enrich_basis     jsonb,                    -- 필드별 'default'|'source'|'knowledge'(enrich_places, 4_설계 정본)
     origin           text NOT NULL CHECK (origin IN ('mymaps', 'wikivoyage', 'overture')),
     is_community_pick boolean NOT NULL DEFAULT false,
     in_wikivoyage    boolean NOT NULL DEFAULT false,

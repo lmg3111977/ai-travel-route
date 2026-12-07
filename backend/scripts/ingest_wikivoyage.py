@@ -219,7 +219,8 @@ VALUES (%(id)s, %(city)s, %(name_en)s, %(name_ja)s,
 ON CONFLICT (id) DO UPDATE SET
     name_en = EXCLUDED.name_en,
     name_ja = COALESCE(EXCLUDED.name_ja, place.name_ja),
-    area = COALESCE(EXCLUDED.area, place.area),
+    area = CASE WHEN place.enrich_basis ? 'area' THEN place.area
+                ELSE COALESCE(EXCLUDED.area, place.area) END,  -- enrich_places 값은 덮지 않음
     wikidata_qid = COALESCE(EXCLUDED.wikidata_qid, place.wikidata_qid),
     geom = CASE WHEN place.coord_source IS NULL OR place.coord_source = 'wikivoyage'
                 THEN EXCLUDED.geom ELSE place.geom END,

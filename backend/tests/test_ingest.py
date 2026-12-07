@@ -204,6 +204,8 @@ def test_wv_upsert_sql():
     assert "RETURNING COALESCE(merged_into, id)" in sql
     for col in ("theme", "active", "wikivoyage_key", "lesser_known"):
         assert f"{col} = EXCLUDED" not in sql, col    # enrich·병합 결과를 덮지 않음
+    # enrich_places가 채운 area(근거가 enrich_basis에 있음)는 재적재가 덮지 않음
+    assert "WHEN place.enrich_basis ? 'area' THEN place.area" in sql
     tsql = " ".join(wv.UPSERT_TEXT_SQL.split())
     assert "ON CONFLICT (place_id, source, lang) DO UPDATE" in tsql
 
