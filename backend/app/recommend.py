@@ -1,0 +1,118 @@
+"""1차 추천 규칙(4_설계 정본 1·2·4·8번)의 순수 함수. DB·네트워크 없이 시험한다."""
+import math
+import random
+import re
+from collections.abc import Sequence
+
+from app.contract import RouteRequest
+from app.repo import CityInfo, PlaceRow
+
+RADIUS_M = {"half": 3000, "full": 6000}          # [조정] 출발 지점에서 직선거리
+MAX_BAND = {"low": 1, "mid": 2, "high": 3}
+LESSER_KNOWN_QUOTA = {"low": 4, "mid": 10, "high": 14}
+CANDIDATE_COUNT = 20
+MIN_CANDIDATES = 12
+FALLBACK_COUNT = {"half": 4, "full": 6}          # [제안] AI 없는 대체의 장소 수(정본 개수 범위 안)
+SPARE_COUNT = 2
+DEFAULT_STAY = {"sight": 60, "food": 60, "cafe": 40}
+STAY_RANGE = (15, 240)
+THEME_KO = {"sight": "관광지", "food": "맛집", "cafe": "카페"}
+INTRO_MAX = 120
+# A-5: AI 소개에 연도·가격·숫자 같은 사실 주장이 있으면 버리고 템플릿을 쓴다
+_FACT_RE = re.compile(r"[0-9０-９¥￥$€₩円]")  # "원"·"엔"은 공원·이벤트엔처럼 흔해서 넣지 않음
+
+
+class NotEnoughCandidates(Exception):
+    pass
+
+
+def distance_m(a: dict | tuple, b: dict | tuple) -> float:
+    lat1, lng1 = (a["lat"], a["lng"]) if isinstance(a, dict) else a
+    lat2, lng2 = (b["lat"], b["lng"]) if isinstance(b, dict) else b
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6_371_000 * math.asin(math.sqrt(h))
+
+
+def closed_unknown(row: PlaceRow) -> bool:
+    return row.closed_days is None
+
+
+def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo) -> list[PlaceRow]:
+    """정본 1번. 저장소가 이미 city·active·좌표 있음으로 거른 행을 받는다."""
+    weekday = req.trip_date.isoweekday()
+    start = city.start_points[req.start_point]
+    radius = RADIUS_M[req.duration]
+    max_band = MAX_BAND[req.budget]
+    return [
+        r for r in rows
+        if r.theme in req.themes
+        and (r.closed_days is None or weekday not in r.closed_days)
+        and (r.price_band is None or r.price_band <= max_band)
+        and distance_m(start, (r.lat, r.lng)) <= radius
+    ]
+
+
+def _split(total: int, k: int) -> list[int]:
+    """total을 k칸으로 나누고 나머지는 앞 칸부터."""
+    return [total // k + (1 if i < total % k else 0) for i in range(k)]
+
+
+def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.Random) -> list[PlaceRow]:
+    """정본 2번. 덜 알려진 곳 몫 × 테마 칸으로 seed 무작위 뽑기, 모자란 칸은 같은 묶음 → 아무 데서 채움.
+    돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체는 이 순서의 앞쪽을 쓴다."""
+    if len(pool) < MIN_CANDIDATES:
+        raise NotEnoughCandidates(len(pool))
+    shuffled = list(pool)
+    rng.shuffle(shuffled)
+    themes = list(req.themes)
+    quota = min(LESSER_KNOWN_QUOTA[req.lesser_known], CANDIDATE_COUNT)
+    chosen: dict[str, list[PlaceRow]] = {t: [] for t in themes}
+    used: set[str] = set()
+
+    def take(pred, n: int) -> int:
+        got = 0
+        for r in shuffled:
+            if got >= n:
+                break
+            if r.id not in used and pred(r):
+                used.add(r.id)
+                chosen[r.theme].append(r)
+                got += 1
+        return got
+
+    for is_lk, size in ((True, quota), (False, CANDIDATE_COUNT - quota)):
+        short = 0
+        for theme, n in zip(themes, _split(size, len(themes))):
+            short += n - take(lambda r, t=theme: r.lesser_known == is_lk and r.theme == t, n)
+        if short:
+            take(lambda r: r.lesser_known == is_lk, short)
+    take(lambda r: True, CANDIDATE_COUNT - len(used))
+
+    ordered: list[PlaceRow] = []
+    lists = [chosen[t] for t in themes]
+    for i in range(max(len(x) for x in lists)):
+        ordered.extend(x[i] for x in lists if i < len(x))
+    return ordered
+
+
+def fallback_picks(cands: Sequence[PlaceRow], duration: str) -> tuple[list[PlaceRow], list[PlaceRow]]:
+    n = FALLBACK_COUNT[duration]
+    return list(cands[:n]), list(cands[n:n + SPARE_COUNT])
+
+
+def template_intro(row: PlaceRow) -> str:
+    theme = THEME_KO[row.theme]
+    return f"{theme} · {row.area}의 {row.name_ko}" if row.area else f"{theme} · {row.name_ko}"
+
+
+def acceptable_intro(text: str) -> bool:
+    text = text.strip()
+    return 0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text)
+
+
+def stay_minutes(row: PlaceRow, ai_value: int | None) -> int:
+    if isinstance(ai_value, int) and STAY_RANGE[0] <= ai_value <= STAY_RANGE[1]:
+        return ai_value
+    return row.stay_min or DEFAULT_STAY[row.theme]

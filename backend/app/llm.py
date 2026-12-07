@@ -202,6 +202,41 @@ class FakeLLM:
         self.last_stop_reason = rec.get("stop_reason")
 
 
+class PromptFakeLLM:
+    """프롬프트의 후보·개수를 읽어 늘 유효한 답을 만드는 가짜(개발 서버·--fake 측정용, 네트워크 없음).
+    같은 프롬프트면 같은 답(crc32 시드), 후보가 바뀌면 고르는 곳도 바뀐다. 소개 문장에 숫자를 넣지 않는다."""
+
+    INTROS = ["천천히 둘러보기 좋은 곳이에요.", "현지 분위기를 느끼기 좋은 곳이에요.",
+              "잠깐 쉬어 가기 좋은 곳이에요.", "걷다가 들르기 좋은 곳이에요."]
+
+    def __init__(self, chunk_delay_s: float = 0.0) -> None:
+        self._delay = chunk_delay_s
+        self.last_usage: dict | None = None
+        self.last_stop_reason: str | None = None
+
+    def answer(self, user: str) -> dict:
+        import random
+        import zlib
+
+        aliases = [json.loads(line)["alias"] for line in user.splitlines() if line.startswith('{"alias"')]
+        duration = json.loads(user.splitlines()[0].removeprefix("조건: "))["duration"]
+        lo, hi = PICK_RANGE[duration]
+        rng = random.Random(zlib.crc32(user.encode("utf-8")))
+        chosen = rng.sample(aliases, min(len(aliases), rng.randint(lo, hi) + SPARE_COUNT))
+        picks, spares = chosen[:-SPARE_COUNT], chosen[-SPARE_COUNT:]
+        return {"picks": [{"alias": a, "stay_min": rng.choice([40, 60, 90]), "intro": rng.choice(self.INTROS)}
+                          for a in picks], "spares": spares}
+
+    async def stream(self, model: ModelConfig, system: str, user: str) -> AsyncIterator[str]:
+        text = json.dumps(self.answer(user), ensure_ascii=False)
+        for i in range(0, len(text), 40):
+            if self._delay:
+                await asyncio.sleep(self._delay)
+            yield text[i:i + 40]
+        self.last_usage = {"input_tokens": 0, "output_tokens": 0}
+        self.last_stop_reason = "end_turn"
+
+
 class AnthropicLLM:
     """실제 Claude 호출. 유료라 민규 승인 후에만 쓴다(LLM_MODE=live)."""
 
@@ -235,10 +270,11 @@ class AnthropicLLM:
         self.last_stop_reason = final.stop_reason
 
 
-def get_llm(env=os.environ) -> FakeLLM | AnthropicLLM:
+def get_llm(env=os.environ) -> PromptFakeLLM | AnthropicLLM:
     mode = env.get("LLM_MODE", "fake")
     if mode == "fake":
-        return FakeLLM([SAMPLE_FIXTURE])
+        # 녹화 응답은 별칭이 고정이라 반나절(3~4곳)·후보 20곳 미만에서 늘 대체로 빠진다 → 프롬프트를 읽는 가짜
+        return PromptFakeLLM(chunk_delay_s=0.15)
     if mode == "live":
         return AnthropicLLM()
     raise ValueError(f"LLM_MODE must be fake or live, got {mode!r}")

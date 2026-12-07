@@ -1,0 +1,64 @@
+import type { ErrorCode, Leg, Place, RouteEvent } from "./contract";
+
+export type StageName = Extract<RouteEvent, { type: "stage" }>["name"];
+export type Intro = Extract<RouteEvent, { type: "intro" }>;
+
+/** 서버 단계 순서와 화면 문구(피치의 한국어 단계명, 문구는 프론트가 정함). */
+export const STAGES: StageName[] = ["filtering", "selecting", "checking", "routing", "writing"];
+const STAGE_LABELS: Record<StageName, string> = {
+  filtering: "조건에 맞는 장소 찾는 중",
+  selecting: "AI가 장소 고르는 중",
+  checking: "영업 여부 확인 중",
+  routing: "동선 짜는 중",
+  writing: "소개 쓰는 중",
+};
+export const stageLabel = (s: StageName) => STAGE_LABELS[s];
+
+export interface RouteState {
+  phase: "waiting" | "done" | "error";
+  recId: string | null;
+  stage: StageName | null;
+  places: Place[]; // 지금 루트에 있는 장소(route가 오면 방문 순서)
+  removed: { id: string; name_ko: string; reason: "closed" | "time" }[];
+  legs: Leg[];
+  timeline: { id: string; arrive: string; depart: string }[];
+  intros: Record<string, Intro>;
+  fallback: boolean;
+  error: { code: ErrorCode; hint: string } | null;
+}
+
+export function initialRouteState(): RouteState {
+  return { phase: "waiting", recId: null, stage: null, places: [], removed: [], legs: [], timeline: [],
+    intros: {}, fallback: false, error: null };
+}
+
+/** SSE 이벤트 → 화면 상태(D-017: Vue·React가 같이 쓰는 순수 함수, 이전 상태를 바꾸지 않음). */
+export function reduceRoute(s: RouteState, e: RouteEvent): RouteState {
+  switch (e.type) {
+    case "accepted":
+      return { ...s, recId: e.rec_id };
+    case "stage":
+      return { ...s, stage: e.name };
+    case "place":
+      return { ...s, places: [...s.places, e] };
+    case "place_removed": {
+      const gone = s.places.find((p) => p.id === e.id);
+      return {
+        ...s,
+        places: s.places.filter((p) => p.id !== e.id),
+        removed: [...s.removed, { id: e.id, name_ko: gone?.name_ko ?? e.id, reason: e.reason }],
+      };
+    }
+    case "route": {
+      const byId = new Map(s.places.map((p) => [p.id, p]));
+      const ordered = e.order.map((id) => byId.get(id)).filter((p): p is Place => !!p);
+      return { ...s, places: ordered, legs: e.legs, timeline: e.timeline };
+    }
+    case "intro":
+      return { ...s, intros: { ...s.intros, [e.id]: e } };
+    case "done":
+      return { ...s, phase: "done", fallback: e.fallback };
+    case "error":
+      return { ...s, phase: "error", error: { code: e.code, hint: e.hint } };
+  }
+}

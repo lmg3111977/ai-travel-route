@@ -67,6 +67,19 @@ class RouteRequest(BaseModel):
         return v
 
 
+class LatLng(BaseModel):
+    lat: float
+    lng: float
+
+
+class City(BaseModel):
+    """GET /api/cities 항목: 도시 목록·지도 범위·출발 지점 후보."""
+    code: str
+    name_ko: str
+    bbox: dict[str, float]            # min_lat·max_lat·min_lng·max_lng
+    start_points: dict[str, LatLng]   # namba·umeda
+
+
 class ErrorCode(StrEnum):
     RATE_LIMITED = "RATE_LIMITED"            # 429, 스트림 열기 전
     DAILY_CAP = "DAILY_CAP"                  # 429, 스트림 열기 전
