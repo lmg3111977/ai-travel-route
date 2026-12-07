@@ -9,6 +9,8 @@
    구글 카운터(`google:place`)에 한 건씩 잡고, 남은 몫이 없거나 전체 시간 예산(JOB_BUDGET_S)을 넘기면 멈춘다.
    404는 캐시 삭제, 그 밖의 오류는 재조회만 멈춘다. 30일 넘은 행은 재조회하지 못했으면 지운다(30일 넘게 두지 않음).
 4. 오래된 rate_limit 행 정리.
+5. rec_log 보존 30일(L3b, D-057): 만든 지 30일 넘은 행(is_test 포함)을 지운다. 정확히 30일은 남긴다.
+   바꾸기(R2b)는 24시간 안, R4 운영 지표는 기본 7일 안 행만 읽어 겹치지 않는다.
 지워진 overdue 행이 있거나 끝난 뒤에도 캐시 없는 활성 장소가 남으면 needs_attention → 엔드포인트가 502로 답해
 Cloud Scheduler 실패로 보인다(다음 날 작업이 ①부터 다시 받는다).
 대상 계산(refresh_targets)과 SQL 일부는 scripts/expire_cache.py(손으로 돌리는 끝 기준 검사)와 같이 쓴다.
@@ -29,6 +31,7 @@ JOB_REFRESH_LIMIT = 20   # [제안] 하루 재조회 상한(27~30일 사이 3일
 JOB_REFRESH_KEY = "job:refresh"  # 하루 상한 카운터(LA 자정, google:place와 같은 창)
 JOB_BUDGET_S = 90.0      # [제안] 재조회 전체 시간 예산(Scheduler attempt-deadline 120초 안)
 RATE_LIMIT_KEEP_DAYS = 2
+REC_LOG_KEEP_DAYS = 30   # D-057 민규 결정(최소 24시간 — 바꾸기 R2b — 이고 R4 집계 기간 이상)
 
 DETAILS_URL = "https://places.googleapis.com/v1/places/{pid}"
 MASK_DETAILS = "id,location"  # Place Details Essentials
@@ -61,6 +64,7 @@ UPDATE mymaps_row SET lat = NULL, lng = NULL
 WHERE (lat IS NOT NULL OR lng IS NOT NULL) AND retrieved_at + interval '30 days' <= now()
 """
 PURGE_RATE_LIMIT_SQL = "DELETE FROM rate_limit WHERE window_start < %s"
+PURGE_REC_LOG_SQL = "DELETE FROM rec_log WHERE created_at < %s"
 
 
 def refresh_targets(cache_rows, now):
@@ -104,6 +108,7 @@ class JobStore(Protocol):
     def upsert_cache(self, gid: str, lat: float, lng: float) -> None: ...
     def delete_cache(self, gids: list[str]) -> None: ...
     def purge_rate_limit(self, before: datetime) -> int: ...
+    def purge_rec_log(self, before: datetime) -> int: ...
 
 
 class DbJobStore:
@@ -147,6 +152,10 @@ class DbJobStore:
     def purge_rate_limit(self, before) -> int:
         with self._connect() as conn:
             return conn.execute(PURGE_RATE_LIMIT_SQL, (before,)).rowcount
+
+    def purge_rec_log(self, before) -> int:
+        with self._connect() as conn:
+            return conn.execute(PURGE_REC_LOG_SQL, (before,)).rowcount
 
 
 def needs_attention(result: dict) -> bool:
@@ -208,7 +217,8 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     await t(store.delete_cache, deletes)
     missing_left = len(await t(store.missing_place_ids))
     purged = await t(store.purge_rate_limit, now - timedelta(days=RATE_LIMIT_KEEP_DAYS))
+    rec_purged = await t(store.purge_rec_log, now - timedelta(days=REC_LOG_KEEP_DAYS))
     return {"places_active": active, "pins_nulled": nulled, "refresh_due": len(targets["refresh"]),
             "missing": len(missing), "refreshed": len(refreshed), "deleted": len(deletes),
             "overdue_dropped": len(dropped), "missing_left": missing_left, "gone": gone, "stopped": stopped,
-            "rate_limit_purged": purged}
+            "rate_limit_purged": purged, "rec_log_purged": rec_purged}

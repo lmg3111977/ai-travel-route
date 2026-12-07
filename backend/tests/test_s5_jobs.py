@@ -21,6 +21,7 @@ class FakeStore:
         self.woke = 0
         self.updates, self.deletes = [], []
         self.purged_before = None
+        self.rec_logs = []   # rec_log.created_at 목록
 
     @property
     def saved(self):
@@ -55,6 +56,12 @@ class FakeStore:
     def purge_rate_limit(self, before):
         self.purged_before = before
         return 7
+
+    def purge_rec_log(self, before):   # DbJobStore와 같은 비교(created_at < before)
+        self.rec_purged_before = before
+        old = [r for r in self.rec_logs if r < before]
+        self.rec_logs = [r for r in self.rec_logs if not r < before]
+        return len(old)
 
 
 class FakeLocator:
@@ -95,6 +102,7 @@ def test_daily_job_wakes_db_refreshes_and_deletes():
     assert deletes == ["due1"]                           # 구글에서 사라진 장소는 캐시 삭제
     assert store.purged_before == NOW - timedelta(days=jobs.RATE_LIMIT_KEEP_DAYS)
     assert out["rate_limit_purged"] == 7
+    assert out["rec_log_purged"] == 0
     assert not jobs.needs_attention(out)
 
 
@@ -372,3 +380,31 @@ def test_google_404_for_missing_place_is_named_in_result():
     store = FakeStore(cache(n_due=0), missing=["closed_shop"])
     out = run(store, FakeLocator(gone={"closed_shop"}), place_cap=150)
     assert out["gone"] == ["closed_shop"] and out["missing_left"] == 1  # 사람이 장소를 비활성으로 바꿔야 함
+
+
+# ---------- rec_log 보존 30일(L3b, D-057) ----------
+
+def test_rec_log_older_than_30_days_is_deleted_exactly_30_kept():
+    """경계: 만든 지 정확히 30일은 남기고, 30일을 1초라도 넘으면 지운다."""
+    store = FakeStore(cache(n_due=0))
+    store.rec_logs = [days_ago(1), days_ago(29), days_ago(30), days_ago(30) - timedelta(seconds=1), days_ago(45)]
+    out = run(store, FakeLocator(), place_cap=150)
+    assert store.rec_purged_before == NOW - timedelta(days=30)
+    assert out["rec_log_purged"] == 2
+    assert store.rec_logs == [days_ago(1), days_ago(29), days_ago(30)]
+    assert not jobs.needs_attention(out)  # 지운 건수는 정상 작업(실패로 보지 않음)
+
+
+def test_rec_log_purge_sql_is_strict_and_covers_test_rows():
+    assert jobs.REC_LOG_KEEP_DAYS == 30
+    sql = " ".join(jobs.PURGE_REC_LOG_SQL.split())
+    assert sql == "DELETE FROM rec_log WHERE created_at < %s"  # 정확히 30일은 남김, is_test 행도 같은 기간
+
+
+def test_rec_log_keep_covers_replace_and_ops_window():
+    """바꾸기(R2b)는 24시간 안 rec_log를 읽고, R4 운영 지표는 기본 7일을 읽는다 → 보존 기간이 둘보다 길어야 한다."""
+    from app import repo
+
+    keep = timedelta(days=jobs.REC_LOG_KEEP_DAYS)
+    assert keep > repo.REC_REPLACE_TTL
+    assert keep >= timedelta(days=7)

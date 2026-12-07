@@ -28,17 +28,19 @@ ov = load("ingest_overture")
 # ---------- 공통 ----------
 
 def test_bbox_matches_schema_seed():
-    sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
+    sql = (BACKEND / "migrations" / "0001_baseline.sql").read_text(encoding="utf-8")
     b = common.OSAKA_BBOX
     for key in ("min_lat", "max_lat", "min_lng", "max_lng"):
         assert re.search(rf'"{key}"\s*:\s*{b[key]}\b', sql), key
 
 
 def test_schema_locks_out_data_api_roles():
-    """L1: Supabase Data API 롤(anon·authenticated)은 어떤 테이블도 못 쓰게. 서버 롤 postgres는 bypassrls라 영향 없음."""
-    sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
-    tables = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", sql)
-    assert len(tables) == 8  # R5에서 station 추가
+    """L1: Supabase Data API 롤(anon·authenticated)은 어떤 테이블도 못 쓰게. 서버 롤 postgres는 bypassrls라 영향 없음.
+    변경 파일 전부와 적용 기록 표(apply_schema.BOOTSTRAP_SQL)를 함께 본다 — 새 번호 파일의 표도 RLS를 켜야 한다."""
+    sql = load("apply_schema").BOOTSTRAP_SQL + "\n".join(
+        p.read_text(encoding="utf-8") for p in sorted((BACKEND / "migrations").glob("*.sql")))
+    tables = re.findall(r"CREATE TABLE (?:IF NOT EXISTS )?(\w+)", sql)
+    assert len(tables) >= 9  # 기준선 8(R5에서 station) + schema_migrations
     for t in tables:
         assert f"ALTER TABLE {t} ENABLE ROW LEVEL SECURITY;" in sql, t
     roles = "anon, authenticated, service_role"  # service_role도 이 서비스는 쓰지 않는다(키 유출 대비)
@@ -300,7 +302,7 @@ UMEDA = common.START_POINTS["umeda"]
 
 def test_start_points_match_schema_seed():
     import json
-    sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
+    sql = (BACKEND / "migrations" / "0001_baseline.sql").read_text(encoding="utf-8")
     seed = re.search(r"'(\{\"namba\".*?\}\})'", sql).group(1)
     assert json.loads(seed) == common.START_POINTS
 

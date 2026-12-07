@@ -32,7 +32,7 @@ def new_rec_id() -> str:
     return str(uuid.UUID(bytes=bytes(b)))
 
 
-# 장소 id(schema.sql place.id CHECK 'pl\_%'): 적재 스크립트는 pl_<출처>_<sha1 16자>, fixture는 pl_fx_NN
+# 장소 id(migrations/0001_baseline.sql place.id CHECK 'pl\_%'): 적재 스크립트는 pl_<출처>_<sha1 16자>, fixture는 pl_fx_NN
 PlaceId = Annotated[str, StringConstraints(pattern=r"^pl_[A-Za-z0-9_]{1,60}$")]
 EXCLUDE_MAX = 40  # R2: 브라우저가 모아 보내는 "이미 본 장소" 상한
 
