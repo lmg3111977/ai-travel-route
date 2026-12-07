@@ -16,7 +16,12 @@ _TRAIL_AP = re.compile(r"\s*(AM|PM|am|pm|a\.m\.|p\.m\.)(?![A-Za-z])")  # '2:30 P
 _BARE = re.compile(rf"(?:(?P<ap>{_AP})\s*)?(?P<h>\d{{1,2}})")  # '10~12시'의 앞 숫자
 _RANGE_SEP = re.compile(r"\s*[~\-–〜～]\s*")
 _LEAD = re.compile(r"^\s*(?:\d{1,2}[.)]\s+|[-*•·▶►]\s*)?")
-_PLACE_TRIM = re.compile(r"^[\s\-–~:|>·▶►→]+")
+_PLACE_TRIM = re.compile(r"^[\s\-–—~:|｜>·▶►→]+")
+# 시각 바로 뒤에 오면 문장 속 시각("10시 이후 …", "9시에 …", "13:00, …")이라 일정 줄이 아님
+_PROSE_WORDS = {"이후", "이후에", "이후로", "전후", "전후로", "이전", "전", "전에", "후", "후에", "무렵", "무렵에",
+                "무렵에는", "즈음", "정도", "쯤", "쯤에", "경", "까지", "까지가", "까지는", "부터", "부터는", "에서",
+                "에", "에는", "에도", "는", "은", "이", "가", "을", "를", "의", "도", "꺼"}
+_APPROX = re.compile(r"^(?:(?:전후|쯤|경|무렵|즈음)\s*[\-–—~:|｜>·▶►→]+\s*|경\s+)")
 IMAGE_MAX = 5_000_000
 
 
@@ -103,6 +108,12 @@ def extract_from_text(text: str) -> list[dict]:
             continue
         start, end, pos = span
         place = _PLACE_TRIM.sub("", line[pos:]).strip()
+        place = _APPROX.sub("", place)  # '11시 전후 — 체크아웃'·'10시경 가짜성'은 일정 줄
+        if end is not None:
+            place = re.sub(r"^까지\s+", "", place)  # '10:00~12:00까지 가짜성'
+        head = re.match(r"[^\s,.]*", place)[0]
+        if place[:1] in ",.)" or head in _PROSE_WORDS:  # 문장 속 시각("10시 이후 …", "9시에 …")
+            continue
         if 1 <= len(place) <= 60:
             rows.append({"order": len(rows) + 1, "start_min": start, "end_min": end, "place_text": place})
     return rows if len(rows) >= 3 else []

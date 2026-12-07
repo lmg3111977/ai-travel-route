@@ -1,5 +1,6 @@
 """일정표 행 → 우리 장소 매칭 → 장소별 체류 시간 통계(명시 체류·다음 일정까지 간격)."""
 import json
+import re
 import statistics
 from pathlib import Path
 
@@ -30,25 +31,56 @@ def _compact(text: str) -> str:
     return normalize(text or "").replace(" ", "")
 
 
-def match_place(place_text: str, places: list[dict]):
-    """① 이름(한·일, 2자 이상)이 글에 들어 있고 글의 60% 이상을 덮으면 가장 긴 이름
-    ② 아니면 name_score 최고점이 92 이상이고 2위보다 8점 이상 높을 때 ③ 아니면 None."""
-    text = _compact(place_text)
-    best, best_len = None, 0
+_SEG_SPLIT = re.compile(r"[&/·,+()（）\[\]]|\s-\s")
+# 낱말일 때만 지움('대관람차'의 '관람'은 그대로)
+_ACTIVITY = re.compile(r"(?<!\S)(?:구경|산책|쇼핑|관람|야경|이동|도착|출발|방문|투어|타기|탑승|체험|점심|저녁|아침|식사|먹기|복귀|보기)"
+                       r"(?!\S)")
+# 조각 뒤에 이 꼬리만 붙은 이름은 같은 곳("센니치마에 도구야스지" = …상점가). '카페·스시' 같은 가게 꼬리는 제외
+_PLACE_TAIL = ("상점가", "공원", "시장", "거리", "골목", "신사", "타워", "빌딩", "전망대", "정원", "박물관", "미술관", "商店街", "公園", "市場")
+
+
+def _match_segment(seg: str, places: list[dict]):
+    """조각 하나: ① 이름이 조각에 들어 있고 조각의 60% 이상을 덮으면 가장 긴 이름
+    ② 아니면 이름이 '조각(3자 이상) + 장소 꼬리(상점가·공원 …)'인 장소가 하나뿐이면 그 장소
+    ③ 아니면 name_score 최고점이 92 이상이고 2위보다 8점 이상 높을 때 ④ 아니면 None."""
+    text = _compact(seg)
+    best, best_len, partial = None, 0, set()
     for p in places:
         for name in (p.get("name_ko"), p.get("name_ja")):
             n = _compact(name)
-            if len(n) >= 2 and n in text and len(n) >= COVER * len(text) and len(n) > best_len:
+            if len(n) < 2:
+                continue
+            if n in text and len(n) >= COVER * len(text) and len(n) > best_len:
                 best, best_len = p["id"], len(n)
+            elif len(text) >= 3 and n.startswith(text) and n[len(text):] in _PLACE_TAIL:
+                partial.add(p["id"])
     if best:
         return best
-    scored = sorted(((name_score([place_text], [p.get("name_ko"), p.get("name_ja"), p.get("name_en")]), p["id"])
+    if partial:
+        return partial.pop() if len(partial) == 1 else None
+    scored = sorted(((name_score([seg], [p.get("name_ko"), p.get("name_ja"), p.get("name_en")]), p["id"])
                      for p in places), reverse=True)
     if not scored or scored[0][0] < FUZZY_MIN:
         return None
     if len(scored) > 1 and scored[0][0] - scored[1][0] < FUZZY_MARGIN:
         return None
     return scored[0][1]
+
+
+def match_place(place_text: str, places: list[dict]):
+    """일정 줄을 &·/·괄호 등으로 나누고 활동어(구경·산책 …)를 뺀 조각마다 매칭한다.
+    서로 다른 장소가 둘 이상 걸리면 어느 쪽 체류인지 모르므로 None. '→'가 있으면 이동 줄이라 None."""
+    if "→" in (place_text or ""):
+        return None
+    found = set()
+    text = re.sub(r"[(（\[][^)）\]]*[)）\]]", " ", place_text or "")  # 괄호 속은 메모('도톤보리 근처'·'도보 10분')
+    for seg in _SEG_SPLIT.split(text):
+        seg = re.sub(r"\s+", " ", _ACTIVITY.sub(" ", seg)).strip()
+        if _compact(seg):
+            hit = _match_segment(seg, places)
+            if hit:
+                found.add(hit)
+    return found.pop() if len(found) == 1 else None
 
 
 def day_numbers(starts: list) -> list[int]:

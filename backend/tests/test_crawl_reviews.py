@@ -306,6 +306,16 @@ def test_parse_time(text, expected):
     assert te.parse_time(text) == expected
 
 
+def test_extract_from_text_drops_prose_times():
+    """본문 속 '10시 이후 …', '9시에 …' 같은 문장은 일정 줄이 아니다."""
+    prose = "10시 이후 출국편에 맞춘 예시\n11시 전후로 출발\n12시에 도착했다\n13:00, 입장료는 2000엔\n14시쯤 공원"
+    assert te.extract_from_text(prose) == []
+    mixed = "14:00｜가짜성 산책\n15:00 — 가상 시장\n16시 전후 — 가짜 공원\n17:00 가짜 타워\n18시 이후 자유"
+    assert [r["place_text"] for r in te.extract_from_text(mixed)] == ["가짜성 산책", "가상 시장", "가짜 공원", "가짜 타워"]
+    approx = "10시경 가짜성\n11:00~12:00까지 가상 시장\n13시 가짜 타워"
+    assert [r["place_text"] for r in te.extract_from_text(approx)] == ["가짜성", "가상 시장", "가짜 타워"]
+
+
 def test_extract_from_text_forms_and_threshold():
     text = "\n".join(["가짜섬 여행 첫날", "1. 10:00 가짜성", "10:00~11:30 가짜성 천수각", "오전 10시 - 가상 시장",
                       "오후 2시", "14:30 | 가짜 타워", "x" * 10])
@@ -396,6 +406,23 @@ def test_match_place_substring_needs_60_percent_cover():
     assert ss.match_place("가상 시장 옆 타코야키 가게", PLACES) is None  # 이름이 글의 60% 미만 → 다른 가게
     assert ss.match_place("偽城公園", PLACES) is None  # 2/4 = 50%
     assert ss.match_place("숙소 체크인", PLACES) is None  # 한 글자 이름("가")은 부분 일치 안 씀
+
+
+def test_match_place_real_itinerary_lines():
+    """실제 블로그 일정 줄 꼴: 활동어(구경·산책·야경…) 빼기, &·괄호로 나누기, 짧게 쓴 이름(역방향 포함)."""
+    places = PLACES + [{"id": "p7", "name_ko": "가짜 도구야스지 상점가", "name_ja": None, "name_en": None}]
+    assert ss.match_place("가짜성 야경 산책", places) == "p1"
+    assert ss.match_place("가짜성 구경 & 놀잇배", places) == "p1"
+    assert ss.match_place("가짜 전망대 구경 (도보 10분)", places) == "p5"
+    assert ss.match_place("가짜 도구야스지", places) == "p7"  # 이름 = 줄 + 장소 꼬리(상점가)
+    assert ss.match_place("가짜성 & 가상 시장", places) is None  # 두 장소면 체류를 나눌 수 없음
+    assert ss.match_place("가상 시장 옆 타코야키 가게", places) is None  # 다른 가게는 여전히 안 맞춤
+    assert ss.match_place("가짜성 → 호텔", places) is None  # 이동 줄
+    assert ss.match_place("숙소 (가짜성 근처) 체크인", places) is None  # 괄호 속은 메모
+    shops = places + [{"id": "p8", "name_ko": "가짜 파크스 카페", "name_ja": None, "name_en": None},
+                      {"id": "p9", "name_ko": "가짜 대관람차", "name_ja": None, "name_en": None}]
+    assert ss.match_place("가짜 파크스 쇼핑", shops) is None  # 쇼핑몰 줄이 그 안 카페로 가지 않음
+    assert ss.match_place("가짜 대관람차", shops) == "p9"  # 이름 속 '관람'은 활동어로 지우지 않음
 
 
 def test_match_place_fuzzy_needs_92_and_margin_8():
@@ -500,6 +527,16 @@ def test_cli_extract_skips_images_without_live(tmp_path, capsys):
     assert "이미지 2장 건너뜀" in capsys.readouterr().out
 
 
+def test_cli_extract_reextracts_text_but_keeps_image_records(tmp_path):
+    _raw_post(tmp_path, "u", "1", 1)
+    img = {"post": "u_1", "source": "image", "file": "img_01.png", "is_timetable": False, "unreadable": False,
+           "rows": []}
+    _write_extract(tmp_path, [{"post": "u_1", "source": "text", "rows": []}, img])
+    assert crawl_reviews.main(_dirs(tmp_path) + ["extract"]) == 0
+    recs = _read_extract(tmp_path)
+    assert len(recs) == 2 and len(recs[0]["rows"]) == 3 and recs[1] == img
+
+
 @pytest.mark.parametrize("extra", [["--max-images", "5"], ["--max-usd", "1"],
                                    ["--max-images", "0", "--max-usd", "1"], ["--max-images", "5", "--max-usd", "0"]])
 def test_cli_extract_live_requires_both_caps(tmp_path, monkeypatch, extra):
@@ -597,7 +634,7 @@ def test_cli_extract_image_error_stops_images_but_keeps_results(tmp_path, monkey
     assert len(client.calls) == 2  # 실패한 호출도 세고, 그 뒤 이미지는 부르지 않음
     recs = _read_extract(tmp_path)
     assert [(r["post"], r["source"], r.get("file")) for r in recs] == [
-        ("u_1", "text", None), ("u_1", "image", "img_01.png"), ("v_2", "text", None)]  # 글 추출은 계속
+        ("u_1", "text", None), ("v_2", "text", None), ("u_1", "image", "img_01.png")]  # 글 추출은 계속
     out = capsys.readouterr().out
     assert "RuntimeError" in out and "secret detail" not in out and "호출 2회" in out
 
@@ -635,6 +672,27 @@ def test_cli_extract_400_is_not_recorded_and_stops_images(tmp_path, monkeypatch)
     assert crawl_reviews.main(args) == 0
     assert len(client.calls) == 1
     assert [r["source"] for r in _read_extract(tmp_path)] == ["text"]
+
+
+def test_cli_extract_images_round_robin_across_posts(tmp_path, monkeypatch):
+    """상한이 작아도 여러 글의 이미지를 고루 읽는다(앞 글 이미지만 읽지 않게)."""
+    client = te.FakeImageClient(CANNED)
+    monkeypatch.setattr(crawl_reviews, "_live_client", lambda: client)
+    _raw_post(tmp_path, "u", "1", 3)
+    _raw_post(tmp_path, "v", "2", 3)
+    assert crawl_reviews.main(_dirs(tmp_path) + ["extract", "--live-images", "--max-images", "2",
+                                                 "--max-usd", "1"]) == 0
+    assert sorted((r["post"], r["file"]) for r in _read_extract(tmp_path) if r["source"] == "image") == [
+        ("u_1", "img_01.png"), ("v_2", "img_01.png")]
+
+
+def test_cli_stats_ignores_image_with_fewer_than_3_rows(tmp_path):
+    (tmp_path / "out").mkdir(parents=True, exist_ok=True)
+    rec = {"post": "a_1", "source": "image", "file": "img_01.png", "is_timetable": True, "unreadable": False,
+           "rows": [{"order": 1, "start_min": 600, "end_min": 690, "place_text": "오사카성"}]}  # fixture에 있는 이름
+    (tmp_path / "out" / "extract.jsonl").write_text(json.dumps(rec, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert crawl_reviews.main(_dirs(tmp_path) + ["stats"]) == 0
+    assert json.loads((tmp_path / "out" / "stay_stats.json").read_text(encoding="utf-8")) == {}
 
 
 def test_cli_extract_writes_results_even_on_interrupt(tmp_path, monkeypatch):

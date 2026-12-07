@@ -171,56 +171,65 @@ def cmd_extract(a, out: Path, raw: Path) -> int:
         return 1
     client = _live_client() if a.live_images else None
     model = te.MODELS["haiku"]
-    records = _read_jsonl(out / "extract.jsonl")  # 사실 파일: 있던 줄은 그대로 두고 새 것만 더함
-    done_text = {r["post"] for r in records if r["source"] == "text"}
+    records = _read_jsonl(out / "extract.jsonl")  # 사실 파일: 이미지 기록은 그대로 두고 새 것만 더함
+    text_at = {r["post"]: i for i, r in enumerate(records) if r["source"] == "text"}
     done_img = {(r["post"], r.get("file")) for r in records if r["source"] == "image"}
     usage, calls, left, skipped, new = {"input_tokens": 0, "output_tokens": 0}, 0, 0, 0, 0
     images_ok = True
+    queue = []
     try:
         for meta_path in sorted((raw / "naver_blog").glob("*/*/post.json")):
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             post = f"{meta['blog_id']}_{meta['log_no']}"
-            if post not in done_text:
-                records.append({"post": post, "source": "text", "rows": te.extract_from_text(meta.get("text", ""))})
+            # 글 규칙은 무료·결정적이라 원본이 남아 있으면 늘 다시 뽑는다(규칙을 고친 뒤 재계산)
+            rec = {"post": post, "source": "text", "rows": te.extract_from_text(meta.get("text", ""))}
+            if post not in text_at:
+                text_at[post] = len(records)
+                records.append(rec)
                 new += 1
-            for name in meta.get("images", []):
-                if (post, name) in done_img:
-                    continue
-                if not a.live_images:
-                    skipped += 1
-                    continue
-                worst = model.cost({k: usage[k] + WORST_IMAGE_USAGE[k] for k in usage})
-                if not images_ok or calls >= a.max_images or worst > a.max_usd:
-                    left += 1
-                    continue
-                data = (meta_path.parent / name).read_bytes()
-                if len(data) > te.IMAGE_MAX:
-                    continue
-                calls += 1  # 실패해도 돈이 들었을 수 있어 부르기 전에 센다
-                try:
-                    res = te.extract_from_image(client, data, _MEDIA[name.rsplit(".", 1)[1]], model)
-                except Exception as e:
-                    if isinstance(e, ValueError):
-                        # 그 이미지 탓(거절·잘린 JSON): 기록해 다시 부르지 않고 다음 이미지로.
-                        # 사용량을 모르니 최악 1장으로 셈(--max-usd가 새지 않게)
-                        for k in usage:
-                            usage[k] += WORST_IMAGE_USAGE[k]
-                        print(f"이미지 판독 실패(이 이미지만 건너뜀): {post}/{name} {type(e).__name__}")
-                        records.append({"post": post, "source": "image", "file": name, "error": type(e).__name__})
-                        new += 1
-                        continue
-                    # API 오류(400 포함: 크레딧·한도·요청 형식일 수 있음)·연결 오류: 기록하지 않고 이번 실행의 이미지 작업만 멈춘다
-                    print(f"이미지 판독 실패로 남은 이미지는 건너뜀: {type(e).__name__}")
-                    images_ok = False
-                    continue
-                for k in usage:
-                    usage[k] += res["usage"][k]
-                records.append({"post": post, "source": "image", "file": name, "is_timetable": res["is_timetable"],
-                                "unreadable": res["unreadable"], "rows": res["rows"]})
+            elif records[text_at[post]] != rec:
+                records[text_at[post]] = rec
                 new += 1
+            queue += [(i, post, meta_path, name) for i, name in enumerate(meta.get("images", []))]
+        # 이미지는 글마다 1장씩 번갈아(첫 장 → 둘째 장 …): 상한이 몇 글에 몰리지 않게
+        for _, post, meta_path, name in sorted(queue, key=lambda q: q[0]):
+            if (post, name) in done_img:
+                continue
+            if not a.live_images:
+                skipped += 1
+                continue
+            worst = model.cost({k: usage[k] + WORST_IMAGE_USAGE[k] for k in usage})
+            if not images_ok or calls >= a.max_images or worst > a.max_usd:
+                left += 1
+                continue
+            data = (meta_path.parent / name).read_bytes()
+            if len(data) > te.IMAGE_MAX:
+                continue
+            calls += 1  # 실패해도 돈이 들었을 수 있어 부르기 전에 센다
+            try:
+                res = te.extract_from_image(client, data, _MEDIA[name.rsplit(".", 1)[1]], model)
+            except Exception as e:
+                if isinstance(e, ValueError):
+                    # 그 이미지 탓(거절·잘린 JSON): 기록해 다시 부르지 않고 다음 이미지로.
+                    # 사용량을 모르니 최악 1장으로 셈(--max-usd가 새지 않게)
+                    for k in usage:
+                        usage[k] += WORST_IMAGE_USAGE[k]
+                    print(f"이미지 판독 실패(이 이미지만 건너뜀): {post}/{name} {type(e).__name__}")
+                    records.append({"post": post, "source": "image", "file": name, "error": type(e).__name__})
+                    new += 1
+                    continue
+                # API 오류(400 포함: 크레딧·한도·요청 형식일 수 있음)·연결 오류: 기록하지 않고 이번 실행의 이미지 작업만 멈춘다
+                print(f"이미지 판독 실패로 남은 이미지는 건너뜀: {type(e).__name__}")
+                images_ok = False
+                continue
+            for k in usage:
+                usage[k] += res["usage"][k]
+            records.append({"post": post, "source": "image", "file": name, "is_timetable": res["is_timetable"],
+                            "unreadable": res["unreadable"], "rows": res["rows"]})
+            new += 1
     finally:  # 여기까지 모은 결과는 어떤 경우에도 남긴다
         _write_atomic(out / "extract.jsonl", records)
-    print(f"새 기록 {new}줄(전체 {len(records)}줄) → {out / 'extract.jsonl'}")
+    print(f"새·바뀐 기록 {new}줄(전체 {len(records)}줄) → {out / 'extract.jsonl'}")
     if a.live_images:
         print(f"이미지 판독 호출 {calls}회 · 입력 {usage['input_tokens']} · 출력 {usage['output_tokens']} 토큰 · "
               f"추정 ${model.cost(usage):.4f}(상한 ${a.max_usd}) · 남긴 이미지 {left}장")
@@ -236,8 +245,8 @@ def cmd_stats(a, out: Path, raw: Path) -> int:
     for rec in _read_jsonl(out / "extract.jsonl"):
         if not rec.get("rows"):
             continue
-        if rec["source"] == "image" and (not rec.get("is_timetable") or rec.get("unreadable")):
-            continue  # 시간표가 아니거나 못 읽은 이미지는 쓰지 않음
+        if rec["source"] == "image" and (not rec.get("is_timetable") or rec.get("unreadable") or len(rec["rows"]) < 3):
+            continue  # 시간표가 아니거나 못 읽었거나 3줄 미만(간판·메뉴 오인)인 이미지는 쓰지 않음
         rows = [{**r, "place_id": ss.match_place(r["place_text"], places)} for r in rec["rows"]]
         for r in rows:
             total += 1
