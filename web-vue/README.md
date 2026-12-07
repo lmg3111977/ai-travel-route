@@ -1,0 +1,18 @@
+# web-vue
+
+Vue 3 + Vite 화면. 화면과 무관한 로직은 모두 `core/`(`@ai-travel/core`)에 있고, 이 폴더는 화면만 맡는다(D-017).
+실행·빌드·배포 명령은 루트 `CLAUDE.md` "실행·검사 명령".
+
+## 컴포넌트 ↔ core 함수 대응 (React 버전 `web-react/`를 만들 때 이 표대로 옮긴다)
+
+| 화면(컴포넌트) | 하는 일 | 쓰는 core 함수·타입 |
+|---|---|---|
+| `App.vue` | 도시 목록, 스트림 열기, 이벤트마다 상태 갱신·지도 갱신, 화면 전환(조건 → 대기 → 결과) | `fetchCities`, `streamRoute`(+ `HttpError`·`StreamEndedError`), `initialRouteState`·`reduceRoute`(route-reducer), `createMapRenderer`(`addPlace`·`removePlace`·`showRoute`·`clear`), `legPaths`, `errorMessage` |
+| `ConditionForm.vue` | 조건 입력(날짜·기간·출발 시각·지점·칩) | `defaultTripDate`, `maxTripDate`, `RouteRequest`·`City` |
+| `WaitingPanel.vue` | 단계 표시, 핀이 오는 대로 장소 목록, 오류·빠진 장소 | `STAGES`, `stageLabel`, `errorMessage`, `RouteState` |
+| `ResultPanel.vue` | 타임라인(출발·이동·장소), 장소 카드(소개·출처·"영업시간 미확인"·구글 지도 링크), 추정 구간 배지·대중교통 링크, 출처 문구 | `buildTimeline`(`TimelineRow`), `placeMapsUrl`, `Leg`·`RouteState` |
+
+- 상태는 `reduceRoute`가 만든 `RouteState` 하나다. 컴포넌트는 그것을 읽기만 한다.
+- 지도는 `createMapRenderer`가 구글 지도 JS를 직접 다룬다(Vue·React 공통). 화면은 이벤트에 맞춰 메서드만 부른다:
+  `place` → `addPlace`, `place_removed` → `removePlace`, `route` → `showRoute(legPaths(legs, places, 출발 지점), order, 출발 지점)`.
+- 화면 문구(단계명·배지·빠진 이유·출처 문구)는 컴포넌트에 있다. React로 옮길 때 같이 옮긴다.
