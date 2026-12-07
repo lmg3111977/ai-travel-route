@@ -75,6 +75,7 @@ class _State:
     google_calls: int = 0
     status_failures: int = 0
     walk_calls: int = 0
+    tokens_partial: bool = False
     walk_failures: int = 0
     community_pick_ratio: float | None = None
     llm_error: str | None = None     # 예외 종류 이름만(내용은 서버 로그)
@@ -137,12 +138,21 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     async def attempt() -> list[str]:
         st.llm_calls += 1
         parser = llm.PickStreamParser()
-        async for chunk in svc.llm.stream(svc.model, llm.SYSTEM_PROMPT, user):
-            for item in parser.feed(chunk):
-                accept(item)
-        usage = getattr(svc.llm, "last_usage", None) or {}
-        for k in st.tokens:
-            st.tokens[k] += usage.get(k, 0)
+        finished = False
+        try:
+            async for chunk in svc.llm.stream(svc.model, llm.SYSTEM_PROMPT, user):
+                for item in parser.feed(chunk):
+                    accept(item)
+            finished = True
+        finally:
+            # 끊긴 시도(시간 초과·공급자 오류)는 과금 토큰을 다 못 셀 수 있다 → tokens_partial로 표시하고,
+            # LLM이 끊긴 데까지의 사용량을 남겼으면(last_usage_partial) 그만큼은 더한다
+            if not finished:
+                st.tokens_partial = True
+            if finished or getattr(svc.llm, "last_usage_partial", False):
+                usage = getattr(svc.llm, "last_usage", None) or {}
+                for k in st.tokens:
+                    st.tokens[k] += usage.get(k, 0)
         try:
             result = json.loads(parser.text)
         except ValueError:
@@ -248,11 +258,16 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     st.picked_ids = [p.row.id for p in chosen]
 
     emit(StageEvent(name="routing"))
+
+    def walk_calls_out(n: int) -> None:  # 호출이 나가기 전에 기록: 도중에 끊겨도 정산에서 빠지지 않게
+        st.walk_calls = n
+        if getattr(svc.walker, "real_calls", False):  # 가짜 Routes(A-1)는 구글 호출 수에 세지 않는다
+            st.google_calls += n
+
     plan = await routing.plan(city.start_points[req.start_point], [(p.row, p.stay) for p in chosen],
-                              req.start_time, req.duration, svc.walker, walk_timeout_s=svc.settings.walk_timeout_s)
-    st.walk_calls, st.walk_failures = plan.walk_calls, plan.walk_failures
-    if getattr(svc.walker, "real_calls", False):  # 가짜 Routes(A-1)는 구글 호출 수에 세지 않는다
-        st.google_calls += plan.walk_calls
+                              req.start_time, req.duration, svc.walker, walk_timeout_s=svc.settings.walk_timeout_s,
+                              on_walk_calls=walk_calls_out)
+    st.walk_failures = plan.walk_failures
     for pid in plan.removed:
         emit(PlaceRemovedEvent(id=pid, reason="time"))
     emit(RouteEvent(order=plan.order, legs=plan.legs, timeline=plan.timeline))
@@ -327,6 +342,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                      "community_pick_ratio": st.community_pick_ratio, "llm_error": st.llm_error,
                      "retry_reason": st.retry_reason, "status_failures": st.status_failures,
                      "walk_calls": st.walk_calls, "walk_failures": st.walk_failures,
+                     "tokens_partial": st.tokens_partial,
                      "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
         if on_finish:

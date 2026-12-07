@@ -241,12 +241,14 @@ class AnthropicLLM:
     """실제 Claude 호출. 유료라 민규 승인 후에만 쓴다(LLM_MODE=live)."""
 
     def __init__(self, api_key: str | None = None, max_tokens: int = 16000, client=None,
-                 max_retries: int = 2) -> None:
+                 max_retries: int = 0) -> None:
+        """max_retries 기본 0: SDK 자동 재시도는 llm_calls·측정 스크립트 --max-calls에 안 잡힌다(재시도는 파이프라인이 센다)."""
         import anthropic
 
         self._client = client or anthropic.AsyncAnthropic(api_key=api_key, max_retries=max_retries)
         self._max_tokens = max_tokens
         self.last_usage: dict | None = None
+        self.last_usage_partial = False  # True = 스트림이 중간에 끊겨 그때까지 받은 사용량만
         self.last_stop_reason: str | None = None
 
     async def stream(self, model: ModelConfig, system: str, user: str) -> AsyncIterator[str]:
@@ -262,11 +264,20 @@ class AnthropicLLM:
                            "format": {"type": "json_schema", "schema": output_schema()}},
             **kwargs,
         ) as stream:
-            async for text in stream.text_stream:
-                yield text
-            final = await stream.get_final_message()
+            try:
+                async for text in stream.text_stream:
+                    yield text
+                final = await stream.get_final_message()
+            except BaseException:  # 시간 초과·끊김(취소·aclose 포함): 받은 데까지의 사용량을 남긴다
+                snap = getattr(stream, "current_message_snapshot", None)
+                usage = getattr(snap, "usage", None)
+                self.last_usage = ({"input_tokens": usage.input_tokens or 0, "output_tokens": usage.output_tokens or 0}
+                                   if usage else None)
+                self.last_usage_partial = True
+                raise
         self.last_usage = {"input_tokens": final.usage.input_tokens,
                            "output_tokens": final.usage.output_tokens}
+        self.last_usage_partial = False
         self.last_stop_reason = final.stop_reason
 
 

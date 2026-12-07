@@ -164,7 +164,7 @@ def _best_order(pts: dict[str, tuple]) -> tuple[int, list[str]]:
 
 async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: str, duration: str,
                walker: WalkRouter, *, walk_timeout_s: float = WALK_TIMEOUT_S,
-               max_walk_calls: int = MAX_WALK_CALLS) -> RoutePlan:
+               max_walk_calls: int = MAX_WALK_CALLS, on_walk_calls=None) -> RoutePlan:
     """순서는 추정 이동시간으로 전수 탐색하고, 시간창을 넘치면 체류가 짧은 장소부터 뺀다(마지막 한 곳은 남김).
     정한 순서의 1.2km 이하 구간만 구글 도보로 바꾼다(병렬, 앞 구간부터 상한까지). 타임라인은 바뀐 시간으로 계산한다."""
     pts = {"start": (start["lat"], start["lng"])}
@@ -191,6 +191,8 @@ async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: s
             log.warning("구글 도보 경로 실패 — 직선 추정으로 대체", exc_info=True)
             return None
 
+    if on_walk_calls:
+        on_walk_calls(len(walk_idx))  # 구글 도보 호출이 나가기 전에 수를 알린다(끊겨도 정산이 맞게)
     results = await asyncio.gather(*(one(i) for i in walk_idx))
     if walk_idx and all(r is None for r in results):
         log.error("구글 도보 경로가 모두 실패(Routes 키·API 사용 설정·쿼터 확인) — 직선 추정으로 진행")

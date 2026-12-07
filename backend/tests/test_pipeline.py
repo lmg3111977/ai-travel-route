@@ -417,3 +417,51 @@ def test_walk_failure_falls_back_and_still_done():
     route = next(e for e in ev if e.type == "route")
     assert all(leg.estimated and leg.polyline is None for leg in route.legs)
     assert repo.rec_logs[-1]["meta"]["walk_failures"] == sum(1 for leg in route.legs if leg.mode == "walk")
+
+
+def test_cut_off_llm_attempt_marks_tokens_partial():
+    """30초 시간 초과로 끊긴 시도는 과금 토큰을 다 못 셌다는 표시를 rec_log에 남긴다(1차 독립 검토)."""
+    repo = FixtureRepository(FIXTURE)
+    slow = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])], delay_s=0.05)
+    run(req(), services(slow, repo=repo, llm_timeout_s=0.1))
+    assert repo.rec_logs[-1]["meta"]["tokens_partial"] is True
+
+
+def test_finished_llm_attempt_tokens_are_complete():
+    repo = FixtureRepository(FIXTURE)
+    ok = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
+    run(req(), services(ok, repo=repo))
+    rec = repo.rec_logs[-1]
+    assert rec["meta"]["tokens_partial"] is False and rec["tokens"]["input_tokens"] == 10
+
+
+def test_walk_calls_are_recorded_before_routes_requests_go_out():
+    """Routes 호출이 나간 뒤 요청이 끊겨도 정산에서 0으로 빠지지 않게, 호출 수를 호출 전에 기록한다."""
+    class HangingRealWalker:
+        real_calls = True
+
+        async def walk(self, a, b):
+            await asyncio.sleep(10)
+
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(repo=repo, walker=HangingRealWalker(), deadline_s=0.5))
+    assert ev[-1].type == "error" and ev[-1].code == ErrorCode.UPSTREAM_TIMEOUT
+    rec = repo.rec_logs[-1]
+    assert rec["meta"]["walk_calls"] > 0
+    assert rec["google_calls"] >= rec["meta"]["walk_calls"]
+
+
+def test_routing_plan_reports_walk_calls_before_calling():
+    seen = []
+
+    class Walker:
+        async def walk(self, a, b):
+            seen.append(("walk", list(reported)))
+            return routing.WalkResult(minutes=5, meters=300, polyline="abc")
+
+    reported = []
+    rows = FixtureRepository(FIXTURE).places("osaka")[:3]
+    plan = asyncio.run(routing.plan({"lat": rows[0].lat, "lng": rows[0].lng}, [(r, 30) for r in rows], "10:00",
+                                    "full", Walker(), on_walk_calls=reported.append))
+    assert reported == [plan.walk_calls]
+    assert all(r == [plan.walk_calls] for _, r in seen)  # 첫 호출보다 먼저 알렸다

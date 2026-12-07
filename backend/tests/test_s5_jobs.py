@@ -302,3 +302,50 @@ def test_job_secret_is_stripped_like_guard(client, monkeypatch):
     c, store = client
     monkeypatch.setenv("JOB_SECRET", "s3cret-value\n")  # 파일로 만든 비밀 끝 줄바꿈
     assert c.post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"}).status_code == 200
+
+
+# --- OIDC 공개키 캐시(1차 독립 검토 낮음: 요청마다 구글 공개키를 받아 오던 문제) ---
+
+class _Resp:
+    def __init__(self, status=200, headers=None):
+        self.status, self.headers, self.data = status, headers or {}, b"{}"
+
+
+def test_certs_request_is_cached_until_ttl():
+    calls = []
+    now = [1000.0]
+
+    def inner(url, method="GET", **kw):
+        calls.append((url, method))
+        return _Resp(headers={"Cache-Control": "public, max-age=600"})
+
+    req = main._CachedGetRequest(inner, clock=lambda: now[0])
+    req("https://certs")
+    req("https://certs")
+    assert len(calls) == 1                  # 두 번째는 캐시
+    now[0] += 601
+    req("https://certs")
+    assert len(calls) == 2                  # max-age가 지나면 다시 받는다
+
+
+def test_certs_request_does_not_cache_failures_or_posts():
+    calls = []
+
+    def inner(url, method="GET", **kw):
+        calls.append(method)
+        return _Resp(status=500)
+
+    req = main._CachedGetRequest(inner)
+    req("https://certs")
+    req("https://certs")
+    req("https://x", method="POST")
+    assert calls == ["GET", "GET", "POST"]
+
+
+def test_malformed_token_is_rejected_without_fetching_keys(monkeypatch):
+    fetched = []
+    monkeypatch.setattr(main, "_certs_request", lambda: fetched.append(1))
+    for junk in ["x", "a.b", "a..c", "a.b.c" + "x" * 5000]:
+        with pytest.raises(ValueError):
+            main._verify_id_token(junk, AUD)
+    assert fetched == []

@@ -3,6 +3,9 @@ import contextlib
 import hmac
 import logging
 import os
+import re
+import threading
+import time
 from collections.abc import AsyncIterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -227,12 +230,56 @@ async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depen
             logging.getLogger(__name__).exception("카운터 정산 실패")
 
 
-def _verify_id_token(token: str, audience: str) -> dict:
-    """구글이 서명한 ID 토큰(OIDC)을 검증해 클레임을 돌려준다. 실패하면 ValueError 등."""
+CERTS_DEFAULT_TTL_S = 300   # Cache-Control이 없을 때
+CERTS_MAX_TTL_S = 3600      # 구글 공개키는 바뀌기 전에 미리 게시된다 — 길어도 1시간만 재사용
+TOKEN_MAX_LEN = 4096
+
+
+class _CachedGetRequest:
+    """google.auth 전송 요청(google.auth.transport.Request 모양)을 감싸, GET 200 응답(구글 공개키)을
+    Cache-Control max-age(최대 1시간) 동안 재사용한다. 실패 응답·GET 아닌 요청은 캐시하지 않는다."""
+
+    def __init__(self, inner, clock=time.monotonic) -> None:
+        self._inner, self._clock = inner, clock
+        self._cache: dict[str, tuple[float, object]] = {}
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _ttl(headers) -> float:
+        cc = {k.lower(): v for k, v in dict(headers or {}).items()}.get("cache-control", "")
+        m = re.search(r"max-age=(\d+)", cc)
+        return min(float(m.group(1)), CERTS_MAX_TTL_S) if m else CERTS_DEFAULT_TTL_S
+
+    def __call__(self, url, method="GET", body=None, headers=None, timeout=None, **kwargs):
+        if method != "GET":
+            return self._inner(url, method=method, body=body, headers=headers, timeout=timeout, **kwargs)
+        with self._lock:
+            hit = self._cache.get(url)
+            if hit and hit[0] > self._clock():
+                return hit[1]
+        resp = self._inner(url, method="GET", headers=headers, timeout=timeout, **kwargs)
+        if resp.status == 200:
+            with self._lock:
+                self._cache[url] = (self._clock() + self._ttl(resp.headers), resp)
+        return resp
+
+
+@lru_cache(maxsize=1)
+def _certs_request() -> _CachedGetRequest:
     from google.auth.transport import requests as google_requests
+
+    return _CachedGetRequest(google_requests.Request())
+
+
+def _verify_id_token(token: str, audience: str) -> dict:
+    """구글이 서명한 ID 토큰(OIDC)을 검증해 클레임을 돌려준다. 실패하면 ValueError 등.
+    JWT 모양(점 3조각, 길이 상한)이 아니면 공개키를 받기 전에 거절한다. 공개키는 프로세스에서 캐시한다."""
+    parts = token.split(".")
+    if len(token) > TOKEN_MAX_LEN or len(parts) != 3 or not all(parts):
+        raise ValueError("not a JWT")
     from google.oauth2 import id_token
 
-    return id_token.verify_oauth2_token(token, google_requests.Request(), audience)
+    return id_token.verify_oauth2_token(token, _certs_request(), audience)
 
 
 def require_job_secret(x_job_secret: str = Header(default=""), authorization: str = Header(default="")) -> None:

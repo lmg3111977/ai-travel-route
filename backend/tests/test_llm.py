@@ -253,3 +253,32 @@ def test_anthropic_llm_sends_structured_output_and_model_settings(key):
 
 def test_anthropic_llm_passes_max_retries():
     assert llm.AnthropicLLM(api_key="test-not-a-key", max_retries=0)._client.max_retries == 0
+
+
+def test_anthropic_llm_does_not_retry_by_default():
+    """SDK 자동 재시도는 llm_calls·--max-calls에 안 잡혀 실제 호출이 기록보다 많아진다(1차 독립 검토) → 기본 0."""
+    assert llm.AnthropicLLM(api_key="test-not-a-key")._client.max_retries == 0
+
+
+def test_anthropic_llm_keeps_partial_usage_when_cut_off():
+    """시간 초과·연결 끊김으로 스트림이 중간에 닫혀도 그때까지의 사용량(message_start의 입력 토큰)을 남긴다."""
+    import anthropic
+    import httpx2
+
+    def handler(request):
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"},
+                               content=sse_body(['{"picks":[', '{"alias":"c01"}', "]}"]))
+
+    client = anthropic.AsyncAnthropic(
+        api_key="test-not-a-key",
+        http_client=anthropic.DefaultAsyncHttpxClient(transport=httpx2.MockTransport(handler)))
+    live = llm.AnthropicLLM(client=client)
+
+    async def run():
+        agen = live.stream(llm.MODELS["haiku"], "sys", "user")
+        await agen.__anext__()
+        await agen.aclose()  # 끊김
+
+    asyncio.run(run())
+    assert live.last_usage_partial is True
+    assert live.last_usage["input_tokens"] == 100
