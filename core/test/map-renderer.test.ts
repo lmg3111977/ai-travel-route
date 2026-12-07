@@ -62,8 +62,8 @@ describe("map renderer showRoute", () => {
       { to: "a", dashed: true, estimated: true, path: [{ lat: 34.7, lng: 135.5 }, { lat: 34.67, lng: 135.5 }] },
     ], ["b", "a"], start);
 
-    const pins = made.filter((m) => m.kind === "pin");
-    expect(pins.slice(0, 2).map((p: any) => p.glyphText)).toEqual(["2", "1"]); // a는 2번째, b는 1번째
+    const markers = made.filter((m) => m.kind === "marker").map((m) => m.opts.content as any);
+    expect(markers.slice(0, 2).map((c) => c.textContent)).toEqual(["2", "1"]); // a는 2번째, b는 1번째
     const lines = made.filter((m) => m.kind === "polyline");
     expect(lines).toHaveLength(2);
     expect(lines[0].opts.strokeOpacity).toBeGreaterThan(0);
@@ -72,10 +72,16 @@ describe("map renderer showRoute", () => {
     const labels = made.filter((m) => m.kind === "marker" && (m.opts.content as any)?.textContent === "추정");
     expect(labels).toHaveLength(1);
 
-    // V6 노선도형: 장소 핀은 흰 원 + 파란 테두리·파란 번호, 출발은 검정 "출발", 선 색은 토큰
-    expect(pins[0].opts).toMatchObject({ background: color.bg, borderColor: color.route, glyphColor: color.route });
-    const startPin = pins.find((p: any) => p.opts.glyphText === "출발");
-    expect(startPin?.opts).toMatchObject({ background: color.ink, borderColor: color.ink, glyphColor: color.onDark });
+    // V6 노선도형(D-048 ⑫): 장소 핀은 흰 원 + 파란 테두리·파란 번호, 출발은 검은 사각 "출발", 선 색은 토큰
+    const stop = markers[0].style.cssText;
+    expect(stop).toContain("border-radius:50%");
+    expect(stop).toContain(`background:${color.bg}`);
+    expect(stop).toContain(`border:3px solid ${color.route}`);
+    expect(stop).toContain(`color:${color.route}`);
+    const startEl = markers.find((c) => c.textContent === "출발");
+    expect(startEl.style.cssText).toContain(`background:${color.ink}`);
+    expect(startEl.style.cssText).toContain(`color:${color.onDark}`);
+    expect(startEl.style.cssText).not.toContain("50%;");
     expect(lines[0].opts.strokeColor).toBe(color.route);
     expect(lines[1].opts.icons[0].icon.strokeColor).toBe(color.est);
 

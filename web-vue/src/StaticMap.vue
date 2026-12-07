@@ -26,6 +26,8 @@ const layerStyle = computed(() => ({ transform: `translate(${view.value.x}px, ${
 // SVG 한 단위가 화면에서 몇 px인지의 역수: 확대해도 핀·선 굵기는 화면 기준으로 같게
 const u = computed(() => STATIC_SIZE / Math.min(size.value.w, size.value.h) / view.value.scale);
 const lit = (to: string) => props.focus?.kind !== "leg" || props.focus.to === to;
+// 출발 표시는 맨 나중에 그려 가까운 1번 핀에 가리지 않게
+const pins = computed(() => [...props.overlay.pins].sort((a, b) => Number(a.start) - Number(b.start)));
 const picked = (id: string) => props.focus?.kind === "place" && props.focus.id === id;
 
 let ro: ResizeObserver | undefined;
@@ -83,7 +85,7 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
                   :stroke-dasharray="l.dashed ? `${9 * u} ${6 * u}` : undefined" stroke-linecap="round" stroke-linejoin="round"
                   :opacity="lit(l.to) ? 0.9 : 0.2" />
         <!-- 노선도형(V6): 정거장 = 흰 원 + 파란 테두리·파란 번호(고른 장소는 채움), 출발 = 검은 사각 "출발" -->
-        <g v-for="p in overlay.pins" :key="p.id" data-testid="static-pin">
+        <g v-for="p in pins" :key="p.id" data-testid="static-pin">
           <rect v-if="p.start" :x="p.x - 17 * u" :y="p.y - 12 * u" :width="34 * u" :height="24 * u" :rx="5 * u" :fill="START_COLOR" />
           <circle v-else :cx="p.x" :cy="p.y" :r="12 * u" :fill="picked(p.id) ? WALK_COLOR : color.bg" :stroke="WALK_COLOR" :stroke-width="3 * u" />
           <text :x="p.x" :y="p.y" :font-size="(p.start ? 11 : 13) * u" :fill="p.start || picked(p.id) ? color.onDark : WALK_COLOR"

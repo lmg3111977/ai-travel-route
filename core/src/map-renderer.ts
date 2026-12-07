@@ -18,8 +18,18 @@ export interface MapRenderer {
 
 const FADED = 0.2;
 const LINE = 5, LINE_ON = 7; // 노선도형 굵은 선(V6), 강조한 구간은 더 굵게
-/** 노선도형 정거장 핀(V6): 흰 원 + 파란 테두리·파란 번호. */
-const stopPin = { background: color.bg, borderColor: WALK_COLOR, glyphColor: WALK_COLOR };
+
+/** 노선도형 핀(V6, D-048 ⑫): 정거장 = 흰 원 + 파란 테두리·파란 번호, 출발 = 검은 사각 "출발". 가운데가 좌표에 오게 내린다. */
+function pinEl(label: string, start = false): HTMLElement {
+  const el = document.createElement("span");
+  el.textContent = label;
+  el.style.cssText = (start
+    ? `padding:3px 6px;border-radius:5px;background:${START_COLOR};color:${color.onDark};`
+    : `width:28px;height:28px;border-radius:50%;background:${color.bg};border:3px solid ${WALK_COLOR};color:${WALK_COLOR};`)
+    + `display:flex;align-items:center;justify-content:center;box-sizing:border-box;transform:translateY(50%);`
+    + `font:800 ${start ? 12 : 13}px ${font.family};`;
+  return el;
+}
 const dashIcon = (opacity: number) =>
   [{ icon: { path: "M 0,-1 0,1", strokeOpacity: opacity, strokeColor: TRANSIT_COLOR, scale: 4 }, offset: "0", repeat: "14px" }];
 
@@ -42,13 +52,13 @@ export async function createMapRenderer(
 ): Promise<MapRenderer> {
   if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
   setOptions({ key: opts.apiKey, v: "weekly", language: "ko", region: "JP" });
-  const [{ Map: GoogleMap, Polyline }, { AdvancedMarkerElement, PinElement }, { LatLngBounds }] = await Promise.all([
+  const [{ Map: GoogleMap, Polyline }, { AdvancedMarkerElement }, { LatLngBounds }] = await Promise.all([
     importLibrary("maps"),
     importLibrary("marker"),
     importLibrary("core"),
   ]);
   const map = new GoogleMap(el, { center: opts.center, zoom: opts.zoom ?? 13, mapId: opts.mapId });
-  let markers = new Map<string, { marker: google.maps.marker.AdvancedMarkerElement; pin: google.maps.marker.PinElement }>();
+  let markers = new Map<string, { marker: google.maps.marker.AdvancedMarkerElement; pin: HTMLElement }>();
   let lines: { to: string; dashed: boolean; path: google.maps.LatLngLiteral[]; line: google.maps.Polyline }[] = [];
   let home: google.maps.LatLngBounds | undefined; // 루트 전체 보기 범위
   let homeCam: { zoom: number; lat: number; lng: number } | undefined;
@@ -98,7 +108,7 @@ export async function createMapRenderer(
 
   return {
     addPlace(p) {
-      const pin = new PinElement({ glyphText: String(++added), ...stopPin });
+      const pin = pinEl(String(++added));
       markers.set(p.id, {
         pin,
         marker: new AdvancedMarkerElement({ map, position: { lat: p.lat, lng: p.lng }, title: p.name_ko, content: pin }),
@@ -113,11 +123,10 @@ export async function createMapRenderer(
       clearRoute();
       order.forEach((id, i) => {
         const m = markers.get(id);
-        if (m) m.pin.glyphText = String(i + 1);
+        if (m) m.pin.textContent = String(i + 1);
       });
       const bounds = new LatLngBounds(start);
-      const startPin = new PinElement({ glyphText: START_LABEL, background: START_COLOR, borderColor: START_COLOR, glyphColor: color.onDark });
-      routeMarkers.push(new AdvancedMarkerElement({ map, position: start, title: "출발 지점", content: startPin }));
+      routeMarkers.push(new AdvancedMarkerElement({ map, position: start, title: "출발 지점", content: pinEl(START_LABEL, true) }));
       for (const p of paths) {
         p.path.forEach((pt) => bounds.extend(pt));
         lines.push({ to: p.to, dashed: p.dashed, path: p.path, line: p.dashed

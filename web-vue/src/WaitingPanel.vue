@@ -35,7 +35,7 @@ function stepClass(i: number) {
 
     <div v-if="connError" class="errsum" role="alert" data-testid="status">
       <p class="notice-title">{{ connError }}</p>
-      <p class="notice-detail">인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>
+      <p class="notice-detail">잠시 뒤 다시 시도해 주세요.</p>
     </div>
     <NoticeBox v-else-if="problem" :code="problem.code" :hint="problem.hint" :cap="problem.cap" :form="form" @relax="$emit('relax', $event)" />
     <p v-else class="status" role="status" data-testid="status">

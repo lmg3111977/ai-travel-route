@@ -45,9 +45,11 @@ const replacing = ref<string | null>(null); // R2b: 바꾸는 중인 장소 id
 const changedId = ref<string | null>(null); // 마지막으로 바꿔 넣은 장소(결과 화면에 "변경함" 표시)
 const replaceError = ref("");
 // 결과·오류 화면에서 [다시 추천]을 누를 때 쓸 새 Turnstile 토큰(토큰은 한 번만 쓸 수 있다)
-// 대기 중 멈춤(연결 끊김·서버 시간 초과·서버 오류): 받은 장소는 남기고 [다시 시도]를 보인다(시안 v2 8번)
-const halted = computed(() => screen.value === "waiting" && !busy.value
-  && (!!connError.value || (!!state.value.error && errorNotice(state.value.error.code).kind === "retry")));
+// 대기 중 멈춤(연결 끊김·서버 시간 초과·서버 오류, 스트림 전 거절 포함): 받은 장소는 남기고 [다시 시도]를 보인다(시안 v2 8번)
+const halted = computed(() => {
+  const err = refusal.value ?? state.value.error;
+  return screen.value === "waiting" && !busy.value && (!!connError.value || (!!err && errorNotice(err.code).kind === "retry"));
+});
 const canAgain = computed(() => screen.value === "waiting" && !busy.value
   && (state.value.phase === "done" || state.value.error?.code === "NOT_ENOUGH_CANDIDATES" || halted.value));
 let renderer: MapRenderer | undefined;
