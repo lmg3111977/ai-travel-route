@@ -89,3 +89,32 @@ def test_nine_runs_against_fake_app_all_pass(vs):
     assert len(results) == 9
     assert all(r["ok"] for r in results), results
     assert sum(r["far_legs"] for r in results) > 0  # 1.2km 넘는 구간이 실제로 검사됐다
+
+
+def test_route_place_missing_from_closed_days_fails(vs):
+    """서버와 휴무 정보 출처가 다르면(id 불일치) 휴무 위반 0으로 통과하지 않는다."""
+    events = ['data: {"type":"place","id":"x","lat":34.67,"lng":135.501}', "",
+              'data: {"type":"route","order":["x"],"legs":[{"from":"start","to":"x","mode":"walk","estimated":false,'
+              '"maps_url":"u","polyline":"p"}]}', "", 'data: {"type":"done","rec_id":"r","fallback":false}', ""]
+    r = vs.run_once(lambda body: events, {}, START, {"other": ()}, 1)
+    assert r["unknown_ids"] == ["x"] and not r["ok"]
+    assert vs.run_once(lambda body: events, {}, START, {"x": ()}, 1)["ok"]
+
+
+def test_done_without_route_fails(vs):
+    r = vs.run_once(lambda body: ['data: {"type":"done","rec_id":"r","fallback":false}', ""], {}, START, {}, 1)
+    assert r["done"] and r["legs"] == 0 and not r["ok"]
+
+
+def test_stream_exception_records_failed_run(vs):
+    def broken(body):
+        yield 'data: {"type":"accepted","rec_id":"r"}'
+        raise ConnectionError("reset")
+    r = vs.run_once(broken, {}, START, {}, 1)
+    assert not r["ok"] and r["error"].startswith("ConnectionError")
+
+
+def test_all_walks_without_polyline_is_flagged(vs):
+    assert vs.walk_polylines_missing([{"legs": 3, "far_legs": 1, "walk_polylines": 0}] * 9)
+    assert not vs.walk_polylines_missing([{"legs": 3, "far_legs": 1, "walk_polylines": 1}])
+    assert not vs.walk_polylines_missing([{"legs": 2, "far_legs": 2, "walk_polylines": 0}])

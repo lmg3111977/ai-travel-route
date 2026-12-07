@@ -1,13 +1,15 @@
 """S4 끝 기준 확인(배포 후): 조건 3세트 × 3회, 각 실행이 done까지 걸린 시간·휴무 위반 수·1.2km 넘는 구간의 추정 배지·링크.
 
-  로컬 가짜(무료): python -X utf8 scripts/verify_s4.py
-      → http://localhost:8000(uvicorn을 --env-file 없이 띄운 가짜 백엔드)에 9회
+  로컬 가짜(무료): python -X utf8 scripts/verify_s4.py --fixture
+      → http://localhost:8000(uvicorn을 --env-file 없이 띄운 가짜 백엔드)에 9회. --fixture = 휴무 정보도 서버와 같은 fixture에서
   배포 주소(유료, 민규 승인 후): python -X utf8 scripts/verify_s4.py --base-url https://api-368650278995.asia-northeast1.run.app --cold
       → 실행마다 실제 Claude 1~2회(서비스 일일 상한 DAILY_REC_CAP에 1회씩 셈)·businessStatus 최대 9회·Routes 도보 최대 7회.
         --cold: 마지막(9번째) 실행 전에 15분 쉰다(Cloud Run 인스턴스가 내려간 뒤의 콜드 실행, 5_구현계획 "S4에 추가").
 
 기준(5_구현계획 S4): 9회 모두 60초 안에 done, 휴무 위반 0, 1.2km 넘는 구간은 모두 "추정"(estimated) + 대중교통 링크.
-휴무 검사용 closed_days는 DATABASE_URL(환경변수 또는 backend/.env)이 있으면 DB에서 읽기만 하고, 없으면 fixture에서 읽는다.
+휴무 검사용 closed_days는 DATABASE_URL(환경변수 또는 backend/.env)이 있으면 DB에서 읽기만 하고, 없거나 --fixture면 fixture에서 읽는다.
+경로의 장소가 휴무 정보에 없으면(서버와 출처가 다름) 그 실행은 실패다. 9회 합쳐 도보 구간이 있는데 구글 도보 폴리라인이
+하나도 없으면(Routes 키·API 설정 문제 의심) 전체를 실패로 본다.
 키·DB 주소는 출력하지 않는다. 종료 코드 0 = 모두 통과.
 """
 import argparse
@@ -60,6 +62,7 @@ def check_run(events: list[dict], start: dict, closed_days: dict[str, tuple | No
     route = next((e for e in events if e["type"] == "route"), None)
     pos = {"start": (start["lat"], start["lng"])} | {e["id"]: (e["lat"], e["lng"]) for e in events if e["type"] == "place"}
     order = route["order"] if route else []
+    unknown = [pid for pid in order if pid not in closed_days]
     closed = [pid for pid in order if weekday in (closed_days.get(pid) or ())]
     far, far_bad, walk_poly = 0, [], 0
     for leg in route["legs"] if route else []:
@@ -75,7 +78,7 @@ def check_run(events: list[dict], start: dict, closed_days: dict[str, tuple | No
     return {
         "done": bool(types) and types[-1] == "done", "fallback": bool(last.get("fallback")),
         "error": last.get("code") if last.get("type") == "error" else None,
-        "places": len(order), "closed_violations": closed, "far_legs": far, "far_missing": far_bad,
+        "places": len(order), "closed_violations": closed, "unknown_ids": unknown, "far_legs": far, "far_missing": far_bad,
         "walk_polylines": walk_poly, "legs": len(route["legs"]) if route else 0,
     }
 
@@ -83,17 +86,25 @@ def check_run(events: list[dict], start: dict, closed_days: dict[str, tuple | No
 def run_once(stream: Callable[[dict], Iterable[str]], body: dict, start: dict,
              closed_days: dict, weekday: int, clock=time.monotonic) -> dict:
     t0 = clock()
-    events = list(parse_sse(stream(body)))
-    result = check_run(events, start, closed_days, weekday)
+    try:  # 한 번의 네트워크·파싱 오류로 앞선 (유료) 실행 결과를 잃지 않게 그 실행만 실패로 적는다
+        result = check_run(list(parse_sse(stream(body))), start, closed_days, weekday)
+    except Exception as e:
+        result = check_run([], start, closed_days, weekday) | {"error": f"{type(e).__name__}: {str(e)[:200]}"}
     result["seconds"] = round(clock() - t0, 2)
-    result["ok"] = (result["done"] and result["seconds"] <= DONE_LIMIT_S
-                    and not result["closed_violations"] and not result["far_missing"])
+    result["ok"] = (result["done"] and result["seconds"] <= DONE_LIMIT_S and result["legs"] > 0
+                    and not result["closed_violations"] and not result["unknown_ids"] and not result["far_missing"])
     return result
 
 
-def load_closed_days() -> tuple[dict, str]:
+def walk_polylines_missing(results: list[dict]) -> bool:
+    """도보 구간(1.2km 이하)이 있었는데 구글 도보 폴리라인이 9회 합쳐 0이면 True."""
+    near = sum(r["legs"] - r["far_legs"] for r in results)
+    return near > 0 and sum(r["walk_polylines"] for r in results) == 0
+
+
+def load_closed_days(force_fixture: bool = False) -> tuple[dict, str]:
     from measure_jaccard import env_value
-    url = env_value("DATABASE_URL")
+    url = None if force_fixture else env_value("DATABASE_URL")
     if url:
         from app.repo import DbRepository
         return {r.id: r.closed_days for r in DbRepository(url).places("osaka")}, "db"
@@ -122,12 +133,13 @@ def main() -> int:
     ap.add_argument("--cold", action="store_true", help=f"마지막 실행 전에 {COLD_WAIT_MIN}분 쉰다")
     ap.add_argument("--cold-wait-min", type=float, default=COLD_WAIT_MIN)
     ap.add_argument("--trip-date", help="YYYY-MM-DD(기본 내일, JST)")
+    ap.add_argument("--fixture", action="store_true", help="휴무 정보를 fixture에서(로컬 가짜 백엔드용)")
     args = ap.parse_args()
 
     import httpx2
     base = args.base_url.rstrip("/")
     city = next(c for c in httpx2.get(f"{base}/api/cities", timeout=30).json() if c["code"] == "osaka")
-    closed_days, source = load_closed_days()
+    closed_days, source = load_closed_days(args.fixture)
     trip_date = args.trip_date or (jst_today() + timedelta(days=1)).isoformat()
     weekday = date.fromisoformat(trip_date).isoweekday()
     stream = http_stream(base, timeout_s=DONE_LIMIT_S + 30)
@@ -145,15 +157,19 @@ def main() -> int:
         r.update(n=n, set=set_i + 1, cold=cold)
         results.append(r)
         print(f'{n}회 세트{r["set"]}{" 콜드" if cold else ""}: {"통과" if r["ok"] else "실패"} · {r["seconds"]}초 · '
-              f'장소 {r["places"]} · 휴무 위반 {len(r["closed_violations"])} · 1.2km 초과 {r["far_legs"]}구간'
+              f'장소 {r["places"]} · 휴무 위반 {len(r["closed_violations"])}{" · 휴무 정보 없는 장소 " + str(len(r["unknown_ids"])) if r["unknown_ids"] else ""} · 1.2km 초과 {r["far_legs"]}구간'
               f'(배지·링크 빠짐 {len(r["far_missing"])}) · 도보 폴리라인 {r["walk_polylines"]}/{r["legs"]}'
               f'{" · AI 대체" if r["fallback"] else ""}{" · 오류 " + str(r["error"]) if r["error"] else ""}', flush=True)
 
-    ok = all(r["ok"] for r in results)
+    no_walk = walk_polylines_missing(results)
+    ok = all(r["ok"] for r in results) and not no_walk
     slowest = max(r["seconds"] for r in results)
+    if no_walk:
+        print("구글 도보 폴리라인이 한 번도 없음 — Routes 키·API 사용 설정 확인(실패로 봄)")
     print(f'결과: {"통과" if ok else "실패"} — {sum(r["ok"] for r in results)}/{len(results)}회 통과, 가장 느린 done {slowest}초, '
           f'휴무 위반 {sum(len(r["closed_violations"]) for r in results)}, '
-          f'추정 배지·링크 빠진 구간 {sum(len(r["far_missing"]) for r in results)}')
+          f'추정 배지·링크 빠진 구간 {sum(len(r["far_missing"]) for r in results)}, '
+          f'AI 대체 {sum(r["fallback"] for r in results)}회')
     return 0 if ok else 1
 
 

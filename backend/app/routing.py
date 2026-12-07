@@ -106,6 +106,8 @@ class GoogleWalkRouter:
             return {"location": {"latLng": {"latitude": p[0], "longitude": p[1]}}}
         r = await self._client.post(ROUTES_URL, json={"origin": loc(a), "destination": loc(b), "travelMode": "WALK"},
                                     headers={"X-Goog-Api-Key": self._key, "X-Goog-FieldMask": ROUTES_FIELD_MASK})
+        if r.status_code >= 400:  # 구글이 본문에 주는 이유(PERMISSION_DENIED 등)를 남긴다(키는 헤더라 안 찍힘)
+            log.warning("Routes %s: %s", r.status_code, r.text[:300])
         r.raise_for_status()
         route = r.json()["routes"][0]  # 경로가 없으면 KeyError·IndexError → 직선 대체
         seconds = int(route["duration"].rstrip("s"))
@@ -190,6 +192,8 @@ async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: s
             return None
 
     results = await asyncio.gather(*(one(i) for i in walk_idx))
+    if walk_idx and all(r is None for r in results):
+        log.error("구글 도보 경로가 모두 실패(Routes 키·API 사용 설정·쿼터 확인) — 직선 추정으로 진행")
     failures = 0
     for i, res in zip(walk_idx, results):
         if res is None:
