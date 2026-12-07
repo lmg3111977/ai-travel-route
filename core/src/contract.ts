@@ -30,7 +30,7 @@ export interface City {
   start_points: Record<string, LatLng>; // namba·umeda
 }
 
-/** 스트림을 열기 전 거절(422·429)의 본문. 스트림 안의 error 이벤트와 모양이 같다. */
+/** 스트림을 열기 전 거절(403·422·429)의 본문. 스트림 안의 error 이벤트와 모양이 같다. */
 export interface ErrorBody {
   type: "error";
   code: ErrorCode;
@@ -38,7 +38,7 @@ export interface ErrorBody {
 }
 
 export type ErrorCode =
-  | "RATE_LIMITED" | "DAILY_CAP" | "INVALID_REQUEST"
+  | "RATE_LIMITED" | "DAILY_CAP" | "BOT_CHECK_FAILED" | "INVALID_REQUEST"
   | "NOT_ENOUGH_CANDIDATES" | "UPSTREAM_TIMEOUT" | "INTERNAL";
 
 export interface Place {

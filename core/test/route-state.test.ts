@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { initialRouteState, reduceRoute, STAGES, stageLabel } from "../src/route-state";
-import { defaultTripDate, maxTripDate, fetchCities, errorMessage } from "../src/conditions";
+import { defaultTripDate, maxTripDate, fetchCities } from "../src/conditions";
+import { errorNotice } from "../src/notices";
 import type { Place, RouteEvent } from "../src/contract";
 
 const place = (id: string): Place => ({
@@ -88,7 +89,7 @@ describe("conditions", () => {
   });
 
   it("maps error codes to Korean messages", () => {
-    expect(errorMessage("DAILY_CAP")).toMatch(/오늘/);
-    expect(errorMessage("NOT_ENOUGH_CANDIDATES", "힌트")).toContain("힌트");
+    expect(errorNotice("DAILY_CAP").title).toMatch(/오늘/);  // errorMessage → errorNotice(S5)
+    expect(errorNotice("NOT_ENOUGH_CANDIDATES", "힌트").detail).toContain("힌트");
   });
 });
