@@ -79,11 +79,13 @@ def measure(cases, places, city, index, note_vecs, *, seeds, labels, top_k) -> l
                 ids = {c.id for c in got}
                 sets.append(ids)
                 vec_ids = [i for i in ids if i in index]
-                intra.append(statistics.mean(index.sim(a, b) for k, a in enumerate(vec_ids) for b in vec_ids[k + 1:]))
+                if len(vec_ids) >= 2:  # 적재 중이라 벡터 있는 후보가 적으면 건너뜀
+                    intra.append(statistics.mean(index.sim(a, b) for k, a in enumerate(vec_ids)
+                                                 for b in vec_ids[k + 1:]))
                 rel.append(len(ids & related))
             rows.append({"case": case["name"], "note": bool(case.get("note")), "method": str(method),
                          "related": statistics.mean(rel) if related else None, "related_basis": basis,
-                         "quota_violations": bad, "intra_sim": statistics.mean(intra),
+                         "quota_violations": bad, "intra_sim": statistics.mean(intra) if intra else None,
                          "jaccard": statistics.mean(jaccard(a, b) for a, b in zip(sets, sets[1:]))})
     return rows
 
@@ -93,7 +95,7 @@ def print_rows(rows) -> None:
     for r in rows:
         rel = "-" if r["related"] is None else f"{r['related']:.1f}"
         print(f"{r['case']:<20} {r['method']:<7} {rel:>8} {r['related_basis']:<7} {r['quota_violations']:>6} "
-              f"{r['jaccard']:>8.2f} {r['intra_sim']:>9.3f}")
+              f"{r['jaccard']:>8.2f} {'-' if r['intra_sim'] is None else format(r['intra_sim'], '.3f'):>9}")
     total = sum(r["quota_violations"] for r in rows)
     print(f"[candidates] 몫 위반 합계 {total}건" + (" — 통과" if total == 0 else " — 실패"))
 
@@ -127,7 +129,7 @@ def main(argv=None) -> int:
         out = {}
         for c in cases:
             if c.get("note"):
-                vec, status, _ = await embed.embed_note(embedder, make_request(c).note, 10)
+                vec, status, _, _ = await embed.embed_note(embedder, make_request(c).note, 10)
                 if vec is None:
                     raise RuntimeError(f"메모 임베딩 실패 {status}")
                 out[c["name"]] = vec

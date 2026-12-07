@@ -183,3 +183,18 @@ def test_vector_cache_read_failure_gives_empty_index():
 
     idx = asyncio.run(embed.VectorCache(ttl_s=60).get(Broken(), "osaka", "m"))
     assert len(idx) == 0
+
+
+def test_vector_cache_remembers_failure_briefly():
+    """장애 중 요청마다 DB를 다시 읽지 않는다(FAIL_TTL_S 동안)."""
+    class Broken:
+        calls = 0
+
+        def place_vectors(self, city, model):
+            Broken.calls += 1
+            raise RuntimeError("db down")
+
+    cache = embed.VectorCache(ttl_s=60)
+    for _ in range(3):
+        asyncio.run(cache.get(Broken(), "osaka", "m"))
+    assert Broken.calls == 1

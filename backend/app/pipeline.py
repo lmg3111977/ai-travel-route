@@ -257,13 +257,16 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         log.warning("장소 벡터 없음 — 메모를 후보 고르기에 쓰지 못함")
     else:  # 장소 읽기(DB)와 겹쳐서 돈다
         note_task = asyncio.create_task(embed.embed_note(svc.embedder, req.note, svc.embed_settings.timeout_s))
-    t_embed = time.monotonic()
-    rows = await asyncio.to_thread(svc.repo.places, req.city)
+    try:
+        rows = await asyncio.to_thread(svc.repo.places, req.city)
+    except BaseException:  # 장소 읽기 실패·취소면 메모 임베딩도 멈춘다(쓰지 않을 Voyage 호출을 남기지 않게)
+        if note_task:
+            note_task.cancel()
+        raise
     pool = recommend.filter_places(rows, req, city)
     note_vec = None
     if note_task:
-        note_vec, st.embed_status, st.embed_tokens = await note_task
-        st.embed_ms = round((time.monotonic() - t_embed) * 1000)
+        note_vec, st.embed_status, st.embed_tokens, st.embed_ms = await note_task
         if note_vec is None:
             log.warning("메모 임베딩 실패 %s — 메모 없이 후보를 고름", st.embed_status)
 

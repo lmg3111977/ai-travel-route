@@ -29,7 +29,7 @@ THEME_KO = {"sight": "관광지", "food": "맛집", "cafe": "카페"}
 
 
 def dot(a: Sequence[float], b: Sequence[float]) -> float:
-    return math.fsum(map(operator.mul, a, b))
+    return sum(map(operator.mul, a, b))  # fsum보다 몇 배 빠르고, 순위 비교에는 이 정밀도로 충분
 
 
 def normalize(v: Sequence[float]) -> list[float] | None:
@@ -140,8 +140,14 @@ class VoyageEmbedder:
         return vecs, int(body.get("usage", {}).get("total_tokens", 0))
 
 
-async def embed_note(embedder, note: str, timeout_s: float) -> tuple[list[float] | None, str, int]:
-    """(정규화한 벡터 또는 None, embed_status, 토큰). 시간 예산 안에서 재시도는 1회 이하."""
+async def embed_note(embedder, note: str, timeout_s: float) -> tuple[list[float] | None, str, int, int]:
+    """(정규화한 벡터 또는 None, embed_status, 토큰, 걸린 ms). 시간 예산 안에서 재시도는 1회 이하."""
+    t0 = time.monotonic()
+    vec, status, tokens = await _embed_note(embedder, note, timeout_s)
+    return vec, status, tokens, round((time.monotonic() - t0) * 1000)
+
+
+async def _embed_note(embedder, note: str, timeout_s: float) -> tuple[list[float] | None, str, int]:
     try:
         async with asyncio.timeout(timeout_s):
             for attempt in (1, 2):
@@ -192,22 +198,27 @@ class VectorIndex:
 class VectorCache:
     """도시·모델별 VectorIndex를 TTL 동안 메모리에. 읽기 실패는 빈 색인(다음 요청이 다시 읽음)."""
 
+    FAIL_TTL_S = 30  # 읽기 실패도 잠깐 기억: 장애 중 요청마다 DB를 다시 읽고 오류 로그를 쌓지 않게
+
     def __init__(self, ttl_s: float = 600) -> None:
         self.ttl_s = ttl_s
-        self._items: dict[tuple[str, str], tuple[float, VectorIndex]] = {}
+        self._items: dict[tuple[str, str], tuple[float, VectorIndex]] = {}  # (만료 시각, 색인)
+        self._lock = asyncio.Lock()  # 동시에 들어온 첫 요청들이 색인을 여러 번 만들지 않게
 
     async def get(self, repo, city: str, model: str) -> VectorIndex:
         key = (city, model)
-        hit = self._items.get(key)
-        if hit and time.monotonic() - hit[0] < self.ttl_s:
-            return hit[1]
-        try:
-            idx = await asyncio.to_thread(lambda: VectorIndex.build(repo.place_vectors(city, model)))
-        except Exception:
-            log.error("장소 벡터 읽기 실패 — 벡터 없이(무작위 순서) 진행", exc_info=True)
-            return VectorIndex.build({})
-        self._items[key] = (time.monotonic(), idx)
-        return idx
+        async with self._lock:
+            hit = self._items.get(key)
+            if hit and time.monotonic() < hit[0]:
+                return hit[1]
+            try:
+                idx = await asyncio.to_thread(lambda: VectorIndex.build(repo.place_vectors(city, model)))
+                ttl = self.ttl_s
+            except Exception:
+                log.error("장소 벡터 읽기 실패 — 벡터 없이(무작위 순서) 진행", exc_info=True)
+                idx, ttl = VectorIndex.build({}), self.FAIL_TTL_S
+            self._items[key] = (time.monotonic() + ttl, idx)
+            return idx
 
 
 # ---------- MMR ----------
