@@ -1,0 +1,285 @@
+"""S2a 적재 스크립트 시험: DB·네트워크 없이 손 견본으로 필터·파싱·매핑·upsert SQL을 본다."""
+import importlib.util
+import re
+import sys
+from pathlib import Path
+
+import pytest
+
+BACKEND = Path(__file__).resolve().parent.parent
+SCRIPTS = BACKEND / "scripts"
+
+
+def load(name):
+    if str(SCRIPTS) not in sys.path:
+        sys.path.insert(0, str(SCRIPTS))
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+common = load("ingest_common")
+kml = load("import_mymaps_kml")
+wv = load("ingest_wikivoyage")
+ov = load("ingest_overture")
+
+
+# ---------- 공통 ----------
+
+def test_bbox_matches_schema_seed():
+    sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
+    b = common.OSAKA_BBOX
+    for key in ("min_lat", "max_lat", "min_lng", "max_lng"):
+        assert re.search(rf'"{key}"\s*:\s*{b[key]}\b', sql), key
+
+
+def test_in_bbox_edges():
+    b = common.OSAKA_BBOX
+    assert common.in_bbox(34.6664, 135.5010)          # 난바
+    assert not common.in_bbox(35.0116, 135.7681)      # 교토
+    assert common.in_bbox(b["min_lat"], b["min_lng"])  # 경계는 안
+    assert not common.in_bbox(None, 135.5)
+
+
+def test_name_norm():
+    assert common.name_norm("  Osaka　Castle  ") == "osaka castle"
+    assert common.name_norm("ＵＳＪ") == "usj"
+
+
+def test_place_id_stable_and_prefixed():
+    a = common.place_id("wv", "Q12345")
+    assert a == common.place_id("wv", "Q12345")
+    assert a.startswith("pl_wv_") and a != common.place_id("wv", "Q12346")
+
+
+# ---------- 내 지도 KML ----------
+
+KML_SAMPLE = """<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>지도</name>
+<Folder><name>간사이</name>
+  <Placemark><name>오사카성</name><description>설명은 버림</description>
+    <Point><coordinates>135.5262,34.6873,0</coordinates></Point></Placemark>
+  <Placemark><name>오사카성 </name>
+    <Point><coordinates>135.5263,34.6874,0</coordinates></Point></Placemark>
+  <Placemark><name>기요미즈데라</name>
+    <Point><coordinates>135.7850,34.9949,0</coordinates></Point></Placemark>
+</Folder>
+<Folder><name>간토</name>
+  <Placemark><name>오사카성</name>
+    <Point><coordinates>135.5262,34.6873,0</coordinates></Point></Placemark>
+  <Placemark><name>센소지</name>
+    <Point><coordinates>139.7967,35.7148,0</coordinates></Point></Placemark>
+</Folder></Document></kml>"""
+
+
+def test_kml_parse_filters_bbox_and_dedupes(tmp_path):
+    f = tmp_path / "m.kml"
+    f.write_text(KML_SAMPLE, encoding="utf-8")
+    rows, stats = kml.parse_kml(f, map_id="MID")
+    keys = [(r["layer"], r["name_norm"]) for r in rows]
+    assert keys == [("간사이", "오사카성"), ("간토", "오사카성")]
+    assert stats == {"total": 5, "in_bbox": 3, "duplicates": 1, "rows": 2}
+    r = rows[0]
+    assert r["map_id"] == "MID" and r["lat"] == 34.6873 and r["lng"] == 135.5262
+    assert r["source_url"] == "https://www.google.com/maps/d/viewer?mid=MID"
+    assert "description" not in r
+
+
+def test_kml_upsert_never_revives_coords():
+    sql = " ".join(kml.UPSERT_SQL.split())
+    assert "ON CONFLICT (map_id, layer, name_norm) DO NOTHING" in sql
+    assert "'pending'" in sql
+
+
+# ---------- 위키보이지 ----------
+
+WIKITEXT = """Intro text.
+==See==
+* {{see | name=Osaka Science Museum | alt=大阪市立科学館 | lat=34.69124 | long=135.49152 | wikidata=Q875709 | content=Big [[interactive]] center with {{lang|ja|プラネタリウム}}.
+}} {{Dead link|date=October 2026}}
+* {{see
+| name=Museum of Housing | alt={{lang|ja|大阪くらしの今昔館}} ''Konjaku-kan'' | lat= | long=
+| content=A ''life-sized'' [[Edo period|Edo]] street.
+}}
+* {{see | name=Kyoto Day Trip | lat=35.0116 | long=135.7681 | content=Far away.}}
+==Do==
+* {{do | name=Boat ride | content=Not loaded.}}
+==Eat==
+* {{eat | name=Okonomi House | lat=34.70 | long=135.50 | wikidata=Q875709 | content=Same Q as museum.}}
+* {{listing | type=eat | name=Ramen Spot | content=Noodles.}}
+==Drink==
+===Cafes===
+* {{drink | name=Mado | content=Quiet spot.}}
+===Bars===
+* {{drink | name=Cafe de Jumpin | content=One of Osaka's bars.}}
+* {{drink | name=Blarney Stone | content=Irish pub.}}
+===Other===
+* {{drink | name=Kissa Sun | content=Old-style kissaten with coffee and toast.}}
+* {{drink | name=Night Owl | content=Cocktail bar near the station.}}
+"""
+
+
+@pytest.fixture
+def listings():
+    return wv.parse_listings(WIKITEXT)
+
+
+def test_wv_parses_see_eat_drink_only(listings):
+    names = [x["name"] for x in listings]
+    assert "Boat ride" not in names
+    assert names[:3] == ["Osaka Science Museum", "Museum of Housing", "Kyoto Day Trip"]
+    assert "Ramen Spot" in names  # {{listing|type=eat}}
+
+
+def test_wv_fields_and_cleanup(listings):
+    m = listings[0]
+    assert m["type"] == "see" and m["lat"] == 34.69124 and m["lng"] == 135.49152
+    assert m["wikidata"] == "Q875709"
+    assert m["content"] == "Big interactive center with プラネタリウム."
+    h = listings[1]
+    assert h["alt"] == "大阪くらしの今昔館 Konjaku-kan"
+    assert h["lat"] is None and h["content"] == "A life-sized Edo street."
+
+
+@pytest.mark.parametrize("name,section,content,expected", [
+    ("Mado", "Cafes", "Quiet spot.", "cafe"),                      # 카페 소제목
+    ("Cafe de Jumpin", "Bars", "One of Osaka's bars.", None),      # 술집 소제목 우선
+    ("Blarney Stone", "Bars", "Irish pub.", None),
+    ("Kissa Sun", "Other", "Old-style kissaten with coffee and toast.", "cafe"),
+    ("Night Owl", "Other", "Cocktail bar near the station.", None),
+    ("Bean Bar", "Other", "Coffee by day, cocktail bar at night.", None),  # 술 단어가 있으면 제외
+])
+def test_wv_drink_cafe_rule(name, section, content, expected):
+    assert wv.theme_for({"type": "drink", "name": name, "section": section,
+                         "content": content}) == expected
+
+
+def test_wv_theme_see_eat():
+    assert wv.theme_for({"type": "see", "name": "x", "section": "", "content": ""}) == "sight"
+    assert wv.theme_for({"type": "eat", "name": "x", "section": "", "content": ""}) == "food"
+
+
+def test_wv_build_rows_keys_bbox_dedupe(listings):
+    page = {"title": "Osaka/Kita", "timestamp": "2026-11-22T10:49:41Z"}
+    rows, stats = wv.build_rows([(page, listings)])
+    by_name = {r["place"]["name_en"]: r for r in rows}
+    assert "Kyoto Day Trip" not in by_name          # 좌표가 bbox 밖
+    assert "Okonomi House" not in by_name           # 같은 wikidata → 앞의 것만
+    assert "Cafe de Jumpin" not in by_name and "Mado" in by_name
+    sci = by_name["Osaka Science Museum"]["place"]
+    assert sci["wikivoyage_key"] == "Q875709" and sci["wikidata_qid"] == "Q875709"
+    assert sci["id"] == common.place_id("wv", "Q875709")
+    assert sci["name_ja"] == "大阪市立科学館" and sci["coord_source"] == "wikivoyage"
+    assert sci["area"] == "Kita" and sci["theme"] == "sight"
+    assert sci["origin"] == "wikivoyage" and sci["in_wikivoyage"] is True
+    house = by_name["Museum of Housing"]["place"]
+    assert house["wikivoyage_key"] == "https://en.wikivoyage.org/wiki/Osaka/Kita#museum of housing"
+    assert house["lat"] is None and house["coord_source"] is None
+    text = by_name["Osaka Science Museum"]["text"]
+    assert text["license"] == "CC BY-SA 4.0" and text["lang"] == "en"
+    assert text["source_url"] == "https://en.wikivoyage.org/wiki/Osaka/Kita"
+    assert text["modified"] == "2026-11-22T10:49:41Z"
+    assert by_name["Museum of Housing"]["text"]["body"] == "A life-sized Edo street."
+    assert stats["out_of_bbox"] == 1 and stats["duplicates"] == 1 and stats["no_theme"] == 3
+
+
+def test_wv_lesser_known_main_page_see():
+    page_main = {"title": "Osaka", "timestamp": "t"}
+    page_dist = {"title": "Osaka/Minami", "timestamp": "t"}
+    a = {"type": "see", "name": "Castle", "alt": "", "lat": None, "lng": None,
+         "wikidata": None, "content": "", "section": "See"}
+    b = dict(a, name="Shrine")
+    c = dict(a, name="Diner", type="eat")
+    rows, _ = wv.build_rows([(page_main, [a, c]), (page_dist, [b])])
+    lk = {r["place"]["name_en"]: r["place"]["lesser_known"] for r in rows}
+    assert lk == {"Castle": False, "Diner": True, "Shrine": True}
+
+
+def test_wv_upsert_sql():
+    sql = " ".join(wv.UPSERT_PLACE_SQL.split())
+    assert "ON CONFLICT (id) DO UPDATE" in sql
+    # 좌표는 비었거나 위키보이지 좌표일 때만 갱신(갤러리 장소의 google_cache·Overture 좌표는 덮지 않음)
+    assert "WHEN place.coord_source IS NULL OR place.coord_source = 'wikivoyage'" in sql
+    assert "RETURNING COALESCE(merged_into, id)" in sql
+    for col in ("theme", "active", "wikivoyage_key", "lesser_known"):
+        assert f"{col} = EXCLUDED" not in sql, col    # enrich·병합 결과를 덮지 않음
+    tsql = " ".join(wv.UPSERT_TEXT_SQL.split())
+    assert "ON CONFLICT (place_id, source, lang) DO UPDATE" in tsql
+
+
+def test_wv_pages_request_has_generic_user_agent():
+    ua = wv.USER_AGENT
+    assert "@" not in ua and "ai-travel-route" in ua
+
+
+# ---------- Overture ----------
+
+def ovrow(gid, name, primary, hierarchy, conf=0.9, brand=None, lat=34.67, lng=135.50,
+          datasets=("meta",)):
+    return {"id": gid, "name": name, "primary": primary, "hierarchy": list(hierarchy),
+            "confidence": conf, "brand": brand, "lat": lat, "lng": lng,
+            "datasets": list(datasets)}
+
+
+def test_overture_theme_from_taxonomy():
+    assert ov.theme_for("coffee_shop", ["food_and_drink", "beverage", "coffee_shop"]) == "cafe"
+    assert ov.theme_for("cafe", ["food_and_drink", "cafe"]) == "cafe"
+    assert ov.theme_for("ramen_restaurant", ["food_and_drink", "ramen_restaurant"]) == "food"
+    assert ov.theme_for("casual_eatery", ["food_and_drink", "restaurant", "casual_eatery"]) == "food"
+    assert ov.theme_for("bar", ["food_and_drink", "bar"]) is None
+    assert ov.theme_for("hotel", ["lodging", "hotel"]) is None
+
+
+def test_overture_filter_confidence_chain_bbox():
+    rows = [
+        ovrow("g1", "喫茶ひかり", "cafe", ["food_and_drink", "cafe"]),
+        ovrow("g2", "Low conf", "cafe", ["food_and_drink", "cafe"], conf=0.69),
+        ovrow("g3", "Edge conf", "restaurant", ["food_and_drink", "restaurant"], conf=0.7),
+        ovrow("g4", "Hotel", "hotel", ["lodging", "hotel"]),
+        ovrow("g5", "Kyoto cafe", "cafe", ["food_and_drink", "cafe"], lat=35.01, lng=135.77),
+        # 체인: 같은 brand 3곳(bbox 안, 분류·confidence와 무관하게 셈)
+        ovrow("c1", "Chain A", "coffee_shop", ["food_and_drink", "coffee_shop"], brand="Doutor"),
+        ovrow("c2", "Chain B", "coffee_shop", ["food_and_drink", "coffee_shop"], brand="doutor "),
+        ovrow("c3", "Chain C", "coffee_shop", ["food_and_drink", "coffee_shop"], brand="Doutor", conf=0.1),
+        # 2곳은 체인 아님
+        ovrow("d1", "Two A", "ramen_restaurant", ["food_and_drink", "ramen_restaurant"], brand="Menya"),
+        ovrow("d2", "Two B", "ramen_restaurant", ["food_and_drink", "ramen_restaurant"], brand="Menya"),
+        # bbox 밖 같은 brand는 세지 않음
+        ovrow("d3", "Two far", "ramen_restaurant", ["food_and_drink", "ramen_restaurant"],
+              brand="Menya", lat=35.01, lng=135.77),
+    ]
+    kept, stats = ov.filter_rows(rows)
+    assert [r["id"] for r in kept] == ["g1", "g3", "d1", "d2"]
+    assert stats == {"fetched": 11, "in_bbox": 9, "category": 8, "confidence": 6,
+                     "chain_excluded": 2, "rows": 4}
+
+
+def test_overture_place_row():
+    p = ov.to_place(ovrow("g1", "喫茶ひかり", "cafe", ["food_and_drink", "cafe"],
+                          datasets=["meta", "Foursquare"]))
+    assert p["id"] == common.place_id("ov", "g1") and p["gers_id"] == "g1"
+    assert p["name_ja"] == "喫茶ひかり" and p["name_en"] is None
+    assert p["theme"] == "cafe" and p["coord_source"] == "overture"
+    assert p["origin"] == "overture" and p["overture_sources"] == ["Foursquare", "meta"]
+    q = ov.to_place(ovrow("g2", "Blue Bottle", "coffee_shop", ["food_and_drink", "coffee_shop"]))
+    assert q["name_en"] == "Blue Bottle" and q["name_ja"] is None
+
+
+def test_overture_upsert_sql():
+    sql = " ".join(ov.UPSERT_SQL.split())
+    assert "ON CONFLICT (id) DO UPDATE" in sql
+    assert "WHEN place.coord_source IS NULL OR place.coord_source = 'overture'" in sql
+    for col in ("theme", "active", "gers_id", "lesser_known"):
+        assert f"{col} = EXCLUDED" not in sql, col
+
+
+def test_dry_run_flag_parses():
+    for mod in (kml, wv, ov):
+        assert mod.parse_args(["--dry-run"]).dry_run is True
+
+
+def test_db_prepare_off_only_for_transaction_pooler():
+    from app import db
+    assert db.is_transaction_pooler("postgresql://u:p@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres")
+    assert not db.is_transaction_pooler("postgresql://u:p@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres")
