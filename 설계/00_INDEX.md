@@ -20,7 +20,7 @@
 - **S5 배포(2026-12-07, 위임·Turnstile 비밀 이동은 민규 승인):** Turnstile 위젯(민규 생성), TURNSTILE_SECRET·JOB_SECRET Secret Manager(비밀 5개), 이미지 `backend:s5-1`, 현재 리비전 api-00010-j9r(되돌릴 곳 api-00006-s6c=S4). 확인: 토큰 없이 403 BOT_CHECK_FAILED · 매일 작업 헤더 없음/틀림 401 · GOOGLE_PLACE_DAILY_CAP=1 → 429 DAILY_CAP(Claude 0회) · DAILY_REC_CAP=1 → 1회 done, 2회째 429 → 15로 복구. rec_log done 40행 중 지어낸 장소 0, result 키는 order·picks뿐(구글 필드 0). 구글 콘솔 쿼터 1 시험은 생략(단위 시험으로 대신, 콘솔 쿼터 변경 피함). 이 확인에 Claude 1회
 - **1차 성공 체크리스트:** 1분 안 동선 ✅(S4 9/9) · Jaccard ✅(S3) · 지어낸 장소 0 ✅ · 한도 안내 ✅(429 문구 3종) · 출처 `/attributions` ✅, 30일 작업 예약 ✅(Scheduler) · 구글 데이터 규칙 ✅(rec_log 점검)
 - **S5 매일 작업 ✅(2026-12-07):** 인증을 Cloud Scheduler OIDC로 바꿈(google-auth로 서명·audience·서비스 계정 이메일 확인, 공유 비밀은 수동 실행용으로만, 저장하는 비밀 없음). 서비스 계정 `scheduler-invoker`, Cloud Scheduler API 켬, 작업 `daily-job`(LA 00:10, asia-northeast1). 이미지 `backend:s5-2` → 리비전 api-00011-nhl(되돌릴 곳 api-00010-j9r). 수동 실행 1회 200(Google-Cloud-Scheduler). `--set-env-vars` 구분자를 `^|^`로(이메일의 @와 충돌)
-- **다음 첫 작업:** 2차(추천 품질) 계획 쪼개기 — `5_구현계획.md` "2~4차"의 R1~R4. 2차 시작 전 민규에게 범위·순서 확인
+- **다음 첫 작업:** 1차 독립 검토(`docs/ops/1차_독립검토_2026-12-07.md`) 수정 — 높음 1(30일 넘은 위치 캐시 삭제 시 갤러리 장소가 추천에서 영구 제외, 재생성 경로 없음 · 기한 2027-01-03 전)·중간 2(DB 연결 풀 없음 A-10 미구현, seed 범위 검사 없음 int4). 오케스트레이터가 세 건 모두 코드에서 직접 확인함. 낮음 15건은 함께 처리할지 판단. 그다음 2차(추천 품질) 계획 쪼개기 — `5_구현계획.md` "2~4차"의 R1~R4. 2차 시작 전 민규에게 범위·순서 확인
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
