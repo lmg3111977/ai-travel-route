@@ -16,7 +16,8 @@
 - **S3 배포 ✅(2026-12-07, 민규 승인):** Secret Manager API 켬, 비밀 3개(ANTHROPIC_API_KEY·DATABASE_URL·GOOGLE_MAPS_SERVER_KEY) + compute 서비스 계정 secretAccessor. 이미지 `backend:s3-1` → 리비전 api-00004-wts(되돌릴 곳 api-00003-rcs), LLM_MODE=live·GOOGLE_MODE=live·DAILY_REC_CAP=15. 프론트 재배포. 배포 주소 10회 첫 place 최대 2.31초(≤15초)·전부 Haiku·대체 0. 봇 차단은 S5(Turnstile)까지 없음 — 하루 15회 상한과 월 한도가 막음
 - **S4 한 일:** 순서 전수 탐색(추정 시간 기준, [제안] 4_설계 7번), 1.2km 이하 구글 도보 폴리라인(실패 시 직선 + "추정"), 초과 구간 점선 + "추정" + 대중교통 링크, `route` 이벤트, core `timeline.ts`·map-renderer 폴리라인, 결과 화면 `ResultPanel.vue`, `web-vue/README` 변환 메모, 확인 스크립트 `scripts/verify_s4.py`. pytest 291·core 26·tsc·빌드 통과. 로컬 5173 가짜 백엔드로 지도 동선(번호 핀·도보 실선·추정 점선)·타임라인·카드·출처 문구 화면 확인. 서버 키에 Routes 허용·API 켜짐 확인
 - **S4 배포 ✅(2026-12-07, 위임):** 이미지 `backend:s4-1`, 확인용 상한 25로 배포(api-00005-rxs) → `verify_s4.py --cold` 9/9 통과(가장 느린 done 4.06초, 콜드 3.86초, 휴무 위반 0, 추정 배지·링크 빠짐 0, AI 대체 0) → 상한 15로 되돌림(api-00006-s6c). 되돌릴 곳 api-00004-wts(S3). 1.2km 넘는 구간이 많아(실행당 1~5구간) 전철 추정 계수·장소 묶음은 2차에서 다시 봄
-- **다음 첫 작업:** S5(하위 세션 진행 중)
+- **S5 진행(구현 병합, 배포 남음):** `backend/app/guard.py`(IP 속도 제한: XFF 오른쪽·IPv6 /64·HMAC 키, 시간당 10회 [제안] · Turnstile siteverify · 일일 상한을 rate_limit 카운터로 · 구글 카운터 LA 자정), `jobs.py`(`POST /internal/jobs/daily`, `X-Job-Secret`: 30일 재조회 하루 20건 [제안]·만료 삭제·DB 깨우기·오래된 rate_limit 정리), 오류 코드 `BOT_CHECK_FAILED`(403), 한도 안내·조건 완화 화면, `/attributions`. `X-Job-Secret`이 맞으면 Turnstile만 건너뜀(배포 확인용). Cloud Run에서 TURNSTILE_SECRET·JOB_SECRET·DATABASE_URL 없으면 시작 거부. pytest 345·core 32·빌드 통과. Secret Manager에 JOB_SECRET(무작위, 값 미출력) 추가
+- **다음 첫 작업:** 민규 Turnstile 위젯 생성 → TURNSTILE_SECRET을 Secret Manager로(민규 승인) → S5 배포(비밀 5개, `VITE_TURNSTILE_SITE_KEY`로 프론트 빌드) → 한도 동작 확인 4가지 → Cloud Scheduler(LA 00:10 `POST /internal/jobs/daily`) → 1차 성공 체크리스트
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
