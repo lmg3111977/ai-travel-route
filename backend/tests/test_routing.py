@@ -55,6 +55,13 @@ def test_order_minimizes_travel_from_start():
     assert [leg.to for leg in p.legs] == p.order
 
 
+def test_fits_compares_estimated_travel_plus_stay_with_window():
+    near = [place("a", 300, 60), place("b", 600, 60)]
+    assert routing.fits(START, near, "half")
+    assert not routing.fits(START, [place("a", 300, 200), place("b", 600, 60)], "half")  # 체류만 260분 > 240
+    assert routing.fits(START, [place("a", 300, 200), place("b", 600, 60)], "full")
+
+
 def test_exhaustive_search_matches_brute_force_minimum():
     rng = random.Random(7)
     stops = [place(f"p{i}", rng.uniform(-3000, 3000), 30, rng.uniform(-3000, 3000)) for i in range(6)]

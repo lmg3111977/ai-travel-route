@@ -27,6 +27,13 @@ def svc():
                              status=FakeStatusChecker(), walker=routing.FakeWalkRouter())
 
 
+@pytest.fixture(autouse=True)
+def all_candidates_fit(monkeypatch):
+    """추천 seed가 무작위라 남은 후보가 시간창에 드는지는 실행마다 다르다(전체 실행에서 가끔 409로 실패했던 원인).
+    후보 고르기 규칙을 보는 시험은 시간창을 고정하고, 시간창 건너뛰기는 아래 전용 시험이 본다."""
+    monkeypatch.setattr(routing, "fits", lambda *a, **k: True)
+
+
 @pytest.fixture
 def client(svc):
     main.app.dependency_overrides[main.get_services] = lambda: svc
@@ -92,6 +99,16 @@ def test_replace_skips_closed_candidate(client, svc):
     svc.status = FakeStatusChecker({by_id[closed].google_place_id: "CLOSED_PERMANENTLY"})
     r = client.post("/api/routes/replace", json=body(rec, old, exclude_ids=spares[:-2]))
     assert r.status_code == 200 and r.json()["place"]["id"] == open_
+
+
+def test_replace_skips_candidate_that_does_not_fit_time_window(client, svc, monkeypatch):
+    rec, themes = recommend(client, svc)
+    old = rec["result"]["order"][0]
+    spares = same_theme_spares(rec, themes, old, svc.repo)
+    too_far, ok = spares[-2], spares[-1]
+    monkeypatch.setattr(routing, "fits", lambda start, stops, duration: stops[-1][0].id != too_far)
+    r = client.post("/api/routes/replace", json=body(rec, old, exclude_ids=spares[:-2]))
+    assert r.status_code == 200 and r.json()["place"]["id"] == ok
 
 
 def test_replace_with_no_candidate_left_is_not_enough(client, svc):
