@@ -277,3 +277,86 @@ def test_network_error_becomes_places_error(monkeypatch):
     with pytest.raises(rg.PlacesError) as e:
         rg.urllib_transport("GET", "https://example.invalid", {}, None)
     assert e.value.code == 0
+
+
+def test_review_accepts_only_id_like_input(tmp_path):
+    f = tmp_path / "m.csv"
+    rows = [rg.manual_candidate({**ROW, "name_norm": n}, {"status": "manual", "reason": "far",
+            "google_place_id": "G1", "distance_m": 150}) for n in ("a", "b")]
+    rg.save_manual(f, rows)
+    answers = iter(["skip this one please", "ChIJ_abc-DEF123"])
+    rg.review({}, f, ask=lambda _: next(answers))
+    assert [r["decision"] for r in rg.load_manual(f)] == ["", "ChIJ_abc-DEF123"]
+
+
+# ---------- DB 경로(가짜 연결) ----------
+
+class FakeConn:
+    """execute를 기록하고, HOLDER_SQL에는 holders[gid]를 돌려준다."""
+
+    def __init__(self, holders=None):
+        self.sql, self.holders, self.commits = [], holders or {}, 0
+
+    def transaction(self):
+        conn = self
+
+        class Tx:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                conn.commits += exc[0] is None
+
+        return Tx()
+
+    def cursor(self):
+        conn = self
+
+        class Cur:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                pass
+
+            def execute(self, sql, params=None):
+                conn.sql.append((sql, params))
+                self._last = (sql, params)
+                return self
+
+            def fetchone(self):
+                sql, params = self._last
+                if sql == rg.HOLDER_SQL:
+                    h = conn.holders.get(params["gid"])
+                    return (h,) if h else None
+                return None
+
+        return Cur()
+
+
+def test_run_gallery_writes_place_cache_and_nulls_pins(tmp_path):
+    rows = [dict(ROW), {**ROW, "name_norm": "먼곳", "name": "먼곳"}]
+    names = {rg._key(ROW): OUR}
+    t = FakeTransport([{"places": [gplace("G1", 34.6528, 135.5063, "通天閣")]},
+                       {"places": [gplace("G9", 34.70, 135.50, "どこか")]}])
+    conn, stats, manual = FakeConn(), {}, tmp_path / "m.csv"
+    rg.run_gallery(conn, rg.PlacesClient("K", transport=t), names, rows, manual, stats)
+    assert stats == {"matched": 1, "manual": 1} and conn.commits == 2
+    sqls = [s for s, _ in conn.sql]
+    assert rg.INSERT_GALLERY_SQL in sqls and rg.UPSERT_CACHE_SQL in sqls
+    ups = [p for s, p in conn.sql if s == rg.UPDATE_MYMAPS_SQL]
+    assert [u["match_status"] for u in ups] == ["matched", "manual"]
+    assert all(u["lat"] is None and u["lng"] is None for u in ups)
+    assert all("どこか" not in json.dumps(p, ensure_ascii=False) for _, p in conn.sql)  # displayName 비저장
+    assert [r["name_norm"] for r in rg.load_manual(manual)] == ["먼곳"]
+
+
+def test_run_others_ids_only_sets_id_without_cache():
+    place = {"id": "pl_ov_1", "name_ja": "喫茶X", "name_en": None, "lat": 34.66, "lng": 135.50}
+    conn, stats = FakeConn(), {}
+    t = FakeTransport([{"places": [{"id": "G5"}]}])
+    rg.run_others(conn, rg.PlacesClient("K", transport=t), [], [place], stats)
+    assert stats == {"ids_only": 1}
+    (params,) = [p for s, p in conn.sql if s == rg.SET_GID_SQL]
+    assert params == {"gid": "G5", "cache": False, "id": "pl_ov_1"}
+    assert rg.UPSERT_CACHE_SQL not in [s for s, _ in conn.sql]

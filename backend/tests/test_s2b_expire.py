@@ -79,3 +79,21 @@ def test_sample_dry_run(capsys):
     ec.main(["--dry-run", "--sample"])
     out = capsys.readouterr().out
     assert "[가짜 입력]" in out and "Place Details Essentials 1" in out and "FAIL" in out
+
+
+def test_refresh_stops_on_quota_but_still_deletes_overdue():
+    class QuotaClient(FakeClient):
+        def get_location(self, pid):
+            self.calls.append(pid)
+            if pid == "C":
+                raise ec.PlacesError(429, "RESOURCE_EXHAUSTED")
+            return (34.0, 135.0)
+
+    targets = {"refresh": [{"google_place_id": "B", "fetched_at": days_ago(28)},
+                           {"google_place_id": "C", "fetched_at": days_ago(31)},
+                           {"google_place_id": "D", "fetched_at": days_ago(32)}],
+               "overdue": [{"google_place_id": "C", "fetched_at": days_ago(31)},
+                           {"google_place_id": "D", "fetched_at": days_ago(32)}]}
+    client = QuotaClient()
+    updates, deletes = ec.refresh(client, targets, limit=10)
+    assert client.calls == ["B", "C"] and updates == [("B", 34.0, 135.0)] and deletes == ["C", "D"]

@@ -15,11 +15,13 @@
   geom 있음 → Text Search IDs Only(id만, geom 둘레 150m 사각형 안) → place_id만.
   받은 place_id를 이미 다른 장소가 갖고 있으면 같은 구글 장소 → 이름이 비슷하면 병합(match_places 규칙), 아니면 목록 출력.
 쿼터: SearchText 하루 150(SKU 무관). --limit(기본 140, 최대 150)만큼만 부르고, 이미 끝난 행은 건너뛰어 나눠 돌린다.
+  --limit은 한 번 실행 기준이다. 같은 날 다시 돌리면 남은 수(150 − 오늘 부른 수)만큼만 준다.
 키: GOOGLE_MAPS_SERVER_KEY(환경변수 또는 backend/.env). 키는 헤더로만 보내고 출력하지 않는다.
 """
 import argparse
 import csv
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -49,6 +51,7 @@ NAMES_CSV = SEED / "mymaps_names.csv"
 MANUAL_CSV = SEED / "mymaps_manual.csv"
 MANUAL_FIELDS = ["map_id", "layer", "name_norm", "candidate_place_id", "reason", "distance_m", "decision"]
 REVIEW_SECONDS = 3600  # 수동 확인 1시간 상자
+PLACE_ID_RE = re.compile(r"[A-Za-z0-9_-]{10,}")
 
 
 # ---------- 구글 Places API (New) ----------
@@ -68,12 +71,13 @@ def urllib_transport(method, url, headers, body):
     except urllib.error.HTTPError as e:
         status = ""
         try:
-            status = json.load(e).get("error", {}).get("status", "")
+            err = json.load(e).get("error", {})
+            status = f"{err.get('status', '')} {err.get('message', '')[:200]}"  # 구글 메시지엔 키가 없다
         except (ValueError, AttributeError):
             pass
         raise PlacesError(e.code, status) from None
     except (urllib.error.URLError, TimeoutError) as e:
-        raise PlacesError(0, f"NETWORK {type(e).__name__}") from None
+        raise PlacesError(0, f"NETWORK {getattr(e, 'reason', e)}") from None
 
 
 class PlacesClient:
@@ -315,8 +319,7 @@ def save_gallery_place(cur, names, decision):
     return pid
 
 
-def run_gallery(conn, client, names, todo, manual_path):
-    stats = {"matched": 0, "manual": 0}
+def run_gallery(conn, client, names, todo, manual_path, stats):
     for row in todo:
         our = names.get(_key(row), {})
         query = our.get("name_ja") or row["name"]
@@ -325,13 +328,12 @@ def run_gallery(conn, client, names, todo, manual_path):
         results = client.search(query, MASK_PRO, bias=bias, page_size=GALLERY_PAGE)
         d = judge_gallery(pin, [our.get("name_ja"), our.get("name_en"), row["name"]], results)
         del results  # displayName은 여기서 버린다
+        if d["status"] == "manual":  # CSV를 먼저(쓰기 실패 시 DB는 pending으로 남아 다음에 다시)
+            upsert_manual(manual_path, manual_candidate(row, d))
         with conn.transaction(), conn.cursor() as cur:
             pid = save_gallery_place(cur, our, d) if d["status"] == "matched" else None
             cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, d, pid))
-        if d["status"] == "manual":
-            upsert_manual(manual_path, manual_candidate(row, d))
-        stats[d["status"]] += 1
-    return stats
+        stats[d["status"]] = stats.get(d["status"], 0) + 1
 
 
 def apply_manual(conn, client, names, manual_path):
@@ -339,7 +341,11 @@ def apply_manual(conn, client, names, manual_path):
     stats = {"accepted": 0, "rejected": 0, "undecided": 0}
     with conn.cursor() as cur:
         waiting = {(r[0], r[1], r[2]): r[3] for r in cur.execute(MANUAL_ROWS_SQL).fetchall()}
-    for c in load_manual(manual_path):
+    manual = load_manual(manual_path)
+    missing = len(set(waiting) - {_key(c) for c in manual})
+    if missing:
+        print(f"[resolve] 경고: DB의 manual {missing}건이 {manual_path.name}에 없습니다(다른 폴더에서 실행했나 확인).")
+    for c in manual:
         if _key(c) not in waiting:
             continue
         gid = decision_place_id(c)
@@ -352,7 +358,14 @@ def apply_manual(conn, client, names, manual_path):
                 cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, {"status": "rejected"}))
             stats["rejected"] += 1
             continue
-        lat, lng = client.get_location(gid)
+        try:
+            lat, lng = client.get_location(gid)
+        except PlacesError as e:
+            if e.code != 404:
+                raise
+            print(f"[resolve] 수동 결정의 place_id를 구글에서 못 찾음(건너뜀, CSV 고치기): {c['name_norm']}")
+            stats["undecided"] += 1
+            continue
         d = {"status": "matched", "google_place_id": gid, "lat": lat, "lng": lng}
         with conn.transaction(), conn.cursor() as cur:
             pid = save_gallery_place(cur, names.get(_key(c), {}), d)
@@ -365,18 +378,20 @@ def handle_same_google_place(cur, place, holder_id):
     """이미 다른 장소가 같은 place_id를 가짐 → 이름이 비슷하면 병합, 아니면 목록 출력."""
     import match_places as mp
 
-    holder = mp.fetch_places(cur, [holder_id])[0]
+    rows = mp.fetch_places(cur, [place["id"], holder_id])
+    holder = next(r for r in rows if r["id"] == holder_id)
     score = name_score([place["name_ja"], place["name_en"]], [holder["name_ja"], holder["name_en"]])
-    if score >= mp.MANUAL_MIN:
-        mp.merge_ids(cur, [place["id"], holder_id])
+    clash = any(len({r[k] for r in rows if r[k]}) > 1 for k in mp.EXTERNAL_IDS)
+    if score >= mp.NEAR_MERGE and not clash:  # match_places 자동 병합과 같은 기준
+        plan = mp.merge_ids(cur, [place["id"], holder_id])
+        print(f"[resolve] 같은 구글 장소 병합: 남김 {plan['survivor']} ← {', '.join(plan['losers'])}")
         return "merged"
-    print(f"[resolve] 같은 구글 장소인데 이름이 달라 그대로 둠(수동 확인): {place['id']} ↔ {holder_id} "
-          f"(이름 점수 {score:.0f})")
+    print(f"[resolve] 같은 구글 장소지만 자동 병합 안 함(수동 확인): {place['id']} ↔ {holder_id} "
+          f"(이름 점수 {score:.0f}{', 외부 ID 충돌' if clash else ''})")
     return "conflict"
 
 
-def run_others(conn, client, todo_nogeom, todo_geom):
-    stats = {"cached": 0, "ids_only": 0, "not_found": 0, "merged": 0, "conflict": 0}
+def run_others(conn, client, todo_nogeom, todo_geom, stats):
     for place, mask in [(p, MASK_PRO) for p in todo_nogeom] + [(p, MASK_IDS) for p in todo_geom]:
         query = place["name_ja"] or place["name_en"]
         if mask == MASK_PRO:
@@ -387,19 +402,21 @@ def run_others(conn, client, todo_nogeom, todo_geom):
             d = {"google_place_id": res[0]["id"] if res else None}
         gid = d["google_place_id"]
         if not gid:
-            stats["not_found"] += 1
+            print(f"[resolve] 못 찾음(다음 실행에서 다시 검색): {place['id']} {query}")
+            stats["not_found"] = stats.get("not_found", 0) + 1
             continue
         with conn.transaction(), conn.cursor() as cur:
             holder = cur.execute(HOLDER_SQL, {"gid": gid, "id": ""}).fetchone()
             if holder and holder[0] != place["id"]:
-                stats[handle_same_google_place(cur, place, holder[0])] += 1
+                kind = handle_same_google_place(cur, place, holder[0])
+                stats[kind] = stats.get(kind, 0) + 1
                 continue
             cache = mask == MASK_PRO
             cur.execute(SET_GID_SQL, {"gid": gid, "cache": cache, "id": place["id"]})
             if cache:
                 cur.execute(UPSERT_CACHE_SQL, {"gid": gid, "lat": d["lat"], "lng": d["lng"]})
-        stats["cached" if cache else "ids_only"] += 1
-    return stats
+        kind = "cached" if cache else "ids_only"
+        stats[kind] = stats.get(kind, 0) + 1
 
 
 # ---------- 수동 확인 CLI ----------
@@ -424,7 +441,7 @@ def review(names, manual_path, seconds=REVIEW_SECONDS, ask=input):
             r["decision"] = "accept"
         elif ans == "n":
             r["decision"] = "reject"
-        elif len(ans) > 10:
+        elif PLACE_ID_RE.fullmatch(ans):
             r["decision"] = ans
         save_manual(manual_path, rows)
     print("[review] 결정은 다음 --phase gallery 실행 때 DB에 반영됩니다.")
@@ -483,20 +500,26 @@ def main(argv=None):
         ready = sum(_key(c) in waiting and decision_place_id(c) not in (None, "reject")
                     for c in load_manual(args.manual_csv)) if args.phase == "gallery" else 0
         print_plan(p, args.phase, ready)
-        conn.commit()  # 읽기 트랜잭션을 닫아, 아래 행마다의 트랜잭션이 바로 커밋되게 한다(중간에 멈춰도 진행분 저장)
+        conn.commit()
         if args.dry_run:
             return
+        # autocommit: 읽기가 암묵 트랜잭션을 열지 않아, 행마다의 conn.transaction()이 바로 커밋된다(중간에 멈춰도 진행분 저장)
+        conn.autocommit = True
         conn.row_factory = tuple_row  # 아래 쓰기 단계는 튜플로 읽는다
         client = PlacesClient(env_value("GOOGLE_MAPS_SERVER_KEY"))
+        stats = {}
         try:
             if args.phase == "gallery":
                 print_stats("resolve 수동 반영", apply_manual(conn, client, names, args.manual_csv))
-                print_stats("resolve 갤러리", run_gallery(conn, client, names, p["gallery"], args.manual_csv))
+                run_gallery(conn, client, names, p["gallery"], args.manual_csv, stats)
             else:
-                print_stats("resolve 그 밖", run_others(conn, client, p["nogeom"], p["geom"]))
+                run_others(conn, client, p["nogeom"], p["geom"], stats)
         except PlacesError as e:
-            print(f"[resolve] 중단: {e} — 끝난 행은 저장됨. 쿼터(429)면 한국 17시 이후 같은 명령으로 이어서.")
+            hint = "쿼터 소진 — 한국 17시 이후 같은 명령으로 이어서" if e.code == 429 else "키·API 설정·네트워크 확인"
+            print(f"[resolve] 중단: {e} — 끝난 행은 저장됨. {hint}.")
+            raise SystemExit(1)
         finally:
+            print_stats(f"resolve {args.phase} 처리", stats)
             print_stats("resolve 실제 호출", client.calls)
         if p["left"]:
             print(f"[resolve] 남은 {p['left']}곳은 다음 실행(쿼터 초기화 뒤)에서 이어집니다.")

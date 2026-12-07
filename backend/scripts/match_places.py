@@ -88,8 +88,9 @@ def cluster(pairs, places, decisions=None):
         if ra == rb:
             continue
         ga, gb = members.get(ra, {p["a"]}), members.get(rb, {p["b"]})
+        decided = decisions.get(_pair_key(p["a"], p["b"])) == "same"  # 사람이 정한 것은 충돌 검사보다 우선
         conflict = any(len({places[x][k] for x in ga | gb if places[x].get(k)}) > 1 for k in EXTERNAL_IDS)
-        if conflict:
+        if conflict and not decided:
             manual.append(p)
             continue
         parent[rb] = ra
@@ -264,11 +265,20 @@ def sample_input(path=SAMPLE):
     return places, [tuple(x) for x in data["pairs"]]
 
 
+NO_COORD_SQL = """
+SELECT count(*) FROM place p LEFT JOIN place_geo_cache c ON c.google_place_id = p.google_place_id
+WHERE p.active AND p.city = %s AND p.geom IS NULL AND c.google_place_id IS NULL
+"""
+
+
 def db_input(conn):
     from psycopg.rows import dict_row
 
     with conn.cursor(row_factory=dict_row) as c:
         rows = c.execute(PLACE_COLS_SQL + " WHERE city = %s", [CITY]).fetchall()
+        no_coord = c.execute(NO_COORD_SQL, [CITY]).fetchone()["count"]
+    if no_coord:
+        print(f"[match] 위치가 없어 비교하지 못한 활성 장소 {no_coord}곳(resolve --phase others 뒤 다시 실행)")
     with conn.cursor() as c:
         pairs = c.execute(PAIRS_SQL, {"city": CITY, "radius": FAR_M}).fetchall()
     return {r["id"]: r for r in rows}, pairs

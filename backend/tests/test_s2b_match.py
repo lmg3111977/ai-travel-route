@@ -162,3 +162,10 @@ def test_suspected_duplicates_skip_pairs_decided_different():
              {"a": "c", "b": "d", "dist": 80, "score": 90, "cls": "merge"}]   # 50m 밖
     assert len(mp.suspected_duplicates(pairs)) == 1
     assert mp.suspected_duplicates(pairs, {("a", "b"): "different"}) == []
+
+
+def test_same_decision_overrides_id_conflict():
+    places = {"a": place("a", "wikivoyage", wikivoyage_key="Q1"), "b": place("b", "wikivoyage", wikivoyage_key="Q2")}
+    pairs = [{"a": "a", "b": "b", "dist": 20, "score": 70, "cls": "manual"}]
+    groups, manual = mp.cluster(pairs, places, {("a", "b"): "same"})
+    assert [sorted(g) for g in groups] == [["a", "b"]] and manual == []

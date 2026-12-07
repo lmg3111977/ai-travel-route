@@ -63,8 +63,9 @@ def refresh(client, targets, limit):
         try:
             lat, lng = client.get_location(r["google_place_id"])
         except PlacesError as e:
-            if e.code != 404:
-                raise
+            if e.code != 404:  # 쿼터·네트워크: 재조회만 멈추고 받은 것 저장·30일 넘은 행 삭제는 한다
+                print(f"[expire] 재조회 중단: {e}")
+                break
             deletes.append(r["google_place_id"])
             continue
         updates.append((r["google_place_id"], lat, lng))
@@ -153,24 +154,36 @@ def main(argv=None):
             cols = ("map_id", "layer", "name_norm", "match_status", "retrieved_at", "has_pin")
             rows = [dict(zip(cols, r)) for r in cur.execute(MYMAPS_SQL)]
             kml_deadline = cur.execute(KML_DEADLINE_SQL).fetchone()[0]
+        conn.commit()
         t = refresh_targets(cache, now)
         print_plan(t, pin_expiry_targets(rows, now), args.limit)
         if kml_deadline:
             print(f"[expire] data/*.kml 원본 삭제 기한(A-12): {kml_deadline:%Y-%m-%d} (파일은 직접 지움)")
         if not args.dry_run:
-            client = PlacesClient(env_value("GOOGLE_MAPS_SERVER_KEY")) if t["refresh"] else None
-            updates, deletes = refresh(client, t, args.limit) if client else ([], [])
+            with conn.transaction(), conn.cursor() as cur:  # 구글과 무관한 핀 NULL은 먼저 커밋
+                nulled = cur.execute(NULL_PINS_SQL).rowcount
+            updates, deletes = [], [r["google_place_id"] for r in t["overdue"]]
+            client, error = None, None
+            if t["refresh"]:
+                try:
+                    client = PlacesClient(env_value("GOOGLE_MAPS_SERVER_KEY"))
+                    updates, deletes = refresh(client, t, args.limit)
+                except Exception as e:  # 키 없음 등: 재조회는 못 해도 30일 넘은 캐시는 지운다
+                    error = e
             with conn.transaction(), conn.cursor() as cur:
                 cur.executemany(UPDATE_CACHE_SQL, [(lat, lng, g) for g, lat, lng in updates])
                 cur.executemany(DELETE_CACHE_SQL, [(g,) for g in deletes])
-                nulled = cur.execute(NULL_PINS_SQL).rowcount
             print_stats("expire 결과", {"캐시_갱신": len(updates), "캐시_삭제": len(deletes), "핀_NULL": nulled,
                                        **(client.calls if client else {})})
+            if error:
+                raise error
         with conn.cursor() as cur:
             stats = dict(zip(STAT_KEYS, cur.execute(STATS_SQL).fetchone()))
-    for line in end_checks(stats):
+    lines = end_checks(stats)
+    for line in lines:
         print(f"  {line}")
-
+    if any(line.startswith("FAIL") for line in lines):
+        raise SystemExit(1)  # 스케줄러가 실패로 보게
 
 if __name__ == "__main__":
     main()
