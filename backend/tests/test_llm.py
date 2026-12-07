@@ -156,7 +156,28 @@ def test_fake_llm_cycles_through_fixtures():
 
 def test_get_llm_defaults_to_fake(monkeypatch):
     monkeypatch.delenv("LLM_MODE", raising=False)
-    assert isinstance(llm.get_llm(), llm.FakeLLM)
+    # S3: 녹화 응답은 별칭이 고정이라 반나절·후보 20곳 미만에서 늘 대체로 빠져 프롬프트를 읽는 가짜로 바꿈
+    assert isinstance(llm.get_llm(), llm.PromptFakeLLM)
+
+
+@pytest.mark.parametrize("duration", ["half", "full"])
+def test_prompt_fake_llm_answers_validly_from_prompt(duration):
+    from app.contract import RouteRequest
+    req = RouteRequest(duration=duration, start_point="namba", budget="mid", companion="solo",
+                       themes=["sight"], lesser_known="mid")
+    cands = [llm.Candidate(alias=a, name_ko=a, theme="sight", price_band=None, lesser_known=False)
+             for a in llm.ALIASES[:13]]
+    user = llm.build_user_prompt(cands, req)
+    fake = llm.PromptFakeLLM()
+
+    async def run():
+        return "".join([c async for c in fake.stream(llm.MODELS["haiku"], "s", user)])
+
+    text = asyncio.run(run())
+    result = json.loads(text)
+    assert llm.validate_result(result, duration, llm.ALIASES[:13]) == []
+    assert text == asyncio.run(run())  # 같은 프롬프트면 같은 답
+    assert not any(ch.isdigit() for p in result["picks"] for ch in p["intro"])
 
 
 def test_get_llm_rejects_unknown_mode(monkeypatch):

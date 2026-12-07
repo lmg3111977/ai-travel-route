@@ -1,18 +1,41 @@
 import json
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import llm, main, pipeline
+from app.contract import jst_today
+from app.repo import FIXTURE_PATH, FixtureRepository
+from app.status import FakeStatusChecker
 
-BODY = {"duration": "full", "start_point": "namba", "budget": "mid",
+
+def thursday() -> str:
+    d = jst_today() + timedelta(days=1)
+    while d.isoweekday() != 4:
+        d += timedelta(days=1)
+    return d.isoformat()
+
+
+BODY = {"trip_date": thursday(), "duration": "full", "start_point": "namba", "budget": "mid",
         "companion": "solo", "themes": ["sight", "food"], "lesser_known": "mid"}
 
 
+def make_services(label="fake"):
+    return pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=llm.PromptFakeLLM(),
+                             model=llm.MODELS["haiku"], status=FakeStatusChecker(), llm_label=label)
+
+
 @pytest.fixture
-def client(monkeypatch):
-    monkeypatch.setattr(main, "PLACE_INTERVAL_S", 0)
-    return TestClient(main.app)
+def svc():
+    return make_services()
+
+
+@pytest.fixture
+def client(svc):
+    main.app.dependency_overrides[main.get_services] = lambda: svc
+    yield TestClient(main.app)
+    main.app.dependency_overrides.clear()
 
 
 def parse_sse(text: str) -> list[tuple[str, dict]]:
@@ -29,23 +52,73 @@ def test_health(client):
     assert r.status_code == 200 and r.json() == {"ok": True}
 
 
-def test_fake_stream_sends_accepted_then_five_places_then_done(client):
+def test_cities_lists_osaka_with_start_points(client):
+    r = client.get("/api/cities")
+    assert r.status_code == 200
+    (osaka,) = r.json()
+    assert osaka["code"] == "osaka" and osaka["name_ko"] == "오사카"
+    assert set(osaka["start_points"]) == {"namba", "umeda"}
+    assert set(osaka["bbox"]) == {"min_lat", "max_lat", "min_lng", "max_lng"}
+
+
+def test_stream_runs_real_pipeline_in_order(client, svc):
     r = client.post("/api/routes", json=BODY)
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/event-stream")
     events = parse_sse(r.text)
     names = [e for e, _ in events]
-    assert names[0] == "accepted"
-    assert names.count("place") == 5
-    assert names[-1] == "done"
+    assert names[0] == "accepted" and names[-1] == "done"
     assert all(e == d["type"] for e, d in events)  # SSE 이름 = 판별 필드
+    assert names.index("stage") < names.index("place") < names.index("route") < names.index("intro")
+    assert [d["name"] for e, d in events if e == "stage"] == [
+        "filtering", "selecting", "checking", "routing", "writing"]
+    assert names.count("place") >= 5
     rec_id = events[0][1]["rec_id"]
     assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False}
+    assert svc.repo.rec_logs[-1]["id"] == rec_id
 
 
-def test_invalid_request_is_422_before_stream(client):
+def test_invalid_request_is_422_with_fixed_code(client):
     r = client.post("/api/routes", json={**BODY, "themes": []})
     assert r.status_code == 422
+    assert r.json()["type"] == "error" and r.json()["code"] == "INVALID_REQUEST"
+
+
+def test_daily_cap_is_429_before_stream_only_for_live_model(monkeypatch):
+    live = make_services(label="claude-haiku-5-5")
+    main.app.dependency_overrides[main.get_services] = lambda: live
+    monkeypatch.setenv("DAILY_REC_CAP", "1")
+    try:
+        c = TestClient(main.app)
+        assert c.post("/api/routes", json=BODY).status_code == 200
+        r = c.post("/api/routes", json=BODY)
+        assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP"
+        live.repo.rec_logs[-1]["is_test"] = True  # 시험 호출(A-1)은 서비스 상한에 안 센다
+        assert c.post("/api/routes", json=BODY).status_code == 200
+    finally:
+        main.app.dependency_overrides.clear()
+
+
+def test_fake_mode_ignores_daily_cap(client, monkeypatch):
+    monkeypatch.setenv("DAILY_REC_CAP", "0")
+    assert client.post("/api/routes", json=BODY).status_code == 200
+
+
+def test_build_services_defaults_to_fixture_and_fakes():
+    s = main.build_services({})
+    assert isinstance(s.repo, FixtureRepository)
+    assert isinstance(s.llm, llm.PromptFakeLLM) and s.llm_label == "fake"
+    assert isinstance(s.status, FakeStatusChecker)
+
+
+def test_build_services_live_uses_haiku_and_db():
+    from app.repo import DbRepository
+    from app.status import GooglePlaceStatus
+    s = main.build_services({"LLM_MODE": "live", "DATABASE_URL": "postgresql://x", "GOOGLE_MODE": "live",
+                             "GOOGLE_MAPS_SERVER_KEY": "k", "ANTHROPIC_API_KEY": "k"})
+    assert isinstance(s.repo, DbRepository) and isinstance(s.llm, llm.AnthropicLLM)
+    assert s.model.model_id == "claude-haiku-5-5" and s.llm_label == "claude-haiku-5-5"
+    assert isinstance(s.status, GooglePlaceStatus)
 
 
 def test_cors_allows_only_listed_origins(client):

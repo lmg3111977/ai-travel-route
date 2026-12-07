@@ -17,6 +17,26 @@ export interface RouteRequest {
   turnstile_token?: string | null;
 }
 
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
+
+/** GET /api/cities 항목 */
+export interface City {
+  code: string;
+  name_ko: string;
+  bbox: { min_lat: number; max_lat: number; min_lng: number; max_lng: number };
+  start_points: Record<string, LatLng>; // namba·umeda
+}
+
+/** 스트림을 열기 전 거절(422·429)의 본문. 스트림 안의 error 이벤트와 모양이 같다. */
+export interface ErrorBody {
+  type: "error";
+  code: ErrorCode;
+  hint: string;
+}
+
 export type ErrorCode =
   | "RATE_LIMITED" | "DAILY_CAP" | "INVALID_REQUEST"
   | "NOT_ENOUGH_CANDIDATES" | "UPSTREAM_TIMEOUT" | "INTERNAL";

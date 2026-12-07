@@ -1,0 +1,293 @@
+"""S3 실제 파이프라인 시험: FakeLLM·가짜 구글 응답·fixture 저장소. 네트워크·DB 없음."""
+import asyncio
+import json
+import random
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+
+from app import llm, pipeline, recommend
+from app.contract import ErrorCode, RouteRequest, jst_today
+from app.repo import FixtureRepository
+from app.status import FakeStatusChecker
+
+FIXTURE = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "osaka_places.json"
+RECORDED = sorted((Path(__file__).resolve().parent / "fixtures" / "llm").glob("haiku-*.json"))
+
+
+def thursday():
+    d = jst_today() + timedelta(days=1)
+    while d.isoweekday() != 4:  # fixture에 목요일 휴무 장소가 없어 후보 수가 요일에 따라 흔들리지 않는다
+        d += timedelta(days=1)
+    return d
+
+
+def req(**kw) -> RouteRequest:
+    base = dict(trip_date=thursday(), duration="full", start_point="namba", budget="mid", companion="solo",
+                themes=["sight", "food", "cafe"], lesser_known="mid", seed=42)
+    base.update(kw)
+    return RouteRequest(**base)
+
+
+class ScriptLLM:
+    """응답 문자열(또는 예외)을 차례로 돌려주는 시험용 LLM. 호출 수를 센다."""
+
+    def __init__(self, responses, delay_s=0.0):
+        self.responses = list(responses)
+        self.delay_s = delay_s
+        self.calls = 0
+        self.last_usage = None
+
+    async def stream(self, model, system, user):
+        self.calls += 1
+        r = self.responses[min(self.calls, len(self.responses)) - 1]
+        if isinstance(r, Exception):
+            raise r
+        for i in range(0, len(r), 7):
+            if self.delay_s:
+                await asyncio.sleep(self.delay_s)
+            yield r[i:i + 7]
+        self.last_usage = {"input_tokens": 10, "output_tokens": 5}
+
+
+def answer(picks, spares, stay=50, intro="조용히 둘러보기 좋은 곳이에요."):
+    return json.dumps({"picks": [{"alias": a, "stay_min": stay, "intro": intro} for a in picks],
+                       "spares": spares}, ensure_ascii=False)
+
+
+def services(llm_obj=None, repo=None, status=None, **settings):
+    return pipeline.Services(
+        repo=repo or FixtureRepository(FIXTURE),
+        llm=llm_obj or llm.PromptFakeLLM(),
+        model=llm.MODELS["haiku"],
+        status=status or FakeStatusChecker(),
+        settings=pipeline.Settings(**settings),
+        llm_label="fake",
+    )
+
+
+def run(r, svc, **kw):
+    async def go():
+        return [e async for e in pipeline.run_route(r, svc, **kw)]
+    return asyncio.run(go())
+
+
+def types(events):
+    return [e.type for e in events]
+
+
+def places(events):
+    return [e for e in events if e.type == "place"]
+
+
+def final_ids(events):
+    route = next(e for e in events if e.type == "route")
+    return route.order
+
+
+# --- 이벤트 순서 ---
+
+def test_stream_order_with_prompt_fake_llm():
+    ev = run(req(), services())
+    t = types(ev)
+    assert t[0] == "accepted" and t[-1] == "done"
+    assert t.index("stage") < t.index("place")
+    stages = [e.name for e in ev if e.type == "stage"]
+    assert stages == ["filtering", "selecting", "checking", "routing", "writing"]
+    first_place, route_i = t.index("place"), t.index("route")
+    assert first_place < t.index("route") < t.index("intro")
+    assert all(x in ("place", "place_removed", "stage") for x in t[first_place:route_i])
+    assert t.count("intro") == len(final_ids(ev))
+    assert ev[-1].rec_id == ev[0].rec_id and ev[-1].fallback is False
+
+
+def test_recorded_haiku_fixture_runs_without_fallback():
+    ev = run(req(), services(llm.FakeLLM(RECORDED[:1])))
+    assert ev[-1].type == "done" and ev[-1].fallback is False
+    assert 5 <= len(places(ev)) <= 7
+
+
+# --- 검증기: 지어낸 ID ---
+
+def test_fabricated_alias_is_never_sent_and_counted():
+    repo = FixtureRepository(FIXTURE)
+    # 후보 15곳만 남는 조건이면 c16~c20은 지어낸 별칭
+    r = req(duration="half", budget="mid", lesser_known="low")  # 후보 18곳
+    cands = recommend.select_candidates(
+        recommend.filter_places(repo.places("osaka"), r, repo.cities()[0]), r, random.Random(42))
+    n = len(cands)
+    assert n < 20, "이 시험은 후보가 20곳 미만인 조건이 필요하다"
+    fake = f"c{n + 1:02d}"
+    script = ScriptLLM([answer([fake, "c01", "c02", "c03"], ["c04", "c05"])] * 2)
+    ev = run(r, services(script, repo=repo))
+    sent = {e.id for e in places(ev)}
+    assert sent <= {c.id for c in cands}
+    assert repo.rec_logs[-1]["meta"]["invalid_aliases"] >= 1
+
+
+# --- 조건 준수(고른 테마 ⊆ 요청 테마, 예산 100%) ---
+
+@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("themes, budget", [(["food"], "low"), (["sight", "cafe"], "mid"),
+                                            (["sight", "food", "cafe"], "high"), (["cafe"], "mid")])
+def test_condition_compliance(seed, themes, budget):
+    repo = FixtureRepository(FIXTURE)
+    by_id = {p.id: p for p in repo.places("osaka")}
+    ev = run(req(themes=themes, budget=budget, seed=seed, duration="full"), services(repo=repo))
+    if ev[-1].type == "error":
+        assert ev[-1].code == ErrorCode.NOT_ENOUGH_CANDIDATES
+        return
+    for p in places(ev):
+        assert p.theme in themes
+        band = by_id[p.id].price_band
+        assert band is None or band <= recommend.MAX_BAND[budget]
+        assert p.price_band == band
+
+
+# --- 1회 재시도 후 AI 없는 대체 ---
+
+def test_retry_once_then_fallback_to_allocation_order():
+    repo = FixtureRepository(FIXTURE)
+    bad = ScriptLLM(['{"picks": [{"alias": "c01", "stay_min": 50, "intro": "x"}], "spares": []}'])
+    ev = run(req(), services(bad, repo=repo))
+    assert bad.calls == 2
+    assert ev[-1].type == "done" and ev[-1].fallback is True
+    rec = repo.rec_logs[-1]
+    assert rec["fallback_reason"] == "invalid_output"
+    cand_ids = rec["candidate_ids"]
+    assert rec["picked_ids"] == cand_ids[:recommend.FALLBACK_COUNT["full"]]
+    intros = [e for e in ev if e.type == "intro"]
+    assert intros and all(i.basis == "template" for i in intros)
+
+
+def test_second_attempt_success_is_not_fallback():
+    good = answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])
+    script = ScriptLLM(['{"picks": [', good])
+    ev = run(req(), services(script))
+    assert script.calls == 2 and ev[-1].fallback is False
+
+
+def test_llm_exception_falls_back():
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(ScriptLLM([RuntimeError("boom")]), repo=repo))
+    assert ev[-1].type == "done" and ev[-1].fallback is True
+    assert repo.rec_logs[-1]["fallback_reason"] == "llm_error"
+
+
+def test_pins_sent_before_failure_are_kept():
+    script = ScriptLLM([answer(["c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"], ["c11", "c12"])] * 2)
+    ev = run(req(), services(script))
+    sent = [e.id for e in places(ev)]
+    assert ev[-1].fallback is True
+    assert len(sent) == len(set(sent))      # 같은 핀을 두 번 보내지 않는다
+    assert len(sent) >= 7
+
+
+# --- 시간 제한 ---
+
+def test_claude_over_timeout_gives_ai_less_result():
+    repo = FixtureRepository(FIXTURE)
+    slow = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])], delay_s=0.05)
+    ev = run(req(), services(slow, repo=repo, llm_timeout_s=0.1))
+    assert ev[-1].type == "done" and ev[-1].fallback is True
+    assert repo.rec_logs[-1]["fallback_reason"] == "llm_timeout"
+
+
+def test_server_deadline_gives_upstream_timeout():
+    repo = FixtureRepository(FIXTURE)
+    hang = FakeStatusChecker(delay_s=5)
+    ev = run(req(), services(repo=repo, status=hang, deadline_s=0.3, status_timeout_s=10))
+    assert ev[-1].type == "error" and ev[-1].code == ErrorCode.UPSTREAM_TIMEOUT
+    assert repo.rec_logs[-1]["status"] == "error"
+
+
+def test_default_time_limits_match_design():
+    s = pipeline.Settings()
+    assert (s.deadline_s, s.llm_timeout_s) == (50, 30)
+
+
+# --- 영업 확인 ---
+
+def test_closed_place_removed_and_replaced_by_spare():
+    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
+    repo = FixtureRepository(FIXTURE)
+    r = req()
+    cands = recommend.select_candidates(
+        recommend.filter_places(repo.places("osaka"), r, repo.cities()[0]), r, random.Random(42))
+    closed = cands[0]
+    assert closed.google_place_id
+    status = FakeStatusChecker({closed.google_place_id: "CLOSED_PERMANENTLY"})
+    ev = run(r, services(script, repo=repo, status=status))
+    removed = [e for e in ev if e.type == "place_removed"]
+    assert removed[0].id == closed.id and removed[0].reason == "closed"
+    assert closed.id not in final_ids(ev)
+    assert cands[5].id in {e.id for e in places(ev)}  # 예비 c06이 들어옴
+    assert repo.rec_logs[-1]["google_calls"] == 7
+
+
+def test_status_error_keeps_place():
+    class Broken:
+        async def check(self, gid):
+            raise RuntimeError("network")
+    ev = run(req(), services(status=Broken()))
+    assert ev[-1].type == "done"
+    assert not [e for e in ev if e.type == "place_removed" and e.reason == "closed"]
+
+
+# --- 고정 오류 코드 ---
+
+def test_not_enough_candidates_error():
+    ev = run(req(duration="half", start_point="umeda", themes=["cafe"], budget="low"), services())
+    assert types(ev)[-1] == "error" and ev[-1].code == ErrorCode.NOT_ENOUGH_CANDIDATES
+
+
+def test_repo_failure_is_internal_error():
+    class BrokenRepo(FixtureRepository):
+        def places(self, city):
+            raise RuntimeError("db down")
+    ev = run(req(), services(repo=BrokenRepo(FIXTURE)))
+    assert ev[-1].type == "error" and ev[-1].code == ErrorCode.INTERNAL
+    assert "db down" not in ev[-1].hint
+
+
+# --- 소개 출처(intro 4번)·rec_log(A-7) ---
+
+def test_intro_basis_and_attribution():
+    repo = FixtureRepository(FIXTURE)
+    by_id = {p.id: p for p in repo.places("osaka")}
+    ev = run(req(), services(repo=repo))
+    for i in (e for e in ev if e.type == "intro"):
+        row = by_id[i.id]
+        if i.basis == "wikivoyage":
+            assert row.excerpt and i.attribution.url == row.source_url and i.attribution.modified
+        else:
+            assert i.attribution is None and i.text == recommend.template_intro(row)
+
+
+def test_rec_log_fields_and_no_google_values():
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(repo=repo), is_test=True)
+    rec = repo.rec_logs[-1]
+    assert rec["id"] == ev[0].rec_id and rec["status"] == "done" and rec["is_test"] is True
+    assert isinstance(rec["first_place_ms"], int) and rec["first_place_ms"] <= rec["latency_ms"]
+    assert rec["fallback_reason"] is None and rec["seed"] == 42
+    assert rec["model"] == "fake" and rec["prompt_version"] == llm.PROMPT_VERSION
+    assert len(rec["candidate_ids"]) == 20
+    assert rec["result"]["order"] == final_ids(ev)
+    blob = json.dumps(rec["result"])
+    for banned in ("lat", "lng", "legs", "timeline", "polyline", "businessStatus"):
+        assert f'"{banned}"' not in blob  # 키 이름으로 검사("template" 안의 lat 제외)
+
+
+def test_seed_is_generated_when_missing():
+    repo = FixtureRepository(FIXTURE)
+    run(req(seed=None), services(repo=repo))
+    assert isinstance(repo.rec_logs[-1]["seed"], int)
+
+
+def test_lesser_known_high_records_community_pick_ratio():
+    repo = FixtureRepository(FIXTURE)
+    run(req(lesser_known="high"), services(repo=repo))
+    ratio = repo.rec_logs[-1]["meta"]["community_pick_ratio"]
+    assert 0 <= ratio <= 1
