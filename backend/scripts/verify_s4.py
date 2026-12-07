@@ -1,0 +1,161 @@
+"""S4 끝 기준 확인(배포 후): 조건 3세트 × 3회, 각 실행이 done까지 걸린 시간·휴무 위반 수·1.2km 넘는 구간의 추정 배지·링크.
+
+  로컬 가짜(무료): python -X utf8 scripts/verify_s4.py
+      → http://localhost:8000(uvicorn을 --env-file 없이 띄운 가짜 백엔드)에 9회
+  배포 주소(유료, 민규 승인 후): python -X utf8 scripts/verify_s4.py --base-url https://api-368650278995.asia-northeast1.run.app --cold
+      → 실행마다 실제 Claude 1~2회(서비스 일일 상한 DAILY_REC_CAP에 1회씩 셈)·businessStatus 최대 9회·Routes 도보 최대 7회.
+        --cold: 마지막(9번째) 실행 전에 15분 쉰다(Cloud Run 인스턴스가 내려간 뒤의 콜드 실행, 5_구현계획 "S4에 추가").
+
+기준(5_구현계획 S4): 9회 모두 60초 안에 done, 휴무 위반 0, 1.2km 넘는 구간은 모두 "추정"(estimated) + 대중교통 링크.
+휴무 검사용 closed_days는 DATABASE_URL(환경변수 또는 backend/.env)이 있으면 DB에서 읽기만 하고, 없으면 fixture에서 읽는다.
+키·DB 주소는 출력하지 않는다. 종료 코드 0 = 모두 통과.
+"""
+import argparse
+import json
+import sys
+import time
+from collections.abc import Callable, Iterable
+from datetime import date, timedelta
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from app.contract import jst_today  # noqa: E402
+from app.recommend import distance_m  # noqa: E402
+from app.repo import FIXTURE_PATH, FixtureRepository  # noqa: E402
+from app.routing import WALK_MAX_M  # noqa: E402
+
+DONE_LIMIT_S = 60
+COLD_WAIT_MIN = 15
+RUNS_PER_SET = 3
+SETS = [
+    dict(duration="full", start_point="namba", budget="mid", companion="friends",
+         themes=["sight", "food", "cafe"], lesser_known="mid"),
+    dict(duration="half", start_point="namba", budget="mid", companion="solo",
+         themes=["sight", "food", "cafe"], lesser_known="low"),
+    dict(duration="full", start_point="umeda", budget="high", companion="couple",
+         themes=["sight", "cafe"], lesser_known="high"),
+]  # fixture(36곳)에서도 요일마다 후보 12곳 이상이 나오는 조합(반나절은 반경 3km라 테마 셋)
+
+
+def parse_sse(lines: Iterable[str]) -> Iterable[dict]:
+    """SSE 줄 → 이벤트 dict(data의 JSON). 빈 줄이 이벤트 끝."""
+    data: list[str] = []
+    for line in lines:
+        if line == "":
+            if data:
+                yield json.loads("\n".join(data))
+            data = []
+        elif line.startswith("data:"):
+            data.append(line[5:].lstrip(" "))
+    if data:
+        yield json.loads("\n".join(data))
+
+
+def check_run(events: list[dict], start: dict, closed_days: dict[str, tuple | None], weekday: int) -> dict:
+    """한 실행의 검사 결과. closed_days: 장소 id → 휴무 요일(ISO) 또는 None(모름)."""
+    types = [e["type"] for e in events]
+    route = next((e for e in events if e["type"] == "route"), None)
+    pos = {"start": (start["lat"], start["lng"])} | {e["id"]: (e["lat"], e["lng"]) for e in events if e["type"] == "place"}
+    order = route["order"] if route else []
+    closed = [pid for pid in order if weekday in (closed_days.get(pid) or ())]
+    far, far_bad, walk_poly = 0, [], 0
+    for leg in route["legs"] if route else []:
+        d = distance_m(pos[leg["from"]], pos[leg["to"]])
+        if d > WALK_MAX_M:
+            far += 1
+            if not (leg["mode"] == "transit_est" and leg["estimated"] and leg["maps_url"]
+                    and "travelmode=transit" in leg["maps_url"]):
+                far_bad.append(f'{leg["from"]}→{leg["to"]}')
+        elif leg["mode"] == "walk" and leg["polyline"]:
+            walk_poly += 1
+    last = events[-1] if events else {}
+    return {
+        "done": bool(types) and types[-1] == "done", "fallback": bool(last.get("fallback")),
+        "error": last.get("code") if last.get("type") == "error" else None,
+        "places": len(order), "closed_violations": closed, "far_legs": far, "far_missing": far_bad,
+        "walk_polylines": walk_poly, "legs": len(route["legs"]) if route else 0,
+    }
+
+
+def run_once(stream: Callable[[dict], Iterable[str]], body: dict, start: dict,
+             closed_days: dict, weekday: int, clock=time.monotonic) -> dict:
+    t0 = clock()
+    events = list(parse_sse(stream(body)))
+    result = check_run(events, start, closed_days, weekday)
+    result["seconds"] = round(clock() - t0, 2)
+    result["ok"] = (result["done"] and result["seconds"] <= DONE_LIMIT_S
+                    and not result["closed_violations"] and not result["far_missing"])
+    return result
+
+
+def load_closed_days() -> tuple[dict, str]:
+    from measure_jaccard import env_value
+    url = env_value("DATABASE_URL")
+    if url:
+        from app.repo import DbRepository
+        return {r.id: r.closed_days for r in DbRepository(url).places("osaka")}, "db"
+    return {r.id: r.closed_days for r in FixtureRepository(FIXTURE_PATH).places("osaka")}, "fixture"
+
+
+def http_stream(base_url: str, timeout_s: float) -> Callable[[dict], Iterable[str]]:
+    import httpx2
+
+    client = httpx2.Client(timeout=timeout_s)
+
+    def stream(body: dict) -> Iterable[str]:
+        with client.stream("POST", f"{base_url}/api/routes", json=body) as r:
+            if r.status_code != 200:
+                r.read()
+                yield "data: " + json.dumps({"type": "error", "code": f"HTTP {r.status_code}", "hint": r.text[:200]})
+                yield ""
+                return
+            yield from r.iter_lines()
+    return stream
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--base-url", default="http://localhost:8000")
+    ap.add_argument("--cold", action="store_true", help=f"마지막 실행 전에 {COLD_WAIT_MIN}분 쉰다")
+    ap.add_argument("--cold-wait-min", type=float, default=COLD_WAIT_MIN)
+    ap.add_argument("--trip-date", help="YYYY-MM-DD(기본 내일, JST)")
+    args = ap.parse_args()
+
+    import httpx2
+    base = args.base_url.rstrip("/")
+    city = next(c for c in httpx2.get(f"{base}/api/cities", timeout=30).json() if c["code"] == "osaka")
+    closed_days, source = load_closed_days()
+    trip_date = args.trip_date or (jst_today() + timedelta(days=1)).isoformat()
+    weekday = date.fromisoformat(trip_date).isoweekday()
+    stream = http_stream(base, timeout_s=DONE_LIMIT_S + 30)
+    print(f"대상 {base} · 여행 날짜 {trip_date}(ISO 요일 {weekday}) · 휴무 정보 {source} {len(closed_days)}곳")
+
+    runs = [(i, s) for i, s in enumerate(SETS) for _ in range(RUNS_PER_SET)]
+    results = []
+    for n, (set_i, cond) in enumerate(runs, 1):
+        cold = args.cold and n == len(runs)
+        if cold:
+            print(f"콜드 실행 전 {args.cold_wait_min:g}분 쉬는 중…", flush=True)
+            time.sleep(args.cold_wait_min * 60)
+        body = dict(cond, trip_date=trip_date)
+        r = run_once(stream, body, city["start_points"][cond["start_point"]], closed_days, weekday)
+        r.update(n=n, set=set_i + 1, cold=cold)
+        results.append(r)
+        print(f'{n}회 세트{r["set"]}{" 콜드" if cold else ""}: {"통과" if r["ok"] else "실패"} · {r["seconds"]}초 · '
+              f'장소 {r["places"]} · 휴무 위반 {len(r["closed_violations"])} · 1.2km 초과 {r["far_legs"]}구간'
+              f'(배지·링크 빠짐 {len(r["far_missing"])}) · 도보 폴리라인 {r["walk_polylines"]}/{r["legs"]}'
+              f'{" · AI 대체" if r["fallback"] else ""}{" · 오류 " + str(r["error"]) if r["error"] else ""}', flush=True)
+
+    ok = all(r["ok"] for r in results)
+    slowest = max(r["seconds"] for r in results)
+    print(f'결과: {"통과" if ok else "실패"} — {sum(r["ok"] for r in results)}/{len(results)}회 통과, 가장 느린 done {slowest}초, '
+          f'휴무 위반 {sum(len(r["closed_violations"]) for r in results)}, '
+          f'추정 배지·링크 빠진 구간 {sum(len(r["far_missing"]) for r in results)}')
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
