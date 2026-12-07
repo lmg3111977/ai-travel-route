@@ -11,7 +11,8 @@
 - **삭제 기한:** mymaps_row 좌표·`data/*.kml` = 가져온 날 2026-12-06 + 30일 → **2027-01-05**(S2b 삭제 스크립트, A-12·D-038)
 - **S2b 한 일:** `resolve_google_ids`·`match_places`·`expire_cache`·갤러리 이름 CSV(`backend/seed/`). 구글 호출: SearchText Pro 69 · IDs Only 69 · Place Details 12(수동 확정 6 + 짝 확인 6), 모두 무료 구간. 병합 11쌍(갤러리↔위키보이지), 수동 판단 10건(seed CSV). 위치를 못 찾은 위키보이지 식당 11곳(체인·노점, 좌표 없음)과 축제 1곳은 active=false. 현재 활성 125곳(sight 27·food 38·cafe 24·테마 미정 갤러리 36), 모두 좌표 있음, 50m 중복 의심 0, expire 검사 6개 PASS. 실행 전 백업 `data/backup_before_s2b_2026-12-07.json`(핀 좌표 포함, 2027-01-05까지 삭제)
 - **S2b 보강:** `enrich_places`(CSV `backend/seed/enrich_places.csv`, 근거 default·source·knowledge) 125행·402필드 반영. 도비타신치(성매매 업소 거리) active=false(민규 승인). 끝 기준: 활성 124곳(sight 60·food 39·cafe 25), 테마 없음 0, 좌표 없음 0, 중복 의심(50m+이름 유사) 0, expire 검사 6개 PASS. 반영 전 백업 `data/backup_before_enrich_2026-12-07.json`(구글 캐시 좌표 포함, 2027-01-05까지 삭제). 확신 낮은 값(하루카스 300 가격대, 한국어 읽기 6곳)은 S3 시험 때 다시 봄
-- **다음 첫 작업:** S3(`5_구현계획.md` S3 줄). 실제 Claude 호출 전 민규가 월 한도를 올림
+- **S3 진행(구현 병합, live 측정 남음):** `backend/app/{pipeline,recommend,repo,routing,status}.py`(SQL 필터→테마 할당→Claude→검증·재시도·AI 없는 대체→영업 확인→stage·place·place_removed·intro), `GET /api/cities`, 조건·대기 화면(`web-vue/src/`, `core/src/route-state.ts`), 측정 `scripts/measure_jaccard.py`. 가짜 모드 pytest 260·core 18·빌드 통과. 개발 기본 가짜 LLM은 프롬프트를 읽는 PromptFakeLLM. 영업 확인 실패·시간 초과는 장소 유지, CLOSED_*만 제외([제안], 4_설계). businessStatus는 Places Pro 등급(월 5,000 무료). 스키마 변경 없음(rec_log meta)
+- **다음 첫 작업:** S3 live 측정(`measure_jaccard.py --live --total 20 --max-calls 40`, Haiku 20~40회 약 $0.02, rec_log 시험 행 20) → 배포 주소 첫 place 10회(LLM_MODE=live·Secret 연결 배포 필요). 둘 다 민규 승인 후
 - **마지막 업데이트:** 2026-12-07
 
 ## 단계 진행표
