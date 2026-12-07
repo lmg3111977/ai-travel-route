@@ -148,3 +148,12 @@ def test_stay_minutes_default_and_clamp():
     assert recommend.stay_minutes(row, 75) == 75
     assert recommend.stay_minutes(row, 2) == 40      # 말이 안 되는 AI 값은 버림
     assert recommend.stay_minutes(row, 900) == 40
+
+
+# --- R2a 이미 본 장소(exclude_ids) ---
+
+def test_exclude_ids_are_filtered_out():
+    seen = ["pl_fx_01", "pl_fx_02", "pl_fx_10"]
+    rows = recommend.filter_places(ROWS, req(exclude_ids=seen), CITY)
+    assert not ids(rows) & set(seen)
+    assert ids(rows) == ids(recommend.filter_places(ROWS, req(), CITY)) - set(seen)

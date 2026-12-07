@@ -465,3 +465,28 @@ def test_routing_plan_reports_walk_calls_before_calling():
                                     "full", Walker(), on_walk_calls=reported.append))
     assert reported == [plan.walk_calls]
     assert all(r == [plan.walk_calls] for _, r in seen)  # 첫 호출보다 먼저 알렸다
+
+
+# --- R2a 다시 추천(exclude_ids) ---
+
+def test_exclude_ids_never_reach_candidates_or_result():
+    first = services()
+    run(req(), first)
+    seen = first.repo.rec_logs[-1]["picked_ids"] + first.repo.rec_logs[-1]["candidate_ids"][:6]
+    svc = services()
+    events = run(req(exclude_ids=seen), svc)
+    assert types(events)[-1] == "done"
+    rec = svc.repo.rec_logs[-1]
+    assert not set(rec["candidate_ids"]) & set(seen)
+    assert not {p.id for p in places(events)} & set(seen)
+    # 본 장소 목록은 rec_log에 남기지 않는다(D-018) — 개수만
+    assert "exclude_ids" not in rec["conditions"] and rec["meta"]["exclude_count"] == len(set(seen))
+
+
+def test_exclude_leaving_under_12_candidates_is_not_enough_with_reset_hint():
+    pool = [r.id for r in FixtureRepository(FIXTURE).places("osaka") if r.theme in ("sight", "food")]
+    svc = services()
+    events = run(req(themes=["sight", "food"], exclude_ids=pool[:20]), svc)
+    err = events[-1]
+    assert err.type == "error" and err.code == "NOT_ENOUGH_CANDIDATES"
+    assert "본 장소" in err.hint

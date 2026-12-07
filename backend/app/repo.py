@@ -6,12 +6,15 @@
 """
 import json
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Protocol
 
 from app.contract import Theme
 
 EXCERPT_MAX = 300
+REC_REPLACE_TTL = timedelta(hours=24)  # [제안] R2b: 이만큼 지난 추천은 바꾸기에 쓰지 않는다
+FIXTURE_REC_KEEP = 200                 # DB 없는 개발 서버가 메모리에 보관하는 최근 rec 수
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "osaka_places.json"
 
 
@@ -47,6 +50,9 @@ class Repository(Protocol):
     def cities(self) -> list[CityInfo]: ...
     def places(self, city: str) -> list[PlaceRow]: ...
     def save_rec_log(self, rec: dict) -> None: ...
+    def get_rec_log(self, rec_id: str) -> dict | None:
+        """바꾸기(R2b)용: done이고 24시간 안의 rec의 id·conditions·candidate_ids·result. 없으면 None."""
+        ...
 
 
 def _row(d: dict) -> PlaceRow:
@@ -79,6 +85,12 @@ class FixtureRepository:
 
     def save_rec_log(self, rec: dict) -> None:
         self.rec_logs.append(rec)
+        del self.rec_logs[:-FIXTURE_REC_KEEP]
+
+    def get_rec_log(self, rec_id: str) -> dict | None:
+        since = datetime.now(timezone.utc) - REC_REPLACE_TTL
+        return next((r for r in reversed(self.rec_logs)
+                     if r["id"] == rec_id and r["status"] == "done" and r["created_at"] > since), None)
 
 
 PLACES_SQL = """
@@ -111,6 +123,11 @@ VALUES (%(id)s, %(created_at)s, %(status)s, %(is_test)s, %(conditions)s, %(seed)
 
 JSON_COLUMNS = ("conditions", "result", "tokens", "meta")
 
+GET_REC_SQL = """
+SELECT id::text, conditions, candidate_ids, result FROM rec_log
+WHERE id = %s AND status = 'done' AND created_at > now() - %s
+"""
+
 
 class DbRepository:
     """연결은 프로세스당 작은 풀(db.connection, A-10)에서 빌린다."""
@@ -141,3 +158,10 @@ class DbRepository:
         params = {**rec, **{k: Jsonb(rec[k]) if rec[k] is not None else None for k in JSON_COLUMNS}}
         with self._connect() as conn:
             conn.execute(INSERT_REC_SQL, params)
+
+    def get_rec_log(self, rec_id: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute(GET_REC_SQL, (rec_id, REC_REPLACE_TTL)).fetchone()
+        if row is None:
+            return None
+        return dict(zip(("id", "conditions", "candidate_ids", "result"), row))

@@ -247,6 +247,8 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     try:
         cands = recommend.select_candidates(pool, req, random.Random(st.seed))
     except recommend.NotEnoughCandidates:
+        if req.exclude_ids:  # R2a: 다시 추천에서 본 장소를 빼서 모자란 경우
+            raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이미 본 장소를 빼니 후보가 모자랍니다. 본 장소를 초기화하고 다시 추천받아 보세요")
         raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "테마를 하나 더 고르거나 덜 알려진 곳 비율을 낮춰 보세요")
     st.candidate_ids = [r.id for r in cands]
     chosen, spares = await _select(req, svc, st, cands, emit)
@@ -332,7 +334,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         task.cancel()
         rec = {
             "id": rec_id, "created_at": started_at, "status": status, "is_test": is_test,
-            "conditions": req.model_dump(mode="json", exclude={"turnstile_token", "seed"}),
+            "conditions": req.model_dump(mode="json", exclude={"turnstile_token", "seed", "exclude_ids"}),
             "seed": st.seed, "candidate_ids": st.candidate_ids, "picked_ids": st.picked_ids,
             "result": st.result, "fallback_reason": st.fallback_reason, "model": svc.llm_label,
             "prompt_version": llm.PROMPT_VERSION, "data_release": DATA_RELEASE,
@@ -343,6 +345,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                      "retry_reason": st.retry_reason, "status_failures": st.status_failures,
                      "walk_calls": st.walk_calls, "walk_failures": st.walk_failures,
                      "tokens_partial": st.tokens_partial,
+                     "exclude_count": len(req.exclude_ids),  # 본 장소 목록 자체는 남기지 않는다(D-018)
                      "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
         if on_finish:

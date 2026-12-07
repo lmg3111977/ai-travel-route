@@ -86,7 +86,8 @@ def test_events_are_discriminated_by_type():
 def test_error_codes_are_fixed():
     assert {c.value for c in ErrorCode} == {
         "RATE_LIMITED", "DAILY_CAP", "BOT_CHECK_FAILED", "INVALID_REQUEST",
-        "NOT_ENOUGH_CANDIDATES", "UPSTREAM_TIMEOUT", "INTERNAL"}  # BOT_CHECK_FAILED: S5 Turnstile(403)
+        "NOT_ENOUGH_CANDIDATES", "UPSTREAM_TIMEOUT", "INTERNAL",
+        "REC_NOT_FOUND"}  # BOT_CHECK_FAILED: S5 Turnstile(403), REC_NOT_FOUND: R2b 바꾸기(404)
 
 
 def test_rec_id_is_uuidv7_and_time_ordered():
@@ -103,3 +104,16 @@ def test_leg_serializes_with_contract_name_from():
     ev = RouteEvent(order=["pl_1"], legs=[leg], timeline=[])
     assert '"from":"start"' in ev.model_dump_json()
     assert "from_" not in ev.model_dump_json()
+
+
+# --- R2a exclude_ids ---
+
+def test_exclude_ids_default_empty_and_deduplicated():
+    assert RouteRequest(**VALID).exclude_ids == []
+    assert RouteRequest(**VALID, exclude_ids=["pl_a", "pl_b", "pl_a"]).exclude_ids == ["pl_a", "pl_b"]
+
+
+@pytest.mark.parametrize("bad", [[f"pl_x{i}" for i in range(41)], ["abc"], ["pl_"], ["pl_a b"], ["pl_" + "a" * 80]])
+def test_exclude_ids_rejects_too_many_or_bad_format(bad):
+    with pytest.raises(ValidationError):
+        RouteRequest(**VALID, exclude_ids=bad)

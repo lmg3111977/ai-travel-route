@@ -40,14 +40,16 @@ def closed_unknown(row: PlaceRow) -> bool:
 
 
 def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo) -> list[PlaceRow]:
-    """정본 1번. 저장소가 이미 city·active·좌표 있음으로 거른 행을 받는다."""
+    """정본 1번 + R2a 이미 본 장소(exclude_ids) 제외. 저장소가 이미 city·active·좌표 있음으로 거른 행을 받는다."""
+    excluded = set(req.exclude_ids)
     weekday = req.trip_date.isoweekday()
     start = city.start_points[req.start_point]
     radius = RADIUS_M[req.duration]
     max_band = MAX_BAND[req.budget]
     return [
         r for r in rows
-        if r.theme in req.themes
+        if r.id not in excluded
+        and r.theme in req.themes
         and (r.closed_days is None or weekday not in r.closed_days)
         and (r.price_band is None or r.price_band <= max_band)
         and distance_m(start, (r.lat, r.lng)) <= radius

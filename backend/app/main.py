@@ -17,8 +17,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app import guard, jobs, llm, pipeline, routing
-from app.contract import City, ErrorCode, ErrorEvent, RouteRequest
+from app import guard, jobs, llm, pipeline, replace, routing
+from app.contract import City, ErrorCode, ErrorEvent, ReplaceRequest, ReplaceResponse, RouteRequest
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import FakeStatusChecker, GooglePlaceStatus
 
@@ -84,7 +84,8 @@ def error_response(status: int, code: ErrorCode, hint: str = "", cap: str | None
 
 FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간", "start_time": "출발 시각",
             "start_point": "출발 지점", "budget": "예산", "companion": "동행", "themes": "테마",
-            "lesser_known": "덜 알려진 곳 비율", "seed": "seed", "turnstile_token": "확인 토큰"}
+            "lesser_known": "덜 알려진 곳 비율", "seed": "seed", "turnstile_token": "확인 토큰",
+            "exclude_ids": "이미 본 장소", "rec_id": "추천 번호", "replace_id": "바꿀 장소", "kept_ids": "지금 루트"}
 
 
 @app.exception_handler(RequestValidationError)
@@ -228,6 +229,60 @@ async def routes(adm: Admission = Depends(admit), svc: pipeline.Services = Depen
             pass
         except Exception:
             logging.getLogger(__name__).exception("카운터 정산 실패")
+
+
+@app.post("/api/routes/replace", responses={404: {}, 409: {}, 422: {}, 429: {}, 503: {}})
+async def replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Services = Depends(get_services),
+                        g: guard.Guard = Depends(get_guard)) -> ReplaceResponse:
+    """R2b: 한 장소 바꾸기(JSON). Claude를 부르지 않아 일일 추천 상한(global:rec)에 세지 않는다.
+    IP 속도 제한은 별도 키(replace:ip:…, 시간당 replace_ip_cap) → rec_id 확인(없으면 404) → 구글 카운터(실제 구글일 때만,
+    최악 값을 잡고 끝나면 안 쓴 만큼 돌려줌). Turnstile은 건너뛴다: 서버가 만든 rec_id(24시간 안·done)가 있어야만 쓸 수 있고,
+    구글 호출은 카운터가 막는다([제안])."""
+    now = datetime.now(timezone.utc)
+    ip = guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
+    ip_key, hour, day = "replace:" + guard.ip_key(ip, g.ip_hash_key), guard.hour_start(now), guard.la_day_start(now)
+    taken = {"place": 0, "routes": 0}
+
+    async def take(key, window, n, cap) -> bool:
+        try:
+            return await asyncio.to_thread(g.limiter.take, key, window, n, cap)
+        except Exception:  # 카운터를 못 세면 열지 않는다(닫힌 쪽)
+            logging.getLogger(__name__).exception("카운터 실패(%s)", key)
+            for k, n_ in taken.items():
+                await asyncio.to_thread(_give_back_one, g, f"google:{k}", day, n_)
+            raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+
+    if not await take(ip_key, hour, 1, g.replace_ip_cap):
+        raise Refused(429, ErrorCode.RATE_LIMITED, "요청이 너무 잦습니다. 한 시간쯤 뒤에 다시 시도해 주세요")
+    try:
+        rec = await asyncio.to_thread(svc.repo.get_rec_log, str(req.rec_id))
+    except Exception:
+        logging.getLogger(__name__).exception("rec_log 읽기 실패")
+        raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+    if rec is None:
+        raise Refused(404, ErrorCode.REC_NOT_FOUND, "이 추천은 더 바꿀 수 없습니다(24시간이 지났거나 없음). 다시 추천을 받아 주세요")
+    wants = (("place", guard.PLACE_PER_REPLACE if getattr(svc.status, "real_calls", False) else 0, g.google_place_cap),
+             ("routes", guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0,
+              g.google_routes_cap))
+    for k, n, cap in wants:
+        if n and not await take(f"google:{k}", day, n, cap):
+            for k2, n2 in taken.items():
+                await asyncio.to_thread(_give_back_one, g, f"google:{k2}", day, n2)
+            raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT, cap="google")
+        taken[k] = n
+    usage = {"place": 0, "routes": 0}
+    try:
+        return await replace.replace_place(req, rec, svc, usage)
+    except replace.BadRoute:
+        raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 지금 루트") from None
+    except replace.NoCandidate:
+        raise Refused(409, ErrorCode.NOT_ENOUGH_CANDIDATES, "같은 테마로 바꿀 곳이 더 없습니다") from None
+    except Exception:
+        logging.getLogger(__name__).exception("바꾸기 실패")
+        raise Refused(500, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+    finally:
+        for k, n in taken.items():
+            await asyncio.to_thread(_give_back_one, g, f"google:{k}", day, n - usage[k])
 
 
 CERTS_DEFAULT_TTL_S = 300   # Cache-Control이 없을 때

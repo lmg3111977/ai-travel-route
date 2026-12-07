@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator, model_validator
 
 JST = timezone(timedelta(hours=9))  # 일본은 서머타임이 없다
 
@@ -31,6 +31,15 @@ def new_rec_id() -> str:
     return str(uuid.UUID(bytes=bytes(b)))
 
 
+# 장소 id(schema.sql place.id CHECK 'pl\_%'): 적재 스크립트는 pl_<출처>_<sha1 16자>, fixture는 pl_fx_NN
+PlaceId = Annotated[str, StringConstraints(pattern=r"^pl_[A-Za-z0-9_]{1,60}$")]
+EXCLUDE_MAX = 40  # R2: 브라우저가 모아 보내는 "이미 본 장소" 상한
+
+
+def _dedupe(v: list[str]) -> list[str]:
+    return list(dict.fromkeys(v))
+
+
 # D-043: 일정이 자정을 넘지 않도록 길이별 시작 시각 상한(하루 8시간·반나절 4시간 + 여유)
 START_TIME_LATEST = {"full": "14:00", "half": "18:00"}
 
@@ -47,6 +56,8 @@ class RouteRequest(BaseModel):
     lesser_known: Literal["low", "mid", "high"]
     seed: int | None = Field(default=None, ge=0, lt=2**31)  # rec_log.seed는 int4
     turnstile_token: str | None = None  # S5부터 검사
+    # R2a: 이미 본 장소(브라우저 메모리에만 있음, D-018). 추천 필터에서 뺀다. rec_log에는 개수만 남긴다
+    exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
 
     @field_validator("trip_date")
     @classmethod
@@ -63,6 +74,8 @@ class RouteRequest(BaseModel):
         if not re.fullmatch(r"\d{2}:\d{2}", v) or not "06:00" <= v <= latest or int(v[3:]) > 59:
             raise ValueError(f"start_time must be HH:MM between 06:00 and {latest}")
         return v
+
+    _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
 
     @field_validator("themes")
     @classmethod
@@ -90,7 +103,8 @@ class ErrorCode(StrEnum):
     DAILY_CAP = "DAILY_CAP"                  # 429, 스트림 열기 전(서비스 일일 상한·구글 호출 카운터)
     BOT_CHECK_FAILED = "BOT_CHECK_FAILED"    # 403, 스트림 열기 전(Turnstile 실패·토큰 없음, S5)
     INVALID_REQUEST = "INVALID_REQUEST"      # 422
-    NOT_ENOUGH_CANDIDATES = "NOT_ENOUGH_CANDIDATES"
+    NOT_ENOUGH_CANDIDATES = "NOT_ENOUGH_CANDIDATES"  # 스트림 안 error, 바꾸기(replace)는 409
+    REC_NOT_FOUND = "REC_NOT_FOUND"          # 404, 바꾸기: rec_id가 없거나 done이 아니거나 24시간이 지남
     UPSTREAM_TIMEOUT = "UPSTREAM_TIMEOUT"    # 서버 마감 50초
     INTERNAL = "INTERNAL"
 
@@ -187,3 +201,36 @@ Event = Annotated[
           RouteEvent, IntroEvent, DoneEvent, ErrorEvent],
     Field(discriminator="type"),
 ]
+
+
+class ReplaceRequest(BaseModel):
+    """R2b POST /api/routes/replace. kept_ids = 지금 루트의 장소 id(방문 순서, replace_id 포함).
+    Claude를 부르지 않는다: 그 rec의 후보(rec_log.candidate_ids) 중 같은 테마·안 쓴 곳으로 바꾼다."""
+    rec_id: uuid.UUID
+    replace_id: PlaceId
+    kept_ids: list[PlaceId] = Field(min_length=1, max_length=7)  # 장소 최대 7곳(정본 3번)
+    exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
+
+    _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
+
+    @field_validator("kept_ids")
+    @classmethod
+    def _unique_kept(cls, v: list[str]) -> list[str]:
+        if len(set(v)) != len(v):
+            raise ValueError("kept_ids must not repeat")
+        return v
+
+    @model_validator(mode="after")
+    def _in_route(self) -> "ReplaceRequest":
+        if self.replace_id not in self.kept_ids:
+            raise ValueError("replace_id must be one of kept_ids")
+        return self
+
+
+class ReplaceResponse(BaseModel):
+    """바꾼 장소 + 그 소개(템플릿) + 다시 계산한 루트(순서·구간·타임라인 전체)."""
+    rec_id: str
+    replaced_id: str
+    place: PlaceEvent
+    intro: IntroEvent
+    route: RouteEvent

@@ -162,6 +162,13 @@ def _best_order(pts: dict[str, tuple]) -> tuple[int, list[str]]:
     return best
 
 
+def fits(start: dict, stops: Sequence[tuple[PlaceRow, int]], duration: str) -> bool:
+    """R2b: 이 장소들이 빼는 곳 없이 시간창에 들어가는지(plan의 빼기 판단과 같은 추정 이동시간)."""
+    pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r, _ in stops}
+    travel, _ = _best_order(pts)
+    return travel + sum(s for _, s in stops) <= WINDOW_MIN[duration]
+
+
 async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: str, duration: str,
                walker: WalkRouter, *, walk_timeout_s: float = WALK_TIMEOUT_S,
                max_walk_calls: int = MAX_WALK_CALLS, on_walk_calls=None) -> RoutePlan:
