@@ -15,7 +15,8 @@
 - **S1b ✅(2026-12-07):** 실측 15회 약 $0.15, 장소 선택 모델 Haiku 5.5(D-041).
 - **S2a ✅(2026-12-07):** Supabase에 place 101·mymaps_row 48 적재(D-042 Overture 상한).
 - **S2b ✅(2026-12-07):** 활성 장소 124곳(sight 60·food 39·cafe 25), 모두 좌표, 보강 반영.
-- **다음: S3** (`5_구현계획.md` S3 줄).
+- **S3 ✅(2026-12-07):** 실제 추천 파이프라인 배포(LLM_MODE=live·GOOGLE_MODE=live, 하루 15회 상한). live 측정 Jaccard 0.21·지어낸 ID 0, 배포 주소 첫 place 최대 2.31초.
+- **다음: S4** (`5_구현계획.md` S4 줄).
 - 계약 정본은 이제 `backend/app/contract.py`(프론트 타입 `core/src/contract.ts`는 손으로 맞춤).
 - 조각 순서: S1a → S1b → S2a → S2b → S3 → S4 → S5. 각 조각은 끝까지 동작하게 만들고 다음으로 간다.
 
@@ -38,7 +39,7 @@
 - core: `cd core` → `npm install` → `npm test`(vitest, 브라우저 없이) / `npx tsc --noEmit`
 - 프론트: `cd web-vue` → `npm install` → `npm run dev`(http://localhost:5173, `VITE_API_BASE_URL`이 비면 localhost:8000) / `npm run build`(vue-tsc 포함)
 - 프론트 배포: `web-vue/.env`에 `VITE_API_BASE_URL`이 있으면 `npm run build` → `npx wrangler deploy`. 없으면 빌드 때만 넘김(PowerShell: `$env:VITE_API_BASE_URL="https://api-368650278995.asia-northeast1.run.app"; npm run build` — 그 창을 닫을 때까지 남음). 주소 https://ai-travel-route.cacarun37.workers.dev
-- 백엔드 배포(Docker 없이 Cloud Build): `cd backend` → `gcloud builds submit . --tag asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backend:s1a-3 --project ai-travel-route-516913`(태그는 배포마다 새 이름) → `gcloud run deploy api --image asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backend:s1a-3 --project ai-travel-route-516913 --region asia-northeast1 --allow-unauthenticated --max-instances 2 --concurrency 20 --timeout 120 --cpu-boost --memory 512Mi --set-env-vars "^@^ALLOWED_ORIGINS=https://ai-travel-route.cacarun37.workers.dev,http://localhost:5173@LLM_MODE=fake"`. 주소 https://api-368650278995.asia-northeast1.run.app (`.gcloudignore`가 `.env` 업로드를 막음. Cloud Run에서 `ALLOWED_ORIGINS`가 비면 서버가 시작하지 않음)
+- 백엔드 배포(Docker 없이 Cloud Build): `cd backend` → `gcloud builds submit . --tag asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backend:s1a-3 --project ai-travel-route-516913`(태그는 배포마다 새 이름) → `gcloud run deploy api --image asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backend:s1a-3 --project ai-travel-route-516913 --region asia-northeast1 --allow-unauthenticated --max-instances 2 --concurrency 20 --timeout 120 --cpu-boost --memory 512Mi --set-env-vars "^@^ALLOWED_ORIGINS=https://ai-travel-route.cacarun37.workers.dev,http://localhost:5173@LLM_MODE=live@GOOGLE_MODE=live@DAILY_REC_CAP=15" --set-secrets "ANTHROPIC_API_KEY=ANTHROPIC_API_KEY:latest,DATABASE_URL=DATABASE_URL:latest,GOOGLE_MAPS_SERVER_KEY=GOOGLE_MAPS_SERVER_KEY:latest"`(S3부터 실제 모드. 키는 Secret Manager 비밀 3개, 기본 compute 서비스 계정에 secretAccessor. 되돌리기는 `gcloud run services update-traffic api --to-revisions=<이전 리비전>=100 --project ai-travel-route-516913 --region asia-northeast1`). 주소 https://api-368650278995.asia-northeast1.run.app (`.gcloudignore`가 `.env` 업로드를 막음. Cloud Run에서 `ALLOWED_ORIGINS`가 비면 서버가 시작하지 않음)
 - gcloud 기본 프로젝트가 이름(`ai-travel-route`)으로 잡혀 있으니 명령마다 `--project ai-travel-route-516913`을 붙인다.
 - 작업 하나는 1시간 이하, 확인 명령 하나로 끝낸다. 확인 출력을 본 뒤 커밋한다.
 
