@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { drawState, initialRouteState, reduceRoute, STAGES, stageLabel } from "../src/route-state";
 import type { MapRenderer } from "../src/map-renderer";
-import { defaultTripDate, maxTripDate, fetchCities } from "../src/conditions";
+import { clampStartTime, defaultTripDate, latestStartTime, maxTripDate, fetchCities } from "../src/conditions";
 import { errorNotice } from "../src/notices";
 import type { Place, RouteEvent } from "../src/contract";
 
@@ -137,5 +137,17 @@ describe("drawState (map loaded after places arrived)", () => {
       { type: "route", order: ["b", "a"], legs: [leg("start", "b"), leg("b", "a")], timeline: [] }]);
     drawState(r, s, start);
     expect(calls).toEqual(["clear", "add:b", "add:a", "route:b,a"]);
+  });
+});
+
+describe("출발 시각 상한(D-043)", () => {
+  it("기간별 상한: 하루 14:00·반나절 18:00", () => {
+    expect(latestStartTime("full")).toBe("14:00");
+    expect(latestStartTime("half")).toBe("18:00");
+  });
+  it("상한을 넘으면 상한으로 당기고, 안이면 그대로", () => {
+    expect(clampStartTime("17:00", "full")).toBe("14:00");
+    expect(clampStartTime("10:00", "full")).toBe("10:00");
+    expect(clampStartTime("18:00", "half")).toBe("18:00");
   });
 });

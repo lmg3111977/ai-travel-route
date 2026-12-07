@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 JST = timezone(timedelta(hours=9))  # 일본은 서머타임이 없다
 
@@ -29,6 +29,10 @@ def new_rec_id() -> str:
     b[6] = (b[6] & 0x0F) | 0x70  # version 7
     b[8] = (b[8] & 0x3F) | 0x80  # variant 10
     return str(uuid.UUID(bytes=bytes(b)))
+
+
+# D-043: 일정이 자정을 넘지 않도록 길이별 시작 시각 상한(하루 8시간·반나절 4시간 + 여유)
+START_TIME_LATEST = {"full": "14:00", "half": "18:00"}
 
 
 class RouteRequest(BaseModel):
@@ -54,9 +58,10 @@ class RouteRequest(BaseModel):
 
     @field_validator("start_time")
     @classmethod
-    def _time_window(cls, v: str) -> str:
-        if not re.fullmatch(r"\d{2}:\d{2}", v) or not "06:00" <= v <= "20:00" or int(v[3:]) > 59:
-            raise ValueError("start_time must be HH:MM between 06:00 and 20:00")
+    def _time_window(cls, v: str, info: ValidationInfo) -> str:
+        latest = START_TIME_LATEST.get(info.data.get("duration"), "18:00")
+        if not re.fullmatch(r"\d{2}:\d{2}", v) or not "06:00" <= v <= latest or int(v[3:]) > 59:
+            raise ValueError(f"start_time must be HH:MM between 06:00 and {latest}")
         return v
 
     @field_validator("themes")

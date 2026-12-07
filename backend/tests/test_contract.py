@@ -41,6 +41,15 @@ def test_invalid_requests_are_rejected(patch):
         RouteRequest(**{**VALID, **patch})
 
 
+@pytest.mark.parametrize("duration,ok,bad", [("full", "14:00", "14:10"), ("half", "18:00", "18:10")])
+def test_start_time_cap_depends_on_duration(duration, ok, bad):
+    # D-043: 일정이 자정을 넘지 않도록 시작 시각 상한(하루 14:00·반나절 18:00)
+    assert RouteRequest(**{**VALID, "duration": duration, "start_time": ok}).start_time == ok
+    with pytest.raises(ValidationError) as e:
+        RouteRequest(**{**VALID, "duration": duration, "start_time": bad})
+    assert e.value.errors()[0]["loc"] == ("start_time",)
+
+
 def test_seed_fits_int4():
     assert RouteRequest(**VALID, seed=2**31 - 1).seed == 2**31 - 1
     assert RouteRequest(**VALID, seed=0).seed == 0

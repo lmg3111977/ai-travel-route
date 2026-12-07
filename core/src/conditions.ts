@@ -13,6 +13,13 @@ export const defaultTripDate = (now = new Date()) => jstDate(now, 1);
 export const maxTripDate = (now = new Date()) => jstDate(now, 90);
 export const minTripDate = (now = new Date()) => jstDate(now, 0);
 
+/** 출발 시각 상한(D-043, 서버 contract.py START_TIME_LATEST와 같게): 일정이 자정을 넘지 않게. */
+const START_TIME_LATEST = { full: "14:00", half: "18:00" } as const;
+export const latestStartTime = (duration: "half" | "full") => START_TIME_LATEST[duration];
+/** HH:MM은 문자열 비교로 시각 순서가 맞다. */
+export const clampStartTime = (time: string, duration: "half" | "full") =>
+  time > latestStartTime(duration) ? latestStartTime(duration) : time;
+
 export async function fetchCities(baseUrl: string, opts: { fetch?: typeof fetch } = {}): Promise<City[]> {
   const res = await (opts.fetch ?? fetch)(`${baseUrl.replace(/\/+$/, "")}/api/cities`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);

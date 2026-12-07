@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { maxTripDate, minTripDate, type City, type RouteRequest, type Theme } from "@ai-travel/core";
+import { clampStartTime, latestStartTime, maxTripDate, minTripDate, type City, type RouteRequest, type Theme } from "@ai-travel/core";
 
 const props = defineProps<{ cities: City[]; disabled: boolean }>();
 const form = defineModel<Required<Omit<RouteRequest, "seed" | "turnstile_token">>>({ required: true });
@@ -19,6 +19,11 @@ const chips = {
 const city = computed(() => props.cities.find((c) => c.code === form.value.city));
 const startPoints = computed(() => Object.keys(city.value?.start_points ?? { namba: 0, umeda: 0 }));
 const canSubmit = computed(() => !props.disabled && form.value.themes.length > 0 && !!form.value.trip_date);
+
+function setDuration(d: "half" | "full") {
+  form.value.duration = d;
+  form.value.start_time = clampStartTime(form.value.start_time, d);
+}
 
 function toggleTheme(t: Theme) {
   const has = form.value.themes.includes(t);
@@ -40,10 +45,11 @@ function toggleTheme(t: Theme) {
     <fieldset>
       <legend>기간</legend>
       <button v-for="[v, l] in [['half', '반나절'], ['full', '하루']]" :key="v" type="button" class="chip"
-              :class="{ on: form.duration === v }" @click="form.duration = v as 'half' | 'full'">{{ l }}</button>
+              :class="{ on: form.duration === v }" @click="setDuration(v as 'half' | 'full')">{{ l }}</button>
     </fieldset>
     <label>출발 시각
-      <input v-model="form.start_time" type="time" min="06:00" max="20:00" step="600" required />
+      <input v-model="form.start_time" type="time" min="06:00" :max="latestStartTime(form.duration)" step="600" required />
+      <small>{{ form.duration === 'full' ? '하루' : '반나절' }} 일정은 {{ latestStartTime(form.duration) }}까지 출발할 수 있어요(자정 전에 끝나도록)</small>
     </label>
     <fieldset>
       <legend>출발 지점</legend>
