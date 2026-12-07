@@ -1,7 +1,8 @@
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import type { LatLng, Place } from "./contract";
 import type { LegPath } from "./timeline";
-import { TRANSIT_COLOR, WALK_COLOR, type MapFocus } from "./static-map";
+import { color, font } from "./design-tokens";
+import { START_COLOR, START_LABEL, TRANSIT_COLOR, WALK_COLOR, type MapFocus } from "./static-map";
 
 export interface MapRenderer {
   addPlace(p: Place): void;
@@ -16,14 +17,17 @@ export interface MapRenderer {
 }
 
 const FADED = 0.2;
+const LINE = 5, LINE_ON = 7; // 노선도형 굵은 선(V6), 강조한 구간은 더 굵게
+/** 노선도형 정거장 핀(V6): 흰 원 + 파란 테두리·파란 번호. */
+const stopPin = { background: color.bg, borderColor: WALK_COLOR, glyphColor: WALK_COLOR };
 const dashIcon = (opacity: number) =>
-  [{ icon: { path: "M 0,-1 0,1", strokeOpacity: opacity, strokeColor: TRANSIT_COLOR, scale: 3 }, offset: "0", repeat: "14px" }];
+  [{ icon: { path: "M 0,-1 0,1", strokeOpacity: opacity, strokeColor: TRANSIT_COLOR, scale: 4 }, offset: "0", repeat: "14px" }];
 
 function estimateLabel(): HTMLElement {
   const el = document.createElement("span");
   el.textContent = "추정";
-  el.style.cssText = `padding:1px 6px;border-radius:4px;background:#fff;border:1px solid ${TRANSIT_COLOR};`
-    + `color:${TRANSIT_COLOR};font:600 11px system-ui,sans-serif;`;
+  el.style.cssText = `padding:1px 6px;border-radius:999px;background:${color.bg};border:1px solid ${TRANSIT_COLOR};`
+    + `color:${color.estText};font:600 12px ${font.family};`;
   return el;
 }
 
@@ -80,7 +84,7 @@ export async function createMapRenderer(
     for (const l of lines) {
       const on = !leg || l === leg;
       l.line.setOptions(l.dashed ? { icons: dashIcon(on ? 1 : FADED) }
-        : { strokeOpacity: on ? 0.85 : FADED, strokeWeight: leg && on ? 6 : 4 });
+        : { strokeOpacity: on ? 0.85 : FADED, strokeWeight: leg && on ? LINE_ON : LINE });
     }
     if (leg) {
       const b = new LatLngBounds();
@@ -94,7 +98,7 @@ export async function createMapRenderer(
 
   return {
     addPlace(p) {
-      const pin = new PinElement({ glyphText: String(++added) });
+      const pin = new PinElement({ glyphText: String(++added), ...stopPin });
       markers.set(p.id, {
         pin,
         marker: new AdvancedMarkerElement({ map, position: { lat: p.lat, lng: p.lng }, title: p.name_ko, content: pin }),
@@ -112,13 +116,13 @@ export async function createMapRenderer(
         if (m) m.pin.glyphText = String(i + 1);
       });
       const bounds = new LatLngBounds(start);
-      const startPin = new PinElement({ glyphText: "출발", background: "#202124", borderColor: "#202124", glyphColor: "#fff" });
+      const startPin = new PinElement({ glyphText: START_LABEL, background: START_COLOR, borderColor: START_COLOR, glyphColor: color.onDark });
       routeMarkers.push(new AdvancedMarkerElement({ map, position: start, title: "출발 지점", content: startPin }));
       for (const p of paths) {
         p.path.forEach((pt) => bounds.extend(pt));
         lines.push({ to: p.to, dashed: p.dashed, path: p.path, line: p.dashed
           ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1) })
-          : new Polyline({ map, path: p.path, strokeColor: WALK_COLOR, strokeOpacity: 0.85, strokeWeight: 4 }) });
+          : new Polyline({ map, path: p.path, strokeColor: WALK_COLOR, strokeOpacity: 0.85, strokeWeight: LINE }) });
         if (p.estimated) {
           const mid = p.path[Math.floor((p.path.length - 1) / 2)];
           const end = p.path[Math.ceil((p.path.length - 1) / 2)];

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import {
-  addSeen, applyReplace, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
+  addSeen, applyReplace, errorNotice, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type RouteRequest,
 } from "@ai-travel/core";
@@ -42,10 +42,14 @@ const sessionStore = (() => { try { return window.sessionStorage; } catch { retu
 const seen = ref<string[]>(loadSeen(sessionStore));
 const lastExcluded = ref(0); // 지금 화면 결과를 낸 요청이 뺀 본 장소 수(후보 부족 안내에서 초기화 버튼을 보일지)
 const replacing = ref<string | null>(null); // R2b: 바꾸는 중인 장소 id
+const changedId = ref<string | null>(null); // 마지막으로 바꿔 넣은 장소(결과 화면에 "변경함" 표시)
 const replaceError = ref("");
 // 결과·오류 화면에서 [다시 추천]을 누를 때 쓸 새 Turnstile 토큰(토큰은 한 번만 쓸 수 있다)
+// 대기 중 멈춤(연결 끊김·서버 시간 초과·서버 오류): 받은 장소는 남기고 [다시 시도]를 보인다(시안 v2 8번)
+const halted = computed(() => screen.value === "waiting" && !busy.value
+  && (!!connError.value || (!!state.value.error && errorNotice(state.value.error.code).kind === "retry")));
 const canAgain = computed(() => screen.value === "waiting" && !busy.value
-  && (state.value.phase === "done" || state.value.error?.code === "NOT_ENOUGH_CANDIDATES"));
+  && (state.value.phase === "done" || state.value.error?.code === "NOT_ENOUGH_CANDIDATES" || halted.value));
 let renderer: MapRenderer | undefined;
 let authFailed = false;
 let mapLoading: Promise<void> | undefined; // Maps JS는 [상세 지도 보기]를 처음 누를 때 한 번만 불러온다(D-044 ③)
@@ -163,6 +167,7 @@ async function replacePlace(id: string) {
     if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다
     focus.value = null; // 루트가 바뀌면 강조를 푼다
     state.value = applyReplace(state.value, res);
+    changedId.value = res.place.id;
     remember([res.place.id]);
     staticFailed.value = false; // 새 주소로 정적 이미지를 다시 받아 본다
     redrawLive(); // 정적 지도는 staticSrc가 상태에서 다시 만든다
@@ -182,6 +187,7 @@ async function run(excludeIds: string[] = []) {
   connError.value = "";
   refusal.value = null;
   replaceError.value = "";
+  changedId.value = null;
   lastExcluded.value = excludeIds.length;
   focus.value = null;
   liveMoved.value = false;
@@ -198,7 +204,7 @@ async function run(excludeIds: string[] = []) {
   } catch (e) {
     refusal.value = e instanceof HttpError ? refusalOf(e) : null;
     connError.value = e instanceof HttpError ? (refusal.value ? "" : `서버 응답 ${e.status}`)
-      : e instanceof StreamEndedError ? "연결이 중간에 끊겼습니다. 다시 시도해 주세요."
+      : e instanceof StreamEndedError ? "연결이 중간에 끊겼습니다."
       : `연결 실패: ${(e as Error).message}`;
   } finally {
     busy.value = false;
@@ -213,30 +219,30 @@ async function run(excludeIds: string[] = []) {
       <h1><a href="/" class="home">AI 여행 루트</a></h1>
       <AttributionsPage v-if="isAttributions" />
       <template v-else>
-        <p v-if="loadError" class="status error">{{ loadError }}</p>
+        <p v-if="loadError" class="band" role="alert">{{ loadError }}</p>
         <template v-if="screen === 'form'">
           <ConditionForm v-model="form" :cities="cities" :disabled="busy || !apiBase || !cities.length || (!!siteKey && !token)"
                          @submit="run()" />
           <TurnstileBox v-if="siteKey" v-model="token" :site-key="siteKey" />
         </template>
         <ResultPanel v-else-if="state.phase === 'done'" :state="state" :start-time="form.start_time"
-                     :start-label="START_KO[form.start_point]" :replacing="replacing" :replace-error="replaceError"
+                     :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                      :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || (!!siteKey && !token)"
                      @back="screen = 'form'" @again="again()" @reset-seen="resetSeen" @replace="replacePlace" />
         <WaitingPanel v-else :state="state" :conn-error="connError" :refusal="refusal" :form="form"
-                      :excluded="lastExcluded" :again-disabled="busy || (!!siteKey && !token)"
-                      @back="screen = 'form'" @relax="applyRelax" @reset-again="again(true)" />
+                      :excluded="lastExcluded" :again-disabled="busy || (!!siteKey && !token)" :halted="halted"
+                      @back="screen = 'form'" @relax="applyRelax" @reset-again="again(true)" @retry="again()" />
         <TurnstileBox v-if="siteKey && canAgain" v-model="token" :site-key="siteKey" />
       </template>
       <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a></footer>
     </section>
     <div v-show="showMap" class="map-wrap" data-testid="map-area">
       <StaticMap v-if="!liveMap && staticSrc && !staticFailed" :src="staticSrc"
-                 :overlay="overlay" :focus="focus" alt="루트 지도: 출발 S, 방문 순서대로 번호 핀" @error="staticFailed = true" />
+                 :overlay="overlay" :focus="focus" alt="루트 지도: 출발 표시와 방문 순서대로 번호 핀" @error="staticFailed = true" />
       <div v-show="liveMap" ref="mapEl" class="map" />
-      <button v-if="!liveMap" type="button" class="primary live-btn" :class="{ alone: !staticSrc || staticFailed }"
+      <button v-if="!liveMap" type="button" class="map-btn live-btn" :class="{ alone: !staticSrc || staticFailed }"
               data-testid="live-map" @click="openLiveMap">상세 지도 보기</button>
-      <button v-if="liveMap && liveMoved" type="button" class="zoom-reset live" data-testid="live-reset"
+      <button v-if="liveMap && liveMoved" type="button" class="map-btn zoom-reset live" data-testid="live-reset"
               @click="renderer?.resetView()">위치 초기화</button>
       <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
     </div>
@@ -244,96 +250,171 @@ async function run(excludeIds: string[] = []) {
 </template>
 
 <style>
-html, body, #app { margin: 0; height: 100%; font-family: system-ui, sans-serif; }
+/* 값은 모두 tokens.css(원본 core design-tokens.ts)의 변수. 배치: 데스크톱은 지도 왼쪽·시간표 오른쪽 400px(시안 v2 12번). */
+html, body, #app { margin: 0; height: 100%; font-family: var(--font-family); color: var(--color-ink); background: var(--color-bg); line-height: 1.5; }
+a { color: var(--color-route); }
+:focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; } /* 선택 표시(파랑)와 구분되는 검정 포커스 고리 */
+.num, .tm, .time { font-variant-numeric: tabular-nums; }
 .layout { display: flex; height: 100%; }
-.panel { width: 340px; padding: 16px; box-sizing: border-box; overflow-y: auto; }
-.panel h1 { font-size: 18px; margin: 0 0 12px; }
-.conditions { display: flex; flex-direction: column; gap: 12px; }
-.conditions label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #444; }
-.conditions fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.conditions legend { font-size: 13px; color: #444; margin-bottom: 4px; padding: 0; }
-.conditions input, .conditions select { padding: 6px; font-size: 14px; }
-.chip { padding: 5px 12px; border: 1px solid #bbb; border-radius: 999px; background: #fff; cursor: pointer; font-size: 13px; }
-.chip.on { background: #1a73e8; border-color: #1a73e8; color: #fff; }
-.primary { padding: 10px; font-size: 15px; background: #1a73e8; color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
-.primary:disabled { background: #9bb8e8; cursor: default; }
-.stages { list-style: none; padding: 0; margin: 0 0 12px; font-size: 13px; color: #999; }
-.stages li::before { content: "○ "; }
-.stages li.done { color: #1a7f37; }
-.stages li.done::before { content: "● "; }
-.stages li.now { color: #1a73e8; font-weight: 600; }
-.stages li.now::before { content: "◐ "; }
-.status { color: #555; }
-.status.error { color: #c5221f; }
-.places { padding-left: 20px; }
-.places li { margin-bottom: 10px; }
-.places .name small { color: #888; }
-.places .time { color: #1a73e8; font-variant-numeric: tabular-nums; margin-right: 4px; }
-.places .meta { font-size: 12px; color: #777; }
-.badge { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #fef7e0; color: #8a5a00; }
-.intro { font-size: 13px; margin: 4px 0 0; color: #333; }
-.intro a { font-size: 11px; color: #888; margin-left: 4px; }
-.removed { font-size: 12px; color: #888; }
-.timeline { list-style: none; padding: 0; margin: 0 0 12px; }
-.timeline .time { color: #1a73e8; font-variant-numeric: tabular-nums; margin-right: 4px; }
-.tl-start { font-size: 13px; font-weight: 600; }
-.tl-leg { margin: 2px 0 2px 10px; padding: 6px 0 6px 14px; border-left: 3px solid #1a73e8; font-size: 12px; color: #555; }
-.tl-leg.dashed { border-left: 3px dashed #e8710a; }
-.tl-leg a { margin-left: 6px; font-size: 12px; }
-.badge.est { background: #fde8d7; color: #b3460a; }
-.card { border: 1px solid #e3e3e3; border-radius: 8px; padding: 10px; }
-.card .num { display: inline-block; min-width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: #1a73e8; color: #fff; text-align: center; font-size: 12px; margin-right: 4px; }
-.card .name small { color: #888; }
-.card .meta { font-size: 12px; color: #777; margin-top: 2px; }
-.card .meta.unknown { color: #a0a0a0; }
-.card .gmaps { display: inline-block; margin-top: 6px; font-size: 12px; }
-.card .swap { margin: 6px 0 0 10px; padding: 2px 8px; font-size: 12px; border: 1px solid #bbb; border-radius: 4px; background: #fff; cursor: pointer; }
-.card .swap:disabled { color: #aaa; cursor: default; }
-.again { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 12px; color: #666; }
-.again .primary { padding: 6px 12px; font-size: 13px; }
-.linklike { border: 0; background: none; padding: 0; color: #1a73e8; cursor: pointer; font-size: 12px; text-decoration: underline; }
-.sources { font-size: 11px; color: #888; line-height: 1.5; }
+.panel { width: var(--size-panel); flex: none; padding: var(--space-lg) var(--space-xl) var(--space-xxl); box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--color-line); }
+.panel h1 { font-size: var(--font-size-xl); margin: 0 0 var(--space-md); }
 .home { color: inherit; text-decoration: none; }
-.turnstile { margin-top: 12px; min-height: 65px; }
-.notice { border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; background: #fdecea; color: #8c1d18; }
-.notice.limit { background: #fef7e0; color: #7a4f00; }
-.notice.relax { background: #e8f0fe; color: #174ea6; }
-.notice-title { margin: 0 0 4px; font-weight: 600; }
-.notice-detail { margin: 0; font-size: 13px; }
-.relax { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.footer { margin-top: 16px; font-size: 12px; }
-.footer a, .attributions a { color: #1a73e8; }
-.panel.wide { width: 100%; max-width: 760px; margin: 0 auto; }
-.attributions { font-size: 13px; line-height: 1.6; }
-.attributions h2 { font-size: 16px; }
-.attributions h3 { font-size: 14px; margin: 16px 0 4px; }
-.attributions ul { padding-left: 18px; margin: 4px 0; }
-.notice-txt { background: #f5f5f5; padding: 6px 10px; border-radius: 6px; font-size: 12px; }
-.notice-txt p { margin: 2px 0; }
-.map-wrap { flex: 1; position: relative; }
+
+/* 조건 화면(모양은 메인페이지 조각 D-054·D-055에서 바뀜, 여기서는 값만 토큰) */
+.conditions { display: flex; flex-direction: column; gap: var(--space-md); }
+.conditions label { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--font-size-sm); color: var(--color-muted); }
+.conditions fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.conditions legend { font-size: var(--font-size-sm); color: var(--color-muted); margin-bottom: var(--space-xs); padding: 0; }
+.conditions input, .conditions select { padding: var(--space-sm); font-size: var(--font-size-md); }
+.chip { padding: var(--space-xs) var(--space-md); border: 1px solid var(--color-line-strong); border-radius: var(--radius-pill); background: var(--color-bg); color: var(--color-ink); cursor: pointer; font: inherit; font-size: var(--font-size-sm); }
+.chip.on { background: var(--color-route); border-color: var(--color-route); color: var(--color-on-dark); }
+.primary { padding: var(--space-md); font: inherit; font-size: var(--font-size-base); font-weight: 700; background: var(--color-route); color: var(--color-on-dark); border: 0; border-radius: var(--radius-md); cursor: pointer; }
+.primary:disabled { background: var(--color-disabled-bg); color: var(--color-muted); cursor: default; }
+.turnstile { margin-top: var(--space-md); min-height: 65px; }
+
+/* 버튼 묶음(D-048 ⑪ GOV.UK): 주 버튼 진한 색, 보조 버튼 회색. 누르면 1px 내려감, 비활성은 회색 글자 */
+.btns { display: flex; gap: var(--space-sm); margin-top: var(--space-lg); flex-wrap: wrap; }
+.btn1, .btn2 { min-height: var(--size-touch); padding: 0 var(--space-lg); border-radius: var(--radius-md); font: inherit; font-size: var(--font-size-md); cursor: pointer; }
+.btn1 { background: var(--color-ink); color: var(--color-on-dark); border: 1px solid var(--color-ink); font-weight: 700; }
+.btn1:hover:not(:disabled) { background: var(--color-route-ink); border-color: var(--color-route-ink); }
+.btn2 { background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-line); }
+.btn2:hover:not(:disabled) { background: var(--color-disabled-bg); border-color: var(--color-line-strong); }
+.btn1:active:not(:disabled), .btn2:active:not(:disabled) { transform: translateY(1px); }
+.btn1:disabled, .btn2:disabled { background: var(--color-disabled-bg); color: var(--color-muted); border-color: var(--color-disabled-bg); cursor: default; }
+.btns.block { flex-direction: column; }
+.linklike { border: 0; background: none; padding: 0; color: var(--color-route); cursor: pointer; font: inherit; text-decoration: underline; }
+.note { font-size: var(--font-size-xs); color: var(--color-muted); margin: var(--space-sm) 0 0; }
+.status { color: var(--color-muted); }
+.status.error { color: var(--color-err); font-weight: 600; }
+
+/* 결과 화면 머리 */
+.route-head { font-size: var(--font-size-lg); font-weight: 700; margin: 0 0 var(--space-md); }
+
+/* 세로 타임라인(D-048 ⑦⑧ NAVITIME·Citymapper): 시각 칸 · 노선 칸(정거장 원·선) · 내용 */
+.tl { list-style: none; margin: 0; padding: 0; }
+.tl .stop, .tl .leg { display: grid; grid-template-columns: var(--size-time-col) var(--size-rail) 1fr; gap: 0 var(--space-sm); padding: 0 var(--space-xs); border-radius: var(--radius-md); }
+.tl .tm { font-weight: 700; font-size: var(--font-size-md); text-align: right; padding-top: var(--space-xxs); }
+.tl .tm small { display: block; font-weight: 400; color: var(--color-muted); font-size: var(--font-size-xs); }
+.rail { position: relative; display: flex; justify-content: center; align-self: stretch; }
+.stop .rail::after { content: ""; position: absolute; top: var(--size-rail); bottom: 0; left: 50%; width: var(--size-line); margin-left: calc(var(--size-line) / -2); background: var(--color-route); }
+.stop .rail.est::after { background: repeating-linear-gradient(var(--color-est) 0 6px, transparent 6px 11px); }
+.stop .rail.end::after { display: none; }
+.stopno { position: relative; z-index: 1; box-sizing: border-box; width: var(--size-rail); height: var(--size-rail); border-radius: 50%; background: var(--color-bg); border: 3px solid var(--color-route); color: var(--color-route); font-weight: 800; font-size: var(--font-size-sm); display: flex; align-items: center; justify-content: center; }
+.stopno.startno { border-radius: var(--radius-sm); width: auto; padding: 0 var(--space-xxs); white-space: nowrap; background: var(--color-ink); border-color: var(--color-ink); color: var(--color-on-dark); font-size: var(--font-size-xs); }
+.stop .body { padding-bottom: var(--space-md); min-width: 0; }
+.pname { font-weight: 700; font-size: var(--font-size-lg); line-height: 1.3; }
+.pname small { font-weight: 400; color: var(--color-muted); font-size: var(--font-size-xs); margin-left: var(--space-xs); }
+.leg { min-height: var(--size-touch); }
+.leg .line { justify-self: center; width: var(--size-line); background: var(--color-route); }
+.leg.est .line { background: repeating-linear-gradient(var(--color-est) 0 6px, transparent 6px 11px); }
+.leg .what { font-size: var(--font-size-sm); color: var(--color-muted); align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-sm); }
+.leg.est .what { color: var(--color-est-text); }
+.meta { font-size: var(--font-size-xs); color: var(--color-muted); margin-top: var(--space-xxs); }
+.intro { margin: var(--space-xs) 0 0; font-size: var(--font-size-md); color: var(--color-muted); }
+.src { font-size: var(--font-size-xs); color: var(--color-muted); }
+.acts { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); margin-top: var(--space-xs); }
+.act { display: inline-flex; align-items: center; padding: var(--space-xxs) 0; border: 0; background: none; font: inherit; font-size: var(--font-size-sm); color: var(--color-route); text-decoration: underline; cursor: pointer; }
+.act:disabled { color: var(--color-muted); cursor: default; }
+/* 카드 상태(D-052 넘겨받음): 호버 = 회색 바탕, 선택 = 파란 테두리 + 정거장 원 채움·선 굵게, 바꾼 곳 = 옅은 파랑 바탕 */
+[data-focus] { cursor: pointer; }
+.tl [data-focus]:hover { background: var(--color-surface); }
+.tl .changed, .tl .changed:hover { background: var(--color-route-soft); }
+.tl .selected { box-shadow: inset 0 0 0 2px var(--color-route); }
+.stop.selected .stopno { background: var(--color-route); color: var(--color-on-dark); }
+.leg.selected .line { width: calc(var(--size-line) * 2); }
+
+/* 태그(D-048 ⑨ GOV.UK): 테마 스티커 3쌍(D-003)·경고·변경함 */
+.tags { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-xs); }
+.tag { display: inline-block; font-size: var(--font-size-xs); font-weight: 700; padding: 0 var(--space-sm); border-radius: var(--radius-sm); line-height: 1.6; }
+.t-sight { background: var(--color-sight-bg); color: var(--color-sight); }
+.t-food { background: var(--color-food-bg); color: var(--color-food); }
+.t-cafe { background: var(--color-cafe-bg); color: var(--color-cafe); }
+.t-warn { background: var(--color-warn-bg); color: var(--color-warn); }
+.t-note { background: var(--color-surface); color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-line); }
+.t-new { background: var(--color-route); color: var(--color-on-dark); }
+.t-est { background: var(--color-bg); color: var(--color-est-text); box-shadow: inset 0 0 0 1px var(--color-est); }
+
+/* 안내 상자(D-048 ⑭ GOV.UK Notification banner): 색 띠 제목 + 흰 본문. 안내 파랑, 한도·확인 실패 노랑 */
+.notice { border: 4px solid var(--color-route); border-radius: var(--radius-sm); margin: 0 0 var(--space-md); background: var(--color-bg); }
+.notice-head { margin: 0; background: var(--color-route); color: var(--color-on-dark); font-size: var(--font-size-sm); font-weight: 700; padding: var(--space-xxs) var(--space-md); }
+.notice-body { padding: var(--space-md); }
+.notice-title { margin: 0 0 var(--space-xs); font-weight: 700; font-size: var(--font-size-lg); }
+.notice-detail { margin: 0; font-size: var(--font-size-md); }
+.notice.warn { border-color: var(--color-warn-band); }
+.notice.warn .notice-head { background: var(--color-warn-band); }
+.relax { display: flex; flex-direction: column; gap: var(--space-sm); margin-top: var(--space-md); }
+.relax-btn { display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); min-height: var(--size-touch); padding: 0 var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-ink); font: inherit; font-size: var(--font-size-md); text-align: left; cursor: pointer; }
+.relax-btn b { color: var(--color-route); font-size: var(--font-size-sm); white-space: nowrap; }
+.relax-btn:hover { background: var(--color-surface); }
+/* 오류 요약(D-048 ⑮ GOV.UK Error summary)·오류 띠 */
+.errsum { border: 4px solid var(--color-err); padding: var(--space-md); margin: 0 0 var(--space-lg); }
+.errsum .notice-title { color: var(--color-ink); }
+.band { background: var(--color-err); color: var(--color-on-dark); font-size: var(--font-size-md); font-weight: 600; padding: var(--space-sm) var(--space-lg); margin: 0 0 var(--space-md); border-radius: var(--radius-sm); }
+
+/* 대기 화면: 단계 진행(D-048 ⑤ Carbon) + 하나씩 도착하는 목록(⑥ 순서 번호 + 회색 자리 표시) */
+.steps { display: flex; gap: var(--space-sm); list-style: none; margin: var(--space-xs) 0 var(--space-lg); padding: 0; }
+.step { flex: 1; border-top: 3px solid var(--color-line); padding-top: var(--space-xs); font-size: var(--font-size-xs); line-height: 1.35; color: var(--color-muted); display: flex; gap: var(--space-xs); align-items: flex-start; }
+.step.done { border-color: var(--color-ink); color: var(--color-ink); }
+.step.now { border-color: var(--color-route); color: var(--color-route); font-weight: 700; }
+.step.halt { border-color: var(--color-err); color: var(--color-err); font-weight: 700; }
+.dot { margin-top: var(--space-xxs); width: var(--space-md); height: var(--space-md); border-radius: 50%; border: 2px solid currentColor; box-sizing: border-box; flex: none; }
+.step.done .dot { background: currentColor; }
+.step.now .dot { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.arr { list-style: none; margin: 0; padding: 0; }
+.arr li { display: flex; gap: var(--space-sm); align-items: flex-start; padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-line); animation: arrive .25s ease-out; }
+.arr .badge { width: 26px; height: 26px; border-radius: 50%; background: var(--color-route); color: var(--color-on-dark); font-weight: 700; font-size: var(--font-size-sm); display: flex; align-items: center; justify-content: center; flex: none; }
+.arr li.wait .badge { background: var(--color-disabled-bg); color: transparent; }
+.arr .sk { display: block; height: var(--space-md); margin-top: var(--space-sm); border-radius: var(--radius-sm); background: var(--color-disabled-bg); }
+.arr .grow { flex: 1; min-width: 0; }
+@keyframes arrive { from { opacity: 0; transform: translateY(4px); } }
+.removed { margin: var(--space-xs) 0 0; padding-left: var(--space-lg); font-size: var(--font-size-md); }
+
+/* 출처 페이지(시안 v2 1번) */
+.attributions { font-size: var(--font-size-md); line-height: 1.6; }
+.attributions h2 { font-size: var(--font-size-xl); margin: 0 0 var(--space-sm); }
+.attributions h3 { font-size: var(--font-size-lg); margin: var(--space-xl) 0 var(--space-xs); }
+.attributions ul { padding-left: var(--space-lg); margin: var(--space-xs) 0; }
+.back { display: inline-flex; align-items: center; min-height: var(--size-touch); font-size: var(--font-size-md); }
+.notice-txt { background: var(--color-surface); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
+.notice-txt p { margin: var(--space-xxs) 0; }
+.sources { font-size: var(--font-size-xs); color: var(--color-muted); line-height: 1.5; margin-top: var(--space-lg); }
+.footer { margin-top: var(--space-lg); font-size: var(--font-size-xs); }
+.panel.wide { width: 100%; max-width: 760px; margin: 0 auto; border: 0; }
+.panel.solo { width: 100%; max-width: 480px; margin: 0 auto; border: 0; }
+
+/* 지도 칸(D-044·D-049·D-052): 정적 이미지 + SVG 핀·선, 라이브 지도는 [상세 지도 보기] 뒤 */
+.map-wrap { flex: 1; position: relative; order: -1; background: var(--color-map-bg); }
 .map { position: absolute; inset: 0; }
-.static-map { position: absolute; inset: 0; overflow: hidden; background: #f1f3f4; touch-action: none; cursor: grab; user-select: none; }
+.static-map { position: absolute; inset: 0; overflow: hidden; background: var(--color-map-bg); touch-action: none; cursor: grab; user-select: none; }
 .static-map:active { cursor: grabbing; }
 .static-layer { position: absolute; inset: 0; transform-origin: 0 0; }
 .static-layer.anim { transition: transform .3s ease; }
-@media (prefers-reduced-motion: reduce) { .static-layer.anim { transition: none; } }
 .static-layer img, .static-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
-.static-layer text { font-family: system-ui, sans-serif; }
-.zoom-ctl { position: absolute; left: 12px; bottom: 24px; display: flex; flex-direction: column; box-shadow: 0 1px 4px #0004; border-radius: 6px; overflow: hidden; }
-.zoom-ctl button { width: 36px; height: 36px; border: 0; background: #fff; font-size: 20px; cursor: pointer; }
-.zoom-ctl button + button { border-top: 1px solid #e3e3e3; }
-.zoom-reset { position: absolute; right: 12px; top: 8px; padding: 6px 12px; border: 0; border-radius: 6px; background: #fff; box-shadow: 0 1px 4px #0004; font-size: 13px; cursor: pointer; }
+.static-layer text { font-family: var(--font-family); }
+.map-btn { min-height: var(--size-touch); padding: 0 var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-ink); font: inherit; font-size: var(--font-size-md); box-shadow: 0 1px 4px var(--color-shadow); cursor: pointer; }
+.map-btn:hover { background: var(--color-surface); }
+.zoom-ctl { position: absolute; left: var(--space-md); bottom: var(--space-xxl); display: flex; flex-direction: column; box-shadow: 0 1px 4px var(--color-shadow); border-radius: var(--radius-md); overflow: hidden; }
+.zoom-ctl button { width: var(--size-touch); height: var(--size-touch); border: 0; background: var(--color-bg); color: var(--color-ink); font-size: var(--font-size-xl); cursor: pointer; }
+.zoom-ctl button:hover { background: var(--color-surface); }
+.zoom-ctl button + button { border-top: 1px solid var(--color-line); }
+.zoom-reset { position: absolute; right: var(--space-md); top: var(--space-md); }
 .zoom-reset.live { right: auto; left: 50%; transform: translateX(-50%); }
-[data-focus] { cursor: pointer; }
-.selected.card { border-color: #1a73e8; box-shadow: 0 0 0 1px #1a73e8; } /* 최소 표시, 효과는 V 디자인 때 */
-.selected.tl-leg { background: #e8f0fe; }
-.live-btn { position: absolute; right: 12px; bottom: 24px; box-shadow: 0 1px 4px #0004; }
+.live-btn { position: absolute; right: var(--space-md); bottom: var(--space-xxl); }
 .live-btn.alone { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
-.panel.solo { width: 100%; max-width: 480px; margin: 0 auto; }
-.map-note { position: absolute; top: 8px; left: 8px; margin: 0; padding: 6px 10px; background: #fffc; border-radius: 4px; font-size: 13px; }
+.map-note { position: absolute; top: var(--space-md); left: var(--space-md); margin: 0; padding: var(--space-xs) var(--space-md); background: var(--color-scrim); border-radius: var(--radius-sm); font-size: var(--font-size-sm); }
+
+/* 터치 기기: 글 속 링크·작은 버튼도 누르는 영역 44px */
+@media (pointer: coarse) {
+  .act, .leg .what a, .linklike { display: inline-flex; align-items: center; min-height: var(--size-touch); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+/* 좁은 화면: 지도 위(45%), 시간표 아래 */
 @media (max-width: 640px) {
-  .layout { flex-direction: column-reverse; }
-  .panel { width: 100%; height: 55%; }
-  .panel.solo { height: 100%; }
+  .layout { flex-direction: column; }
+  .map-wrap { flex: none; height: 45%; }
+  .panel { width: 100%; flex: 1; min-height: 0; padding: var(--space-lg); border-left: 0; border-top: 1px solid var(--color-line); }
+  .panel.solo { border-top: 0; }
 }
 </style>

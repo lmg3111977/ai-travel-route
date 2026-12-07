@@ -42,6 +42,7 @@ vi.stubGlobal("window", {});
 vi.stubGlobal("document", { createElement: () => ({ style: {}, textContent: "" }) });
 
 const { createMapRenderer } = await import("../src/map-renderer");
+const { color } = await import("../src/design-tokens");
 
 const place = (id: string, lat: number) => ({
   type: "place" as const, id, name_ko: id, name_local: id, theme: "sight" as const, lat, lng: 135.5,
@@ -70,6 +71,13 @@ describe("map renderer showRoute", () => {
     expect(lines[1].opts.icons).toHaveLength(1); // 점선 = 반복 아이콘
     const labels = made.filter((m) => m.kind === "marker" && (m.opts.content as any)?.textContent === "추정");
     expect(labels).toHaveLength(1);
+
+    // V6 노선도형: 장소 핀은 흰 원 + 파란 테두리·파란 번호, 출발은 검정 "출발", 선 색은 토큰
+    expect(pins[0].opts).toMatchObject({ background: color.bg, borderColor: color.route, glyphColor: color.route });
+    const startPin = pins.find((p: any) => p.opts.glyphText === "출발");
+    expect(startPin?.opts).toMatchObject({ background: color.ink, borderColor: color.ink, glyphColor: color.onDark });
+    expect(lines[0].opts.strokeColor).toBe(color.route);
+    expect(lines[1].opts.icons[0].icon.strokeColor).toBe(color.est);
 
     r.clear();
     expect(lines.every((l: any) => l.map === null)).toBe(true);

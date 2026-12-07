@@ -1,11 +1,14 @@
 import type { LatLng } from "./contract";
 import type { RouteState } from "./route-state";
+import { color } from "./design-tokens";
 import { legPaths } from "./timeline";
 
-/** 경로선 색(D-044: 라이브·정적 지도 공통). 정적 지도 URL은 CSS 변수를 못 써서 여기 둔다. */
-export const WALK_COLOR = "#1a73e8";
-export const TRANSIT_COLOR = "#e8710a";
-export const START_COLOR = "#202124";
+/** 경로선·핀 색(D-044: 라이브·정적 지도 공통, 값은 디자인 토큰). 도보 파랑 실선·전철 추정 주황 점선·출발 검정. */
+export const WALK_COLOR = color.route;
+export const TRANSIT_COLOR = color.est;
+export const START_COLOR = color.ink;
+/** 출발 핀 글자(노선도형: 검은 사각 "출발", V6). */
+export const START_LABEL = "출발";
 
 /** 정적 지도 이미지 한 변(논리 px, scale 2로 받아도 좌표는 이 값 기준). */
 export const STATIC_SIZE = 640;
@@ -63,13 +66,13 @@ export function staticMapUrl(s: RouteState, start: LatLng, opts: { key: string }
   return `https://maps.googleapis.com/maps/api/staticmap?${q}`;
 }
 
-/** 바탕 이미지(0~640 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발 S, 방문 순서 1~n). */
+/** 바탕 이미지(0~640 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발, 방문 순서 1~n). */
 export function staticOverlay(s: RouteState, start: LatLng): StaticOverlay {
   const f = frameOf(allPoints(s, start));
   return {
     lines: legPaths(s.legs, s.places, start).map((l) => ({ to: l.to, dashed: l.dashed, points: l.path.map((p) => project(p, f)) })),
     pins: [
-      { id: "start", label: "S", start: true, ...project(start, f) },
+      { id: "start", label: START_LABEL, start: true, ...project(start, f) },
       ...s.places.map((p, i) => ({ id: p.id, label: String(i + 1), start: false, ...project(p, f) })),
     ],
   };

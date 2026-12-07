@@ -45,7 +45,7 @@ describe("staticMapUrl (바탕 이미지)", () => {
     });
     expect(staticMapUrl(after, START, { key: "K" })).not.toBe(staticMapUrl(s, START, { key: "K" }));
     const o = staticOverlay(after, START);
-    expect(o.pins.map((p) => p.label)).toEqual(["S", "1", "2"]);
+    expect(o.pins.map((p) => p.label)).toEqual(["출발", "1", "2"]);
     expect(o.lines[1]).toMatchObject({ to: "z", dashed: true });
   });
 });
@@ -53,7 +53,7 @@ describe("staticMapUrl (바탕 이미지)", () => {
 describe("staticOverlay", () => {
   it("pins S then 1..n in visit order, every point inside the image margin", () => {
     const o = staticOverlay(done(["a", "b", "c"]), START);
-    expect(o.pins.map((p) => [p.id, p.label, p.start])).toEqual([["start", "S", true], ["a", "1", false], ["b", "2", false], ["c", "3", false]]);
+    expect(o.pins.map((p) => [p.id, p.label, p.start])).toEqual([["start", "출발", true], ["a", "1", false], ["b", "2", false], ["c", "3", false]]);
     for (const p of o.pins) {
       expect(p.x).toBeGreaterThanOrEqual(40);
       expect(p.x).toBeLessThanOrEqual(STATIC_SIZE - 40);
