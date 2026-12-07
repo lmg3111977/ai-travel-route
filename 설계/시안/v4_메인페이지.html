@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>시안 v4 — 메인페이지(G2 첫 화면 틀 + S1 순차 선택) [제안]</title>
+<title>시안 v4 — 메인페이지(G1 상단 자연어 입력 + S1 순차 선택) [제안]</title>
 <style>
 :root{
   --ink:#18212b; --muted:#5a6573; --faint:#9aa4ae; --line:#d5dce3; --line-soft:#e6ebef;
@@ -12,16 +12,16 @@
 }
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
-body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:var(--ink);background:var(--bg);line-height:1.5;display:flex;flex-direction:column;min-height:100vh}
+body{font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:var(--ink);background:var(--bg);line-height:1.5;display:flex;flex-direction:column;min-height:100vh;word-break:keep-all}
 button{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--route);outline-offset:2px}
 [tabindex="-1"]:focus{outline:none}
 
 /* G2: 왼쪽 위 작은 이름, 가운데 한 덩어리, 아래 작은 링크 한 줄 */
 header.top{padding:18px 24px;font-weight:700;font-size:17px}
-main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px 8vh}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 20px 3vh}
 .col{width:100%;max-width:640px}
-footer.ft{padding:4px 24px 8px;font-size:13px;color:var(--muted);display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
+footer.ft{padding:0 24px 4px;font-size:13px;color:var(--muted);display:flex;gap:18px;justify-content:center;flex-wrap:wrap}
 footer.ft a{color:var(--muted);display:inline-flex;align-items:center;min-height:44px}
 
 /* S1: 지난 질문 = 한 줄(라벨 · 값, 누르면 다시 열림) */
@@ -31,11 +31,24 @@ footer.ft a{color:var(--muted);display:inline-flex;align-items:center;min-height
 .done:hover .v{color:var(--ink)}
 .done .k{font-size:13px}
 .done .v{font-size:14px;font-weight:600;color:#3d4652}
+.done.dflt .v{font-weight:400;color:var(--muted)}
+.done.dflt .v::after{content:" · 기본";font-size:12px}
+
+/* G1 Google: 가운데 큰 입력칸 하나가 주인공 */
+h1.title{font-size:30px;line-height:1.3;font-weight:700;margin:0 0 20px;text-align:center;letter-spacing:-.01em}
+.ask{position:relative;border:1px solid var(--line);border-radius:26px;padding:14px 22px 26px;background:#fff;box-shadow:0 1px 6px rgba(24,33,43,.08);cursor:text}
+.ask:focus-within{border-color:var(--route);box-shadow:0 1px 8px rgba(29,95,191,.18)}
+.ask textarea{display:block;width:100%;border:0;outline:0;resize:none;font:inherit;font-size:17px;line-height:1.5;color:var(--ink);background:transparent;min-height:26px;overflow:hidden}
+.ask textarea::placeholder{color:#6b747e}
+.ask .count{position:absolute;right:20px;bottom:6px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ask-hint{font-size:13px;color:var(--muted);text-align:center;margin:10px 0 0}
+.conds{margin-top:18px}
+.conds-h{font-size:13px;color:var(--muted);margin:0 0 6px 4px}
 
 /* 지금 질문 = 큰 제목 + 큰 선택지 */
-.now{padding:18px 0 22px}
-.now h1{font-size:30px;line-height:1.3;font-weight:700;margin:0 0 6px;text-align:center;letter-spacing:-.01em}
-.now .hint{font-size:14px;color:var(--muted);text-align:center;margin:0 0 20px}
+.now{padding:6px 0 12px}
+.now h2{font-size:22px;line-height:1.3;font-weight:700;margin:0 0 12px;text-align:center}
+.now .hint{font-size:14px;color:var(--muted);text-align:center;margin:-6px 0 12px}
 .opts{display:grid;gap:10px}
 .opts.two{grid-template-columns:1fr 1fr}
 .opts.three{grid-template-columns:repeat(3,1fr)}
@@ -50,19 +63,17 @@ footer.ft a{color:var(--muted);display:inline-flex;align-items:center;min-height
 .opt input[type=date]{font:inherit;font-size:15px;border:0;background:transparent;color:var(--ink);width:100%;text-align:center}
 .primary{display:block;width:100%;min-height:56px;margin-top:16px;background:var(--ink);color:#fff;border:0;border-radius:12px;font-size:17px;font-weight:700;cursor:pointer}
 .primary:disabled{background:#b8c0c8;cursor:default}
-details.more{margin-top:14px;font-size:14px;color:var(--muted)}
-details.more summary{cursor:pointer;color:var(--route);min-height:44px;display:flex;align-items:center;justify-content:center}
+details.more{font-size:14px;color:var(--muted)}
+details.more summary{list-style:none}
+details.more summary::-webkit-details-marker{display:none}
 details.more p{margin:4px 0 0;text-align:center}
 .check{font-size:13px;color:var(--muted);text-align:center;margin:10px 0 0}
 
-/* 다음 질문 = 연한 한 줄(누를 수 없음, S2 Apple 규칙) */
-.next{display:flex;align-items:center;min-height:36px;padding:0 16px;margin-top:4px;color:#6b747e;font-size:13px;border-top:1px solid var(--line-soft)}
-
-/* G3 Layla: 아래 칩 한 줄 + 작은 링크 */
-.presets{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:28px}
+/* G1·G3: 입력칸 아래 칩 한 줄(누르면 입력칸을 채움) + 작은 링크 */
+.presets{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:12px}
 .preset{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:999px;background:#fff;font-size:14px;cursor:pointer}
 .preset:hover{border-color:var(--route)}
-.exlink{display:block;margin:12px auto 0;background:none;border:0;color:var(--muted);text-decoration:underline;font-size:14px;cursor:pointer;min-height:44px}
+.exlink{display:block;margin:4px auto 0;background:none;border:0;color:var(--muted);text-decoration:underline;font-size:14px;cursor:pointer;min-height:44px}
 
 .step-in{animation:stepIn .16s ease-out}
 @keyframes stepIn{from{opacity:.4}to{opacity:1}}
@@ -98,7 +109,8 @@ dialog .row button{flex:1;min-height:48px;border-radius:10px;cursor:pointer;font
 @media (max-width:600px){
   header.top{padding:14px 16px}
   main{justify-content:flex-start;padding:4px 16px 24px}
-  .now h1{font-size:24px}
+  h1.title{font-size:23px;margin-bottom:14px}
+  .ask{padding:12px 16px 24px}
   .opts.days{grid-template-columns:repeat(2,1fr)}
   .opt{padding:10px 6px}
   .memo-btn{top:8px;bottom:auto}
@@ -108,7 +120,16 @@ dialog .row button{flex:1;min-height:48px;border-radius:10px;cursor:pointer;font
 </head>
 <body>
 <header class="top">AI 여행 루트</header>
-<main><div class="col" id="col"></div></main>
+<main><div class="col">
+  <h1 class="title" id="title">오사카에서 어떤 하루를 보낼까요?</h1>
+  <div class="ask">
+    <textarea id="note" rows="1" maxlength="80" aria-labelledby="title" aria-describedby="askHint noteCount" placeholder="예: 부모님과 천천히 시장 구경"></textarea>
+    <span class="count" id="noteCount">0/80</span>
+  </div>
+  <p class="ask-hint" id="askHint">적은 내용은 장소를 고를 때 참고해요. 날짜·출발 같은 조건은 아래에서 골라 주세요.</p>
+  <div class="presets" id="presets"></div>
+  <div class="conds" id="col"></div>
+</div></main>
 <footer class="ft"><a href="#">출처·라이선스</a><a href="#">이용 안내</a><a href="#">개인정보처리방침</a></footer>
 
 <dialog id="ex" aria-labelledby="exTitle">
@@ -132,15 +153,14 @@ dialog .row button{flex:1;min-height:48px;border-radius:10px;cursor:pointer;font
 <dialog id="memo" aria-labelledby="memoTitle">
   <h2 id="memoTitle">설계 메모 (실제 화면에는 없음)</h2>
   <table>
-    <tr><th>부분</th><th>레퍼런스(민규 선택 G2+S1)</th><th>근거·비고</th></tr>
-    <tr><td>화면 틀</td><td>G2 ChatGPT 로그아웃 화면: 왼쪽 위 작은 이름, 가운데 한 덩어리, 아래 작은 링크</td><td>가운데 열 640px = ChatGPT 상자 약 766·Google 약 686px 사이(<code>data/design-refs/home-v4/clean_refs.md</code>)</td></tr>
-    <tr><td>지금 질문</td><td>G2: 질문 한 줄이 곧 제목, 바로 아래 조작</td><td>제목은 D-048 ② 질문형 큰 제목</td></tr>
-    <tr><td>지난 질문</td><td>S1 Airbnb: "라벨 | 값" 한 줄, 누르면 다시 열림(값 유지)</td><td>연한 느낌은 회색 바탕·작은 글자로 냄(S2 Apple 규칙). 글자 대비는 WCAG AA 4.5:1 이상 유지</td></tr>
-    <tr><td>다음 질문</td><td>S1 + S2: 제목만 한 줄, 연하고 누를 수 없음</td><td>몇 단계 남았는지 보이게</td></tr>
-    <tr><td>칩·예시 링크</td><td>G3 Layla: 아래 칩 한 줄 + 작은 링크</td><td>칩은 1~4단계를 채우고 마지막 단계로 감(바로 만들지 않음). 예시는 누를 때만 창으로</td></tr>
-    <tr><td>사람 확인</td><td>화면에 위젯 없음</td><td>[루트 만들기]를 누를 때 검사 시작(Turnstile execute 모드, <code>메인페이지_조사노트_2026-12-07/tech_seo_trust.md</code>). 평소 위젯을 숨기는 것은 별도 표시 설정(appearance, 필요할 때만 보이기)로 함 — 구현 때 Cloudflare 공식 문서로 확인</td></tr>
+    <tr><th>부분</th><th>레퍼런스(민규 선택)</th><th>근거·비고</th></tr>
+    <tr><td>첫 화면 주인공</td><td>G1 Google: 가운데 큰 입력칸 하나 + 아래 작은 칩·버튼(민규 "구글처럼 상단에")</td><td>입력은 서버 계약 <code>note</code>(R3 자유 입력, 80자 이하, 제어문자·URL 제거). 문장은 장소 고르기·머무는 시간·소개 문장에 "선호"로만 쓰고 조건 칸을 바꾸지 않음 → 입력칸 아래에 그렇게 적음</td></tr>
+    <tr><td>칩</td><td>G1 Google·G3 Layla(여행 AI 첫 화면): 입력칸 아래 한 줄</td><td>입력 예시 문장. 누르면 입력칸만 채우고 만들지 않음</td></tr>
+    <tr><td>조건 줄</td><td>S1 Airbnb: "라벨 · 값" 한 줄, 누르면 그 질문만 크게 열림</td><td>처음엔 모두 접혀 기본값 표시(회색 "· 기본"). 하나 고르면 아직 기본값인 다음 줄이 열림(세로 순차, D-054)</td></tr>
+    <tr><td>확정</td><td>민규 "버튼을 누르고 제출을 하여 확정"</td><td>버튼은 고르기만, 확정은 [루트 만들기] 하나. 버튼으로 다 못 담는 상황(동행 등)은 입력칸으로</td></tr>
+    <tr><td>사람 확인</td><td>화면에 위젯 없음(D-054 ⑯)</td><td>[루트 만들기]를 누를 때 검사(Turnstile execute 모드 + 필요할 때만 보이는 표시 설정 — 구현 때 Cloudflare 공식 문서로 확인)</td></tr>
     <tr><td>빠진 것</td><td>v3의 설명·확인 범위·15회 안내</td><td>"이용 안내" 링크로, 확인 범위는 결과 화면, 15회는 한도에 닿을 때만</td></tr>
-    <tr><td>D-048과 다른 점</td><td>① 하나 고르는 칸: 붙은 버튼 줄 대신 큰 선택 상자 / ① 여러 개 고르는 칸(테마): 체크 칩 대신 ✓가 붙는 큰 상자 + [다음] / ⑯ 사람 확인: 주 버튼 위 위젯 대신 평소 숨김</td><td>고르면 바로 다음 질문으로 넘어가서 상자 크기가 클릭 대상. 민규 확정(D-054, 2026-12-07)</td></tr>
+    <tr><td>남는 문제</td><td>입력과 조건이 다를 때</td><td>"가족과"라고 적어도 동행 칸(계약 필수)은 기본값 그대로 감. 동행 칸을 입력이 있으면 비워 둘지는 구현 때 결정(계약 변경)</td></tr>
   </table>
   <div class="row" style="display:flex;margin-top:14px"><button class="btn-close" id="memoClose" style="flex:1;min-height:44px;border-radius:10px">닫기</button></div>
 </dialog>
@@ -151,51 +171,52 @@ const day0 = new Date(); day0.setHours(0,0,0,0);
 const days = [...Array(7)].map((_, i) => { const d = new Date(day0); d.setDate(d.getDate() + i + 1); return d; });
 const fmt = d => `${d.getMonth()+1}월 ${d.getDate()}일 (${W[d.getDay()]})`;
 const THEMES = { sight: "관광지", food: "맛집", cafe: "카페" };
-const S = { date: null, duration: null, start: null, themes: [] };
-let cur = 0;
+// 고르지 않은 조건은 기본값(계약 RouteRequest의 필수 칸을 화면이 채움)
+const DEF = { date: days[0], duration: "full", start: "namba", themes: ["sight", "food"] };
+const S = { date: null, duration: null, start: null, themes: null };
+const v = k => S[k] ?? DEF[k];
+let cur = -1; // -1 = 모든 조건 줄이 접힘(첫 화면). 입력칸이 주인공
 
 const steps = [
-  { k: "여행 날짜", q: "오사카에 언제 가나요?", hint: "고른 조건으로 하루 동선을 짜 드려요.",
-    val: () => S.date && fmt(S.date) },
-  { k: "기간", q: "얼마나 다니나요?", val: () => S.duration && (S.duration === "half" ? "반나절" : "하루") },
-  { k: "출발", q: "어디서 출발하나요?", val: () => S.start && (S.start === "namba" ? "난바" : "우메다") },
-  { k: "테마", q: "무엇을 하고 싶나요?", hint: "여러 개 고를 수 있어요.", val: () => S.themes.length && S.themes.map(t => THEMES[t]).join(", ") },
+  { k: "여행 날짜", key: "date", q: "언제 가나요?", val: () => fmt(v("date")) },
+  { k: "기간", key: "duration", q: "얼마나 다니나요?", val: () => v("duration") === "half" ? "반나절" : "하루" },
+  { k: "출발", key: "start", q: "어디서 출발하나요?", val: () => v("start") === "namba" ? "난바" : "우메다" },
+  { k: "테마", key: "themes", q: "무엇을 하고 싶나요?", hint: "여러 개 고를 수 있어요.", val: () => v("themes").map(t => THEMES[t]).join(", ") },
 ];
+// 고르면 아직 기본값인 다음 줄을 연다(S1 순차). 없으면 모두 접음
+const nextOpen = i => { const j = steps.findIndex((s, n) => n > i && S[s.key] == null); return j; };
+const pick = (i, key, val) => { S[key] = val; go(nextOpen(i)); };
 
 function body(i) {
   const w = document.createElement("div");
   if (i === 0) {
     w.className = "opts three";
-    days.slice(0, 2).forEach((d, j) => w.append(opt(j ? "모레" : "내일", fmt(d), () => { S.date = d; go(1); }, S.date && +S.date === +d)));
+    days.slice(0, 2).forEach((d, j) => w.append(opt(j ? "모레" : "내일", fmt(d), () => pick(0, "date", d), +v("date") === +d)));
     const o = document.createElement("label"); o.className = "opt other";
     o.innerHTML = '<span class="b">다른 날짜</span><input type="date" aria-label="다른 날짜">';
     const di = o.querySelector("input"), iso = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
     di.min = iso(new Date()); di.max = iso(new Date(Date.now() + 90 * 864e5)); // 서버 계약: 오늘~90일
-    o.querySelector("input").onchange = e => { if (e.target.value) { S.date = new Date(e.target.value + "T00:00"); go(1); } };
+    di.onchange = e => { if (e.target.value) pick(0, "date", new Date(e.target.value + "T00:00")); };
     w.append(o);
   } else if (i === 1) {
     w.className = "opts two";
-    w.append(opt("반나절", "약 4시간", () => { S.duration = "half"; go(2); }, S.duration === "half"),
-             opt("하루", "약 8시간", () => { S.duration = "full"; go(2); }, S.duration === "full"));
+    w.append(opt("반나절", "약 4시간", () => pick(1, "duration", "half"), v("duration") === "half"),
+             opt("하루", "약 8시간", () => pick(1, "duration", "full"), v("duration") === "full"));
   } else if (i === 2) {
     w.className = "opts two";
-    w.append(opt("난바", "도톤보리·신사이바시 쪽", () => { S.start = "namba"; go(3); }, S.start === "namba"),
-             opt("우메다", "오사카역·키타 쪽", () => { S.start = "umeda"; go(3); }, S.start === "umeda"));
+    w.append(opt("난바", "도톤보리·신사이바시 쪽", () => pick(2, "start", "namba"), v("start") === "namba"),
+             opt("우메다", "오사카역·키타 쪽", () => pick(2, "start", "umeda"), v("start") === "umeda"));
   } else if (i === 3) {
-    const g = document.createElement("div"); g.className = "opts three";
+    w.className = "opts three";
+    const cur3 = v("themes");
     Object.entries(THEMES).forEach(([k, a]) => {
       const b = opt(a, "", () => {
-        S.themes = S.themes.includes(k) ? S.themes.filter(x => x !== k) : [...S.themes, k];
-        const on = S.themes.includes(k); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); n.disabled = !S.themes.length;
-      }, S.themes.includes(k));
-      g.append(b);
+        const t = v("themes"); const nt = t.includes(k) ? t.filter(x => x !== k) : [...t, k];
+        if (!nt.length) return; // 테마는 하나 이상(계약)
+        S.themes = nt; const on = nt.includes(k); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
+      }, cur3.includes(k));
+      w.append(b);
     });
-    var n = document.createElement("button"); n.className = "primary"; n.textContent = "다음"; n.disabled = !S.themes.length; n.onclick = () => go(4);
-    w.append(g, n);
-  } else {
-    w.innerHTML = `<details class="more"><summary>조건 더 보기 (출발 시각·예산·동행·덜 알려진 곳·하고 싶은 것)</summary><p>지금 조건 화면의 나머지 칸이 여기 접혀 있습니다. 모두 기본값이 있어 열지 않아도 됩니다.</p></details>
-      <button class="primary" onclick="alert('시안: 여기서 사람 확인(Turnstile) 뒤 대기 화면으로 넘어갑니다.')">루트 만들기</button>
-      <p class="check">누르면 사람인지 확인한 뒤 만듭니다.</p>`;
   }
   return w;
 }
@@ -203,35 +224,41 @@ function opt(a, b, on, sel) {
   const e = document.createElement("button"); e.className = "opt" + (sel ? " on" : ""); e.onclick = on; e.setAttribute("aria-pressed", !!sel);
   e.innerHTML = `<span class="a">${a}</span>` + (b ? `<span class="b">${b}</span>` : ""); return e;
 }
-function go(i) { cur = i; render(); }
-function render() {
+function go(i) { cur = i; render(true); }
+function render(moved) {
   const col = document.getElementById("col"); col.innerHTML = "";
-  const doneRow = (s, i) => {
-      const d = document.createElement("button"); d.className = "done"; d.onclick = () => go(i);
-      d.setAttribute("aria-label", `${s.k} ${s.val()} — 바꾸기`);
-      d.innerHTML = `<span class="k">${s.k}</span><span class="v">${s.val()}</span>`; col.append(d);
-  };
-  steps.forEach((s, i) => { if (i < cur) doneRow(s, i); });
-  const now = document.createElement("section"); now.className = "now step-in";
-  const st = steps[cur];
-  now.innerHTML = `<h1 id="q">${st ? st.q : "이대로 만들까요?"}</h1>` + (st && st.hint ? `<p class="hint">${st.hint}</p>` : st ? '<p class="hint">&nbsp;</p>' : '<p class="hint">위 줄을 누르면 바꿀 수 있어요.</p>');
-  const bd = body(cur); const grp = bd.classList.contains("opts") ? bd : bd.querySelector(".opts");
-  if (grp) { grp.setAttribute("role", "group"); grp.setAttribute("aria-labelledby", "q"); }
-  now.append(bd); col.append(now);
-  steps.forEach((s, i) => { if (i > cur && s.val()) doneRow(s, i); else if (i > cur) { const n = document.createElement("div"); n.className = "next"; n.textContent = s.k; col.append(n); } });
-  if (cur === 0) {
-    const p = document.createElement("div"); p.className = "presets";
-    [["난바 출발 반나절 맛집", "half", "namba", ["food"]], ["우메다 출발 하루 관광", "full", "umeda", ["sight"]], ["카페 들르는 반나절", "half", "namba", ["cafe", "sight"]]]
-      .forEach(([t, du, sp, th]) => { const b = document.createElement("button"); b.className = "preset"; b.textContent = t;
-        b.onclick = () => { S.date = S.date || days[0]; S.duration = du; S.start = sp; S.themes = th; go(4); }; p.append(b); });
-    col.append(p);
-  }
+  col.insertAdjacentHTML("beforeend", '<p class="conds-h">조건 · 누르면 바꿀 수 있어요</p>');
+  steps.forEach((s, i) => {
+    if (i === cur) {
+      const now = document.createElement("section"); now.className = "now step-in";
+      now.innerHTML = `<h2 id="q" tabindex="-1">${s.q}</h2>` + (s.hint ? `<p class="hint">${s.hint}</p>` : "");
+      const bd = body(i); bd.setAttribute("role", "group"); bd.setAttribute("aria-labelledby", "q");
+      now.append(bd); col.append(now); return;
+    }
+    const d = document.createElement("button"); d.className = "done" + (S[s.key] == null ? " dflt" : ""); d.onclick = () => go(i);
+    d.setAttribute("aria-label", `${s.k} ${s.val()}${S[s.key] == null ? " (기본)" : ""} — 바꾸기`);
+    d.innerHTML = `<span class="k">${s.k}</span><span class="v">${s.val()}</span>`; col.append(d);
+  });
+  col.insertAdjacentHTML("beforeend", `<details class="more"><summary class="done dflt"><span class="k">더 보기</span><span class="v">출발 시각·예산·동행 등</span></summary><p>지금 조건 화면의 나머지 칸이 여기 접혀 있습니다. 모두 기본값이 있어 열지 않아도 됩니다.</p></details>
+    <button class="primary" id="make">루트 만들기</button>
+    <p class="check">고르지 않은 조건은 기본값으로 만들어요.</p>`);
+  document.getElementById("make").onclick = () => alert("시안: 여기서 사람 확인(Turnstile) 뒤 대기 화면으로 넘어갑니다.\n보내는 값: 조건(고른 값 + 나머지 기본값) + 입력 문장(note, 80자 이하)");
   const l = document.createElement("button"); l.className = "exlink"; l.textContent = "예시 루트 보기"; l.onclick = () => document.getElementById("ex").showModal();
-  if (cur < 4) col.append(l);
-  const h = col.querySelector(".now h1"); if (h && render.moved) { h.setAttribute("tabindex", "-1"); h.focus({ preventScroll: true }); }
-  render.moved = true;
+  col.append(l);
+  if (moved) { const h = document.getElementById("q"); if (h) h.focus({ preventScroll: false }); else document.getElementById("make").focus(); }
 }
-document.getElementById("exFill").onclick = () => { S.date = S.date || days[0]; S.duration = "half"; S.start = "namba"; S.themes = ["sight", "food"]; document.getElementById("ex").close(); go(4); };
+// 입력칸: 줄이 늘면 높이도 늘고, 글자 수를 보여 줌(서버 NOTE_MAX 80)
+const note = document.getElementById("note"), cnt = document.getElementById("noteCount");
+const grow = () => { note.style.height = "auto"; note.style.height = note.scrollHeight + "px"; cnt.textContent = `${note.value.length}/80`; };
+note.oninput = grow;
+document.querySelector(".ask").onclick = e => { if (e.target !== note) note.focus(); }; // 상자 전체가 누르는 곳
+note.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); document.getElementById("make").focus(); } };
+// 칩 = 입력 예시(누르면 입력칸을 채움, 바로 만들지 않음)
+["친구랑 먹방 위주로", "아이와 함께 쉬엄쉬엄", "사진 찍기 좋은 곳 많이"].forEach(t => {
+  const b = document.createElement("button"); b.className = "preset"; b.textContent = t;
+  b.onclick = () => { note.value = t; grow(); note.focus(); }; document.getElementById("presets").append(b);
+});
+document.getElementById("exFill").onclick = () => { S.date = S.date || days[0]; S.duration = "half"; S.start = "namba"; S.themes = ["sight", "food"]; document.getElementById("ex").close(); go(-1); };
 document.getElementById("exClose").onclick = () => document.getElementById("ex").close();
 document.getElementById("memoBtn").onclick = () => document.getElementById("memo").showModal();
 document.getElementById("memoClose").onclick = () => document.getElementById("memo").close();
