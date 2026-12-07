@@ -1,0 +1,116 @@
+-- S2a 스키마 정본(4_설계 "S1a~S5 정본 · 데이터", D-040). 여러 번 실행해도 안전하다(IF NOT EXISTS, 시드는 ON CONFLICT).
+-- 적용: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f app/schema.sql
+-- 되돌리기(데이터까지 지움): DROP TABLE IF EXISTS rate_limit, rec_log, place_geo_cache, mymaps_row, place_text, place, city;
+-- 규칙: place는 DELETE하지 않는다(active=false, 병합은 merged_into). 구글 데이터는 place_id(영구)와 place_geo_cache(30일)만.
+
+CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;  -- Supabase는 확장을 extensions 스키마에 둔다
+
+CREATE TABLE IF NOT EXISTS city (
+    code         text PRIMARY KEY,
+    name_ko      text NOT NULL,
+    bbox         jsonb NOT NULL,          -- {"min_lat","max_lat","min_lng","max_lng"}
+    start_points jsonb NOT NULL           -- {"namba":{"lat","lng"}, "umeda":{"lat","lng"}}
+);
+
+CREATE TABLE IF NOT EXISTS place (
+    id               text PRIMARY KEY CHECK (id LIKE 'pl\_%'),
+    city             text NOT NULL REFERENCES city(code),
+    name_ja          text,
+    name_en          text,
+    name_ko          text,
+    geom             geography(Point, 4326),   -- NULL 허용(갤러리 장소는 구글 캐시만, D-038)
+    coord_source     text CHECK (coord_source IN ('wikivoyage', 'overture', 'google_cache')),
+    theme            text CHECK (theme IN ('sight', 'food', 'cafe')),
+    area             text,                     -- 위키보이지·Overture·수동 값만(구글 주소 금지)
+    price_band       smallint CHECK (price_band BETWEEN 1 AND 3),
+    stay_min         smallint CHECK (stay_min > 0),
+    closed_days      smallint[] CHECK (closed_days <@ ARRAY[1,2,3,4,5,6,7]::smallint[]),  -- ISO 1=월~7=일
+    enrich_basis     jsonb,                    -- 필드별 'default'|'source'
+    origin           text NOT NULL CHECK (origin IN ('mymaps', 'wikivoyage', 'overture')),
+    is_community_pick boolean NOT NULL DEFAULT false,
+    in_wikivoyage    boolean NOT NULL DEFAULT false,
+    lesser_known     boolean NOT NULL DEFAULT false,   -- 적재 때 계산(5_구현계획 A-4), S2b 매칭 후 다시 계산
+    gers_id          text UNIQUE,
+    wikivoyage_key   text UNIQUE,              -- wikidata QID, 없으면 source_url#정규화 이름
+    google_place_id  text UNIQUE,
+    wikidata_qid     text,
+    overture_sources jsonb,                    -- 출처 데이터셋 목록(출처별 라이선스 고지용, D-032)
+    merged_into      text REFERENCES place(id),
+    active           boolean NOT NULL DEFAULT true,
+    updated_at       timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS place_geom_idx ON place USING gist (geom);
+CREATE INDEX IF NOT EXISTS place_city_theme_idx ON place (city, theme) WHERE active;
+
+CREATE TABLE IF NOT EXISTS place_text (
+    id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    place_id   text NOT NULL REFERENCES place(id),
+    source     text NOT NULL CHECK (source IN ('wikivoyage', 'template')),
+    lang       text NOT NULL,
+    body       text NOT NULL,
+    license    text,
+    source_url text,
+    modified   timestamptz,
+    UNIQUE (place_id, source, lang)
+);
+
+-- 내 지도(일관갤) 원본 행. description 열 없음(D-031·4_설계 7번). lat·lng는 구글 검색이 끝나면,
+-- 늦어도 retrieved_at + 30일에 NULL로 지우고 재적재로 되살리지 않는다(D-038, 적재는 ON CONFLICT DO NOTHING).
+CREATE TABLE IF NOT EXISTS mymaps_row (
+    map_id       text NOT NULL,
+    layer        text NOT NULL,
+    name_norm    text NOT NULL,
+    name         text NOT NULL,
+    source_url   text NOT NULL,
+    retrieved_at timestamptz NOT NULL,
+    lat          double precision,
+    lng          double precision,
+    match_status text NOT NULL DEFAULT 'pending'
+                 CHECK (match_status IN ('pending', 'matched', 'manual', 'rejected')),
+    place_id     text REFERENCES place(id),
+    PRIMARY KEY (map_id, layer, name_norm)
+);
+
+CREATE TABLE IF NOT EXISTS place_geo_cache (
+    google_place_id text PRIMARY KEY,
+    lat             double precision NOT NULL,
+    lng             double precision NOT NULL,
+    fetched_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS rec_log (
+    id              uuid PRIMARY KEY,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    status          text NOT NULL CHECK (status IN ('running', 'done', 'error')),
+    is_test         boolean NOT NULL DEFAULT false,
+    conditions      jsonb NOT NULL,
+    seed            integer,
+    candidate_ids   text[],
+    picked_ids      text[],
+    result          jsonb,          -- order·picks의 stay_min·intro·badges만(구글 유래 값 금지)
+    fallback_reason text,
+    model           text,
+    prompt_version  text,
+    data_release    text,
+    latency_ms      integer,
+    first_place_ms  integer,
+    tokens          jsonb,
+    google_calls    integer,
+    meta            jsonb
+);
+
+CREATE TABLE IF NOT EXISTS rate_limit (
+    key          text NOT NULL,
+    window_start timestamptz NOT NULL,
+    count        integer NOT NULL DEFAULT 0,
+    PRIMARY KEY (key, window_start)
+);
+
+-- 오사카 bbox는 S0 집계(내 지도 오사카 48곳)와 같은 범위. scripts/ingest_common.py OSAKA_BBOX와 같아야 한다(시험이 검사).
+-- 출발 지점: 난바역·오사카(우메다)역 부근 [제안].
+INSERT INTO city (code, name_ko, bbox, start_points) VALUES (
+    'osaka', '오사카',
+    '{"min_lat": 34.55, "max_lat": 34.78, "min_lng": 135.35, "max_lng": 135.62}',
+    '{"namba": {"lat": 34.6664, "lng": 135.5010}, "umeda": {"lat": 34.7025, "lng": 135.4959}}'
+) ON CONFLICT (code) DO UPDATE SET name_ko = EXCLUDED.name_ko, bbox = EXCLUDED.bbox,
+                                   start_points = EXCLUDED.start_points;
