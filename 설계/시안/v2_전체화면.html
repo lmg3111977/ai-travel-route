@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 v2 — 나머지 화면·상태 12가지 (D-048 방향)</title>
+<style>
+:root{
+  --ink:#18212b; --muted:#5a6573; --line:#d5dce3; --bg:#ffffff; --surface:#f3f5f7;
+  --route:#1d5fbf; --route-soft:#e4edf9; --est:#c9661a; --est-text:#8f4410;
+  --sight-bg:#e2f0e6; --sight:#1e5b31; --food-bg:#fbe5de; --food:#8a2e14;
+  --cafe-bg:#efe6da; --cafe:#5e3d1c; --warn-bg:#fff1c2; --warn:#6b4e00;
+  --err:#b3261e; --err-bg:#fbeceb; --ok:#1e6b3a;
+  --mapbg:#eef2f5; --mapblock:#f7f9fa;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:var(--ink);background:#e9ecef;line-height:1.5}
+.page{max-width:1240px;margin:0 auto;padding:20px 12px 60px}
+.page>h1{font-size:22px;margin:0 0 4px}
+.page>p{margin:0 0 6px;color:var(--muted);font-size:14px;max-width:62em}
+.group{margin-top:36px}
+.group>h2{font-size:19px;margin:0 0 4px}
+.group>p{margin:0 0 14px;color:var(--muted);font-size:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,375px);gap:28px 24px;justify-content:center}
+.col>h3{font-size:15px;margin:0 0 6px}
+.col>h3 small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.phone{width:375px;background:var(--bg);border:1px solid #c5ccd3;border-radius:22px;padding:18px 16px 22px;font-size:15px;position:relative;overflow:hidden}
+.apphead{font-size:17px;font-weight:700;margin:0 0 14px}
+.num{font-variant-numeric:tabular-nums}
+.note{font-size:12px;color:var(--muted);margin-top:8px}
+a,.link{color:var(--route);text-decoration:underline}
+
+/* ③ 시각 상자 */
+.tripbox{background:var(--surface);border-radius:10px;padding:10px 12px;margin-bottom:16px}
+.tripbox .r{display:flex;justify-content:space-between;align-items:center;padding:6px 0}
+.tripbox .r+.r{border-top:1px solid var(--line)}
+.tripbox .k{color:var(--muted);font-size:13px}
+.tripbox .v{font-weight:600}
+.tripbox .r.bad{outline:2px solid var(--err);outline-offset:2px;border-radius:4px}
+.fielderr{color:var(--err);font-size:13px;font-weight:600;margin:-8px 0 12px}
+/* ② 질문형 제목 · ① 칩 */
+.g-q{font-size:17px;font-weight:700;margin:18px 0 8px}
+.seg{display:flex;border:1px solid #9aa5b1;border-radius:8px;overflow:hidden}
+.seg span{flex:1;text-align:center;padding:10px 4px;font-size:14px;min-height:44px;border-left:1px solid #9aa5b1}
+.seg span:first-child{border-left:0}
+.seg .on{background:var(--ink);color:#fff;font-weight:600}
+.fchips{display:flex;gap:8px;flex-wrap:wrap}
+.fchip{border:1px solid #9aa5b1;border-radius:8px;padding:9px 12px;font-size:14px;min-height:44px;display:inline-flex;align-items:center;gap:6px}
+.fchip.on{background:var(--route-soft);border-color:var(--route);color:#123f80;font-weight:600}
+/* ④ 주 버튼 */
+.primary{display:block;margin-top:14px;background:var(--ink);color:#fff;text-align:center;padding:14px;border-radius:8px;font-weight:700;font-size:16px}
+.primary.off{background:#9aa5b1}
+/* ⑤ 단계 */
+.steps{display:flex;gap:8px;margin:4px 0 16px}
+.step{flex:1;border-top:3px solid var(--line);padding-top:6px;font-size:13px;color:var(--muted);display:flex;gap:6px;align-items:center}
+.step.done{border-color:var(--ink);color:var(--ink)}
+.step.now{border-color:var(--route);color:var(--route);font-weight:700}
+.step.halt{border-color:var(--err);color:var(--err);font-weight:700}
+.dot{width:12px;height:12px;border-radius:50%;border:2px solid currentColor;display:inline-block;flex:none}
+.step.done .dot{background:currentColor}
+.step.now .dot{background:linear-gradient(90deg,currentColor 50%,transparent 50%)}
+/* ⑥ 도착 목록 */
+.arr{list-style:none;margin:0;padding:0}
+.arr li{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.badge{width:26px;height:26px;border-radius:50%;background:var(--route);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex:none}
+.sk{height:12px;border-radius:4px;background:#e6ebef;display:block}
+.arr li.wait .badge{background:#e6ebef;color:transparent}
+/* ⑦⑧ 타임라인 */
+.tl{margin:6px 0 0;padding:0;list-style:none}
+.stop{display:grid;grid-template-columns:52px 28px 1fr;gap:0 8px;align-items:start}
+.stop .tm{font-weight:700;font-size:14px;text-align:right;padding-top:2px}
+.stop .tm small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.rail{display:flex;justify-content:center}
+.leg{display:grid;grid-template-columns:52px 28px 1fr;gap:0 8px;min-height:40px}
+.leg .line{justify-self:center;width:4px;background:var(--route);border-radius:2px}
+.leg .line.est{background:repeating-linear-gradient(var(--est) 0 6px,transparent 6px 11px)}
+.leg .what{font-size:13px;color:var(--muted);align-self:center}
+.leg .what.est{color:var(--est-text)}
+.stopno{width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid var(--route);font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;color:var(--route)}
+.startno{background:var(--ink);border-color:var(--ink);color:#fff;font-size:11px}
+.pname{font-weight:700;font-size:16px;line-height:1.3}
+.changed{background:var(--route-soft);border-radius:8px;margin:0 -6px;padding:4px 6px}
+/* ⑨ 태그 */
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:3px;margin-right:4px;vertical-align:1px}
+.t-sight{background:var(--sight-bg);color:var(--sight)}.t-food{background:var(--food-bg);color:var(--food)}.t-cafe{background:var(--cafe-bg);color:var(--cafe)}.t-warn{background:var(--warn-bg);color:var(--warn)}.t-new{background:var(--route);color:#fff}
+/* ⑩ 소개 */
+.intro{margin:2px 0 4px;font-size:14px;color:var(--muted)}
+.src{font-size:12px;color:var(--muted);text-decoration:underline}
+.fix{font-size:12px;color:var(--muted);text-decoration:underline;margin-left:10px}
+/* ⑪ 보조 버튼 */
+.btns{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.btn1{background:var(--ink);color:#fff;padding:11px 14px;border-radius:8px;font-weight:700;font-size:14px;min-height:44px}
+.btn2{background:var(--surface);border:1px solid var(--line);padding:11px 14px;border-radius:8px;font-size:14px;min-height:44px}
+/* ⑫⑬ 지도 */
+.map{position:relative;border-radius:12px;overflow:hidden;margin-bottom:14px;border:1px solid var(--line)}
+.map svg{display:block;width:100%;height:auto}
+.mapbtn{position:absolute;right:8px;bottom:8px;background:#fff;border:1px solid var(--line);border-radius:6px;font-size:12px;padding:5px 9px}
+.maplogo{position:absolute;left:8px;bottom:6px;font-size:11px;color:#5a6573;background:rgba(255,255,255,.85);padding:0 4px;border-radius:3px}
+/* ⑭ 안내 상자(GOV.UK Notification banner) */
+.notice{border:4px solid var(--route);border-radius:4px;margin:0 0 14px;background:#fff}
+.notice .nh{background:var(--route);color:#fff;font-size:13px;font-weight:700;padding:3px 10px}
+.notice .nb{padding:10px 12px}
+.notice .nt{font-weight:700;font-size:16px;margin:0 0 4px}
+.notice .nd{margin:0;font-size:14px;color:var(--ink)}
+.notice.warn{border-color:#b98900}.notice.warn .nh{background:#7a5a00}
+.relax{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.relax span{font-size:14px;border:1px solid var(--line);border-radius:8px;padding:9px 10px;min-height:44px;display:flex;justify-content:space-between;align-items:center}
+.relax b{color:var(--route);font-size:13px}
+/* ⑮ 오류 요약(GOV.UK Error summary) · 오류 띠 */
+.errsum{border:4px solid var(--err);padding:10px 12px;margin:0 0 16px}
+.errsum .et{font-weight:700;font-size:16px;margin:0 0 6px}
+.errsum ul{margin:0;padding-left:18px}
+.errsum li a{color:var(--err);font-weight:600}
+.band{background:var(--err);color:#fff;font-size:14px;font-weight:600;padding:10px 16px;margin:-18px -16px 14px;display:flex;justify-content:space-between;gap:8px}
+.band u{white-space:nowrap}
+/* ⑯ Turnstile 자리 */
+.ts{border:1px solid #c9ced3;background:#fafafa;border-radius:4px;height:65px;display:flex;align-items:center;gap:10px;padding:0 12px;font-size:14px;margin-top:18px}
+.ts .box{width:24px;height:24px;border:2px solid #8a939c;border-radius:3px;background:#fff;flex:none}
+.ts .ok{width:24px;height:24px;border-radius:50%;background:var(--ok);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;flex:none}
+.ts small{margin-left:auto;color:#7a828a;font-size:10px;text-align:right;line-height:1.2}
+/* 바닥 링크 */
+.foot{margin-top:22px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;gap:12px;flex-wrap:wrap}
+/* 문서 페이지 */
+.doc h4{font-size:16px;margin:18px 0 6px}
+.doc p,.doc li{font-size:14px;margin:0 0 6px}
+.doc ul{padding-left:18px;margin:0}
+.doc .lic{font-size:12px;color:var(--muted)}
+.back{font-size:14px;color:var(--route);text-decoration:underline;display:inline-block;margin-bottom:10px}
+.tabs{display:flex;border-bottom:2px solid var(--line);margin-bottom:12px}
+.tabs span{padding:8px 12px;font-size:14px;color:var(--muted)}
+.tabs .on{color:var(--ink);font-weight:700;border-bottom:3px solid var(--ink);margin-bottom:-2px}
+.draft{background:var(--warn-bg);color:var(--warn);font-size:12px;padding:4px 8px;border-radius:4px;margin-bottom:10px}
+/* 피드백 시트 */
+.dim{position:absolute;inset:0;background:rgba(24,33,43,.45)}
+.sheet{position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:16px 16px 0 0;padding:16px 16px 20px}
+.sheet .grab{width:40px;height:4px;border-radius:2px;background:#c5ccd3;margin:0 auto 12px}
+.radio{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;border-bottom:1px solid var(--line)}
+.radio i{width:20px;height:20px;border:2px solid #5a6573;border-radius:50%;flex:none}
+.radio.on i{border-color:var(--ink);box-shadow:inset 0 0 0 4px #fff;background:var(--ink)}
+textarea{width:100%;height:56px;border:1px solid #9aa5b1;border-radius:8px;margin-top:10px;font:inherit;font-size:14px;padding:8px;resize:none}
+/* 첫 화면 */
+.lead{font-size:22px;font-weight:800;line-height:1.35;margin:4px 0 8px}
+.sub{font-size:15px;color:var(--muted);margin:0 0 14px}
+.how{list-style:none;padding:0;margin:14px 0 0}
+.how li{display:flex;gap:10px;align-items:flex-start;padding:8px 0;font-size:14px}
+.how li+li{border-top:1px solid var(--line)}
+/* 데스크톱 */
+.desk{width:1080px;max-width:100%;background:#fff;border:1px solid #c5ccd3;border-radius:12px;margin:0 auto;overflow:hidden}
+.desk .bar{height:30px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 12px;font-size:12px;color:var(--muted)}
+.desk .body{display:grid;grid-template-columns:1fr 400px;min-height:560px}
+.desk .left{padding:16px;border-right:1px solid var(--line);background:var(--mapbg)}
+.desk .right{padding:18px 20px 22px;font-size:15px}
+.desk .map{margin:0}
+.wide{grid-column:1/-1}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>시안 v2 — 나머지 화면·상태 12가지</h1>
+  <p>방향은 D-048(A+C, 시안 v1 오른쪽 안), 사진·별점은 쓰지 않습니다(D-047). 장소는 실제 오사카 데이터에서 골랐고 시각·소개 문장은 예시입니다. 지도는 모양을 보여 주려고 그린 그림이며 실제 지도가 아닙니다.</p>
+  <p>이미 구현된 화면의 문구는 지금 앱 문구를 그대로 썼습니다. 새로 만들 화면(9~11)의 문구는 예시이고, 개인정보처리방침·이용약관 본문은 법률 문안이 아닙니다(L5에서 따로 씁니다).</p>
+
+  <!-- ===== 이미 구현된 화면·상태 ===== -->
+  <section class="group">
+    <h2>이미 구현된 화면·상태 (1~8)</h2>
+    <p>지금 앱에 있는 상태를 새 방향으로 다시 그린 것입니다.</p>
+    <div class="grid">
+
+      <!-- 1 출처 페이지 -->
+      <div class="col"><h3>1. 출처 페이지<small>/attributions · 자료마다 이름·라이선스·링크를 같은 형식으로</small></h3>
+        <div class="phone doc">
+          <span class="back">← 루트로 돌아가기</span>
+          <div class="apphead">자료 출처</div>
+          <p>이 서비스의 장소·소개·지도는 아래 자료로 만들었습니다.</p>
+          <h4>위키보이지 (Wikivoyage)</h4>
+          <p>장소 한 줄 소개의 원문입니다. 이 서비스는 원문을 발췌·요약해 한국어 소개를 만들었고, 그 소개도 같은 라이선스입니다.</p>
+          <p class="lic">CC BY-SA 4.0 · <a>영어 위키보이지</a> · <a>역사(View history)</a></p>
+          <h4>일관갤 추천</h4>
+          <p><span class="tag t-sight">일관갤 추천</span> 배지가 붙은 장소는 디시인사이드 일본여행(관동 이외) 갤러리 이용자들이 만든 구글 내 지도(My Maps)에서 왔습니다.</p>
+          <p class="lic"><a>일관갤 지도</a></p>
+          <h4>Overture Maps Foundation — Places</h4>
+          <p class="lic">릴리스 2026-11-18.0 · © 2026 Foursquare Labs, Inc.</p>
+          <h4>Google 지도</h4>
+          <p>지도, 도보 경로, 영업 여부 확인은 Google Maps Platform을 씁니다. 지도 데이터 © Google.</p>
+          <p class="lic"><a>Google 지도 이용약관</a> · <a>Google 개인정보처리방침</a></p>
+          <h4>Cloudflare Turnstile</h4>
+          <p>봇 차단은 Cloudflare Turnstile을 씁니다.</p>
+        </div>
+      </div>
+
+      <!-- 2 안내 상자 -->
+      <div class="col"><h3>2. 안내 상자 ⑭<small>조건이 좁아 장소가 모자랄 때 · 넓힐 조건을 바로 누르게</small></h3>
+        <div class="phone">
+          <div class="apphead">루트를 만들지 못했어요</div>
+          <div class="notice"><div class="nh">안내</div><div class="nb">
+            <p class="nt">조건에 맞는 장소가 모자라요</p>
+            <p class="nd">아래처럼 조건을 조금 넓혀 보세요.</p>
+            <div class="relax">
+              <span>테마에 카페도 넣기 <b>넣고 다시 추천</b></span>
+              <span>예산을 "넉넉히"로 <b>바꾸고 다시 추천</b></span>
+            </div>
+          </div></div>
+          <div class="notice warn"><div class="nh">오늘 한도</div><div class="nb">
+            <p class="nt">오늘 준비한 추천을 모두 썼어요</p>
+            <p class="nd">내일(한국 시간 자정 이후) 다시 시도해 주세요.</p>
+          </div></div>
+          <p class="note">같은 상자로: "잠깐 쉬었다 가요"(시간당 횟수), "지도 서비스 사용량이 오늘은 다 찼어요", "이 추천은 더 바꿀 수 없어요". 안내는 파랑, 한도는 노랑 띠.</p>
+          <span class="btn2" style="display:block;text-align:center;margin-top:12px">조건 바꾸기</span>
+        </div>
+      </div>
+
+      <!-- 3 오류 띠 + ⑮ -->
+      <div class="col"><h3>3. 오류 띠 · 오류 요약 ⑮<small>예상 못 한 오류는 화면 위 띠, 입력 문제는 고칠 칸으로 가는 요약</small></h3>
+        <div class="phone">
+          <div class="band"><span>문제가 생겼습니다. 새로고침해 주세요.</span><u>새로고침</u></div>
+          <div class="apphead">오사카 하루 루트</div>
+          <div class="errsum"><p class="et">조건을 다시 확인해 주세요</p>
+            <ul><li><a>출발 시각은 하루 일정이면 14:00까지 고를 수 있어요</a></li></ul></div>
+          <div class="tripbox"><div class="r"><span class="k">날짜</span><span class="v num">12월 8일 (월)</span></div>
+            <div class="r bad"><span class="k">출발</span><span class="v num">15:30 · 난바</span></div></div>
+          <p class="fielderr">출발 시각을 14:00 이전으로 바꿔 주세요</p>
+          <div class="g-q">얼마나 돌아다닐까요?</div>
+          <div class="seg"><span>반나절</span><span class="on">하루</span></div>
+          <span class="primary">루트 만들기</span>
+          <p class="note">띠는 실제로는 오류가 났을 때만 보입니다(두 가지를 한 화면에 함께 그림). 지금 앱은 기간을 바꾸면 출발 시각을 상한으로 당깁니다(D-043).</p>
+        </div>
+      </div>
+
+      <!-- 4 봇 확인 ⑯ -->
+      <div class="col"><h3>4. 봇 확인 ⑯<small>Turnstile은 주 버튼 바로 위, 같은 폭 · 확인 전엔 버튼이 흐림</small></h3>
+        <div class="phone">
+          <div class="g-q" style="margin-top:0">누구와 가나요?</div>
+          <div class="seg"><span class="on">혼자</span><span>둘이</span><span>가족</span></div>
+          <div class="ts"><span class="box"></span>사람인지 확인합니다<small>Cloudflare<br>개인정보 · 약관</small></div>
+          <span class="primary off">루트 만들기</span>
+          <div style="height:18px"></div>
+          <div class="ts"><span class="ok">✓</span>확인됨<small>Cloudflare<br>개인정보 · 약관</small></div>
+          <span class="primary">루트 만들기</span>
+          <div style="height:18px"></div>
+          <div class="notice warn"><div class="nh">확인 실패</div><div class="nb">
+            <p class="nt">사람인지 확인하지 못했어요</p>
+            <p class="nd">확인 상자를 다시 체크한 뒤 시도해 주세요.</p></div></div>
+          <p class="note">위젯 안쪽 모양은 Cloudflare가 그립니다. 우리가 정하는 것은 위치·폭·실패 안내뿐입니다.</p>
+        </div>
+      </div>
+
+      <!-- 5 상세 지도 -->
+      <div class="col"><h3>5. 상세 지도(라이브)<small>[상세 지도 보기]를 누른 뒤 · ⑫ 노선도형 핀과 굵은 선, POI 줄임</small></h3>
+        <div class="phone">
+          <div class="apphead">오늘 루트 · 4곳</div>
+          <div class="map">
+            <svg viewBox="0 0 343 380" role="img" aria-label="상세 지도 예시">
+              <rect width="343" height="380" fill="#eef2f5"/>
+              <path d="M0 70 H343 M0 190 H343 M0 300 H343 M70 0 V380 M170 0 V380 M270 0 V380" stroke="#f7f9fa" stroke-width="9"/>
+              <path d="M0 250 C80 240 150 260 343 225" stroke="#cfe0ee" stroke-width="16" fill="none"/>
+              <rect x="235" y="40" width="80" height="60" fill="#dde8d9"/>
+              <polyline points="60,330 95,300 110,262 150,245" fill="none" stroke="#1d5fbf" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+              <path d="M150 245 L215 150" stroke="#c9661a" stroke-width="7" stroke-dasharray="9 6" stroke-linecap="round"/>
+              <polyline points="215,150 240,120 270,75" fill="none" stroke="#1d5fbf" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+              <g font-family="system-ui" font-weight="800">
+                <rect x="47" y="318" width="26" height="24" rx="5" fill="#18212b"/><text x="60" y="334" fill="#fff" font-size="10" text-anchor="middle">출발</text>
+                <g fill="#fff" stroke="#1d5fbf" stroke-width="3"><circle cx="110" cy="262" r="12"/><circle cx="150" cy="245" r="12"/><circle cx="215" cy="150" r="12"/><circle cx="270" cy="75" r="12"/></g>
+                <g font-size="13" fill="#1d5fbf" text-anchor="middle"><text x="110" y="267">1</text><text x="150" y="250">2</text><text x="215" y="155">3</text><text x="270" y="80">4</text></g>
+                <g font-size="12" fill="#18212b"><text x="84" y="286" text-anchor="end">호젠지</text><text x="166" y="270">구로몬 시장</text><text x="232" y="160">기타하마</text><text x="288" y="118" text-anchor="middle">오사카성</text></g>
+                <rect x="160" y="190" width="54" height="18" rx="9" fill="#fff" stroke="#c9661a"/><text x="187" y="203" font-size="11" fill="#8f4410" text-anchor="middle" font-weight="600">추정 18분</text>
+              </g>
+            </svg>
+            <span class="maplogo">Google · 지도 데이터 ©</span>
+          </div>
+          <div class="btns" style="margin-top:0"><span class="btn2">구글 지도에서 열기</span><span class="btn2">대중교통 길찾기</span></div>
+          <p class="note">실선 파랑 = 도보(구글 경로), 점선 주황 = 전철 추정(D-044). 라이브 지도는 Map ID 스타일로 같은 색을 씁니다.</p>
+        </div>
+      </div>
+
+      <!-- 6 바꾸기 결과 -->
+      <div class="col"><h3>6. 바꾸기 결과<small>[다른 곳으로 바꾸기] 뒤 · 바뀐 곳만 옅은 파랑, 뺀 곳은 이유와 함께 아래</small></h3>
+        <div class="phone">
+          <div class="apphead">오늘 루트 · 4곳 · 10:00–16:20</div>
+          <ol class="tl">
+            <li class="stop"><span class="tm num">10:00</span><span class="rail"><span class="stopno startno">출발</span></span><span class="pname">난바역</span></li>
+            <li class="leg"><span></span><span class="line"></span><span class="what">도보 8분 · 600m</span></li>
+            <li class="stop"><span class="tm num">10:08<small>30분</small></span><span class="rail"><span class="stopno">1</span></span>
+              <span><span class="pname">호젠지</span> <span class="tag t-sight">관광지</span></span></li>
+            <li class="leg"><span></span><span class="line"></span><span class="what">도보 12분 · 900m</span></li>
+            <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail"><span class="stopno">2</span></span>
+              <span class="changed"><span class="pname">아메리카무라</span> <span class="tag t-new">변경함</span> <span class="tag t-sight">관광지</span>
+                <p class="intro">헌 옷 가게와 길거리 그림이 모인 젊은이 거리 걷기.</p><span class="src">출처 위키보이지</span></span></li>
+            <li class="leg"><span></span><span class="line est"></span><span class="what est">전철 약 20분 (추정)</span></li>
+            <li class="stop"><span class="tm num">12:10<small>40분</small></span><span class="rail"><span class="stopno">3</span></span>
+              <span><span class="pname">기타하마 레트로</span> <span class="tag t-cafe">카페</span>
+                <span class="fix" style="margin-left:0">바꾸는 중…</span></span></li>
+          </ol>
+          <div class="notice" style="margin-top:14px"><div class="nh">뺀 곳</div><div class="nb">
+            <p class="nd">오사카성 — 시간이 모자라 뺐어요</p></div></div>
+          <div class="btns"><span class="btn1">다시 추천</span><span class="btn2">다른 곳으로 바꾸기</span></div>
+          <p class="note">본 장소 6곳은 빼고 추천해요 · <span class="link">본 장소 초기화</span></p>
+        </div>
+      </div>
+
+      <!-- 7 AI 없이 고른 결과 -->
+      <div class="col"><h3>7. AI 없이 고른 결과<small>AI가 늦거나 실패해 규칙으로 고른 경우 · 결과는 그대로 쓰되 한 줄로 알림</small></h3>
+        <div class="phone">
+          <div class="apphead">오늘 루트 · 4곳 · 10:00–16:10</div>
+          <div class="notice"><div class="nh">안내</div><div class="nb">
+            <p class="nd"><b>AI 없이 고른 결과예요.</b> 조건과 거리로 골라서 한 줄 소개가 짧을 수 있어요. <span class="link">다시 추천</span></p></div></div>
+          <ol class="tl">
+            <li class="stop"><span class="tm num">10:00</span><span class="rail"><span class="stopno startno">출발</span></span><span class="pname">난바역</span></li>
+            <li class="leg"><span></span><span class="line"></span><span class="what">도보 8분 · 600m</span></li>
+            <li class="stop"><span class="tm num">10:08<small>30분</small></span><span class="rail"><span class="stopno">1</span></span>
+              <span><span class="pname">호젠지</span> <span class="tag t-sight">관광지</span><p class="intro">이끼 덮인 부동명왕상이 있는 작은 절.</p></span></li>
+            <li class="leg"><span></span><span class="line"></span><span class="what">도보 12분 · 900m</span></li>
+            <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail"><span class="stopno">2</span></span>
+              <span><span class="pname">구로몬 시장</span> <span class="tag t-food">맛집</span> <span class="tag t-warn">영업시간 미확인</span></span></li>
+          </ol>
+          <p class="note">결과 화면 나머지는 기본 결과 화면(시안 v1 오른쪽)과 같습니다.</p>
+        </div>
+      </div>
+
+      <!-- 8 연결 끊김 -->
+      <div class="col"><h3>8. 대기 중 연결 끊김<small>받은 장소는 남기고, 멈춘 단계는 빨강 · 다시 시도 버튼 하나</small></h3>
+        <div class="phone">
+          <div class="apphead">루트를 만들다 멈췄어요</div>
+          <div class="steps"><div class="step done"><span class="dot"></span>조건 확인</div><div class="step halt"><span class="dot"></span>장소 고르기</div><div class="step"><span class="dot"></span>동선 완성</div></div>
+          <div class="errsum"><p class="et">연결이 중간에 끊겼습니다</p>
+            <p style="margin:0;font-size:14px">인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p></div>
+          <ul class="arr">
+            <li><span class="badge">1</span><span><b>호젠지</b> <span class="tag t-sight">관광지</span></span></li>
+            <li><span class="badge">2</span><span><b>구로몬 시장</b> <span class="tag t-food">맛집</span></span></li>
+            <li class="wait"><span class="badge">3</span><span style="flex:1"><span class="sk" style="width:55%"></span></span></li>
+          </ul>
+          <span class="primary">다시 시도</span>
+          <span class="btn2" style="display:block;text-align:center;margin-top:10px">조건 바꾸기</span>
+          <p class="note">"시간이 너무 걸렸어요"(서버 시간 초과)·"서버 오류가 났어요"도 같은 모양입니다.</p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ===== 앞으로 만들 화면 ===== -->
+  <section class="group">
+    <h2>앞으로 만들 화면 (9~12)</h2>
+    <p>계획에만 있고 아직 없는 화면입니다. 문구는 예시입니다.</p>
+    <div class="grid">
+
+      <!-- 9 첫 화면 -->
+      <div class="col"><h3>9. 첫 화면 안내<small>V2 · 무엇을 해 주는지 한 문장 + 실제 결과 모양 미리 보기 + 바로 시작</small></h3>
+        <div class="phone">
+          <div class="apphead" style="margin-bottom:6px">오사카 하루 루트</div>
+          <p class="lead">오늘 어디를 어떤 순서로 갈지, 조건만 고르면 짜 드려요</p>
+          <p class="sub">갈 곳·도착 시각·걷는 시간을 지도와 시간표로 보여 줍니다.</p>
+          <div class="map">
+            <svg viewBox="0 0 343 150" role="img" aria-label="결과 미리 보기">
+              <rect width="343" height="150" fill="#eef2f5"/>
+              <path d="M0 50 H343 M0 110 H343 M110 0 V150 M240 0 V150" stroke="#f7f9fa" stroke-width="8"/>
+              <polyline points="40,125 100,95 150,88" fill="none" stroke="#1d5fbf" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+              <line x1="150" y1="88" x2="230" y2="50" stroke="#c9661a" stroke-width="6" stroke-dasharray="8 5" stroke-linecap="round"/>
+              <line x1="230" y1="50" x2="295" y2="30" stroke="#1d5fbf" stroke-width="6" stroke-linecap="round"/>
+              <g fill="#fff" stroke="#1d5fbf" stroke-width="3"><circle cx="100" cy="95" r="10"/><circle cx="150" cy="88" r="10"/><circle cx="230" cy="50" r="10"/><circle cx="295" cy="30" r="10"/></g>
+              <g font-family="system-ui" font-weight="800" font-size="11" fill="#1d5fbf" text-anchor="middle"><text x="100" y="99">1</text><text x="150" y="92">2</text><text x="230" y="54">3</text><text x="295" y="34">4</text></g>
+              <rect x="28" y="114" width="24" height="22" rx="5" fill="#18212b"/><text x="40" y="129" fill="#fff" font-size="9" font-family="system-ui" font-weight="800" text-anchor="middle">출발</text>
+            </svg>
+          </div>
+          <span class="primary" style="margin-top:4px">조건 고르기</span>
+          <ol class="how">
+            <li><span class="badge">1</span><span>기간·테마·예산·누구와를 고릅니다</span></li>
+            <li><span class="badge">2</span><span>장소가 하나씩 정해지는 걸 지켜봅니다(약 5초)</span></li>
+            <li><span class="badge">3</span><span>마음에 안 드는 곳은 바로 바꿉니다</span></li>
+          </ol>
+          <div class="foot"><span>출처</span><span>개인정보처리방침</span><span>이용약관</span><span>의견 보내기</span></div>
+        </div>
+      </div>
+
+      <!-- 10 개인정보처리방침·이용약관 -->
+      <div class="col"><h3>10. 개인정보처리방침·이용약관<small>L5 · 출처 페이지와 같은 문서 틀, 탭 두 개 · 본문은 예시</small></h3>
+        <div class="phone doc">
+          <span class="back">← 루트로 돌아가기</span>
+          <div class="tabs"><span class="on">개인정보처리방침</span><span>이용약관</span></div>
+          <div class="draft">모양 예시입니다. 실제 문안은 L5에서 따로 씁니다.</div>
+          <h4>모으는 것</h4>
+          <ul><li>고른 조건(기간·테마·예산·누구와·출발 시각)</li><li>요청 횟수를 세기 위한 IP 주소의 변환 값(원래 주소는 저장하지 않음)</li></ul>
+          <h4>보내는 곳</h4>
+          <ul><li>Anthropic: 추천을 만들 때 조건과 직접 쓴 요청 문장</li><li>Cloudflare: 사람인지 확인할 때</li><li>Google: 지도와 도보 경로</li></ul>
+          <h4>보관 기간</h4>
+          <p>IP 변환 값은 2일 뒤 지웁니다. 추천 기록의 기간은 L3에서 정합니다.</p>
+          <h4>문의</h4>
+          <p>운영자 연락처(L8에서 정함)</p>
+        </div>
+      </div>
+
+      <!-- 11 피드백·신고 -->
+      <div class="col"><h3>11. 피드백·신고<small>L7 · 장소마다 "정보가 틀렸어요" → 아래에서 올라오는 시트</small></h3>
+        <div class="phone" style="min-height:640px">
+          <div class="apphead">오늘 루트 · 4곳</div>
+          <ol class="tl">
+            <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail"><span class="stopno">2</span></span>
+              <span><span class="pname">구로몬 시장</span> <span class="tag t-food">맛집</span>
+                <p class="intro">해산물 꼬치와 과일을 걸으며 맛보는 오사카의 부엌.</p><span class="src">출처 위키보이지</span><span class="fix">정보가 틀렸어요</span></span></li>
+          </ol>
+          <div class="dim"></div>
+          <div class="sheet">
+            <div class="grab"></div>
+            <div style="font-weight:700;font-size:17px;margin-bottom:4px">구로몬 시장 — 무엇이 틀렸나요?</div>
+            <div class="radio on"><i></i>문을 닫았거나 없어졌어요</div>
+            <div class="radio"><i></i>위치가 달라요</div>
+            <div class="radio"><i></i>소개가 틀렸어요</div>
+            <div class="radio"><i></i>그 밖의 문제</div>
+            <textarea placeholder="자세히 적어 주시면 고치는 데 도움이 돼요(선택)"></textarea>
+            <span class="primary">신고 보내기</span>
+            <p class="note" style="text-align:center">보낸 뒤: "보냈어요. 확인 후 고칠게요."</p>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- 12 데스크톱 -->
+    <div class="col wide" style="margin-top:32px"><h3 style="text-align:center">12. 데스크톱 배치<small>넓은 화면에서는 지도 왼쪽 크게, 시간표 오른쪽 고정 폭 400px · 휴대폰과 같은 부품</small></h3>
+      <div class="desk">
+        <div class="bar">ai-travel-route · 오늘 루트</div>
+        <div class="body">
+          <div class="left">
+            <div class="map">
+              <svg viewBox="0 0 640 520" role="img" aria-label="데스크톱 지도 예시">
+                <rect width="640" height="520" fill="#eef2f5"/>
+                <path d="M0 100 H640 M0 260 H640 M0 410 H640 M130 0 V520 M320 0 V520 M500 0 V520" stroke="#f7f9fa" stroke-width="12"/>
+                <path d="M0 340 C160 325 300 350 640 300" stroke="#cfe0ee" stroke-width="22" fill="none"/>
+                <rect x="440" y="50" width="140" height="100" fill="#dde8d9"/>
+                <polyline points="110,450 180,400 210,350 285,325" fill="none" stroke="#1d5fbf" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+                <path d="M285 325 L400 200" stroke="#c9661a" stroke-width="9" stroke-dasharray="12 8" stroke-linecap="round"/>
+                <polyline points="400,200 450,160 500,105" fill="none" stroke="#1d5fbf" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+                <g font-family="system-ui" font-weight="800">
+                  <rect x="92" y="436" width="36" height="28" rx="6" fill="#18212b"/><text x="110" y="455" fill="#fff" font-size="12" text-anchor="middle">출발</text>
+                  <g fill="#fff" stroke="#1d5fbf" stroke-width="4"><circle cx="210" cy="350" r="15"/><circle cx="285" cy="325" r="15"/><circle cx="400" cy="200" r="15"/><circle cx="500" cy="105" r="15"/></g>
+                  <g font-size="15" fill="#1d5fbf" text-anchor="middle"><text x="210" y="355">1</text><text x="285" y="330">2</text><text x="400" y="205">3</text><text x="500" y="110">4</text></g>
+                  <g font-size="14" fill="#18212b"><text x="190" y="382" text-anchor="end">호젠지</text><text x="304" y="352">구로몬 시장</text><text x="420" y="210">기타하마 레트로</text><text x="522" y="96">오사카성</text></g>
+                </g>
+              </svg>
+              <span class="mapbtn">상세 지도 보기</span>
+            </div>
+          </div>
+          <div class="right">
+            <div class="apphead">오늘 루트 · 4곳 · 10:00–16:10</div>
+            <ol class="tl">
+              <li class="stop"><span class="tm num">10:00</span><span class="rail"><span class="stopno startno">출발</span></span><span class="pname">난바역</span></li>
+              <li class="leg"><span></span><span class="line"></span><span class="what">도보 8분 · 600m</span></li>
+              <li class="stop"><span class="tm num">10:08<small>30분</small></span><span class="rail"><span class="stopno">1</span></span>
+                <span><span class="pname">호젠지</span> <span class="tag t-sight">관광지</span><p class="intro">이끼 덮인 부동명왕상에 물을 뿌리며 소원을 비는 작은 절.</p><span class="src">출처 위키보이지</span></span></li>
+              <li class="leg"><span></span><span class="line"></span><span class="what">도보 12분 · 900m</span></li>
+              <li class="stop"><span class="tm num">10:50<small>60분</small></span><span class="rail"><span class="stopno">2</span></span>
+                <span><span class="pname">구로몬 시장</span> <span class="tag t-food">맛집</span> <span class="tag t-warn">영업시간 미확인</span><p class="intro">해산물 꼬치와 과일을 걸으며 맛보는 오사카의 부엌.</p><span class="src">출처 위키보이지</span></span></li>
+              <li class="leg"><span></span><span class="line est"></span><span class="what est">전철 약 18분 (추정)</span></li>
+              <li class="stop"><span class="tm num">12:08<small>40분</small></span><span class="rail"><span class="stopno">3</span></span>
+                <span><span class="pname">기타하마 레트로</span> <span class="tag t-cafe">카페</span><p class="intro">옛 은행 건물을 고친 카페에서 강을 보며 쉬어 가기.</p><span class="src">출처 위키보이지</span></span></li>
+              <li class="leg"><span></span><span class="line"></span><span class="what">도보 15분 · 1.1km</span></li>
+              <li class="stop"><span class="tm num">13:03<small>90분</small></span><span class="rail"><span class="stopno">4</span></span>
+                <span><span class="pname">오사카성</span> <span class="tag t-sight">관광지</span><p class="intro">천수각 전망대와 넓은 해자 공원을 함께 걷는 오사카의 상징.</p><span class="src">출처 위키보이지</span></span></li>
+            </ol>
+            <div class="btns"><span class="btn1">다시 추천</span><span class="btn2">다른 곳으로 바꾸기</span></div>
+          </div>
+        </div>
+      </div>
+      <p class="note" style="text-align:center">조건·대기 화면도 데스크톱에서는 오른쪽 400px 칸에 같은 부품으로 놓고, 왼쪽은 지도 자리(대기 중엔 비워 둠, D-044 ②)입니다.</p>
+    </div>
+  </section>
+</div>
+</body>
+</html>
