@@ -1,7 +1,7 @@
 """POST /api/routes 실제 파이프라인(S3, 4_설계 정본 1차 추천 규칙 1~8번).
 
 filtering(필터) → selecting(후보 20곳 + Claude, 핀이 고르는 대로 하나씩) → checking(businessStatus)
-→ routing(직선 추정 순서·구간) → writing(소개) → done.
+→ routing(순서 + 1.2km 이하 구글 도보·초과 전철 추정) → writing(소개) → done.
 - Claude: 검증 실패면 1회 재시도, 또 실패·예외·30초 초과면 AI 없는 대체(테마 할당 순 상위, 템플릿 소개). 이미 보낸 핀은 유지.
 - 서버 전체 마감 50초를 넘기면 error UPSTREAM_TIMEOUT. 그 밖의 예상 못 한 실패는 error INTERNAL(내부 문구는 숨김).
 - 생산자 작업이 이벤트를 큐에 넣고 run_route가 마감 시간 안에서 꺼내 보낸다(마감이 yield 사이를 끊지 않게).
@@ -41,6 +41,7 @@ class Settings:
     deadline_s: float = 50
     llm_timeout_s: float = 30
     status_timeout_s: float = 5
+    walk_timeout_s: float = routing.WALK_TIMEOUT_S
 
 
 @dataclass
@@ -49,6 +50,7 @@ class Services:
     llm: object          # FakeLLM·PromptFakeLLM·AnthropicLLM (stream(model, system, user))
     model: llm.ModelConfig
     status: StatusChecker
+    walker: routing.WalkRouter = field(default_factory=routing.FakeWalkRouter)
     settings: Settings = field(default_factory=Settings)
     llm_label: str = "fake"  # rec_log.model: 가짜면 'fake', 실제면 모델 ID
 
@@ -72,6 +74,8 @@ class _State:
     tokens: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
     google_calls: int = 0
     status_failures: int = 0
+    walk_calls: int = 0
+    walk_failures: int = 0
     community_pick_ratio: float | None = None
     llm_error: str | None = None     # 예외 종류 이름만(내용은 서버 로그)
     retry_reason: str | None = None  # 재시도로 성공했을 때 첫 시도의 실패 사유
@@ -244,8 +248,11 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     st.picked_ids = [p.row.id for p in chosen]
 
     emit(StageEvent(name="routing"))
-    plan = routing.plan(city.start_points[req.start_point], [(p.row, p.stay) for p in chosen],
-                        req.start_time, req.duration)
+    plan = await routing.plan(city.start_points[req.start_point], [(p.row, p.stay) for p in chosen],
+                              req.start_time, req.duration, svc.walker, walk_timeout_s=svc.settings.walk_timeout_s)
+    st.walk_calls, st.walk_failures = plan.walk_calls, plan.walk_failures
+    if getattr(svc.walker, "real_calls", False):  # 가짜 Routes(A-1)는 구글 호출 수에 세지 않는다
+        st.google_calls += plan.walk_calls
     for pid in plan.removed:
         emit(PlaceRemovedEvent(id=pid, reason="time"))
     emit(RouteEvent(order=plan.order, legs=plan.legs, timeline=plan.timeline))
@@ -319,6 +326,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             "meta": {"llm_calls": st.llm_calls, "invalid_aliases": st.invalid_aliases,
                      "community_pick_ratio": st.community_pick_ratio, "llm_error": st.llm_error,
                      "retry_reason": st.retry_reason, "status_failures": st.status_failures,
+                     "walk_calls": st.walk_calls, "walk_failures": st.walk_failures,
                      "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
         if on_finish:

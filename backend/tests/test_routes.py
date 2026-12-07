@@ -4,7 +4,7 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from app import llm, main, pipeline
+from app import llm, main, pipeline, routing
 from app.contract import jst_today
 from app.repo import FIXTURE_PATH, FixtureRepository
 from app.status import FakeStatusChecker
@@ -78,6 +78,20 @@ def test_stream_runs_real_pipeline_in_order(client, svc):
     assert svc.repo.rec_logs[-1]["id"] == rec_id
 
 
+def test_stream_route_event_has_walk_polylines_or_estimate_badge_link(client):
+    """FakeLLM + 가짜 Routes로 route 이벤트(구간별 도보 폴리라인 또는 추정 + 대중교통 링크)까지 내고 done."""
+    events = parse_sse(client.post("/api/routes", json=BODY).text)
+    (route,) = [d for e, d in events if e == "route"]
+    assert route["legs"][0]["from"] == "start"
+    assert [leg["to"] for leg in route["legs"]] == route["order"] == [t["id"] for t in route["timeline"]]
+    for leg in route["legs"]:
+        if leg["mode"] == "walk":
+            assert leg["polyline"] and leg["estimated"] is False
+        else:
+            assert leg["estimated"] is True and "travelmode=transit" in leg["maps_url"]
+    assert events[-1][0] == "done"
+
+
 def test_invalid_request_is_422_with_fixed_code(client):
     r = client.post("/api/routes", json={**BODY, "themes": []})
     assert r.status_code == 422
@@ -139,6 +153,7 @@ def test_build_services_defaults_to_fixture_and_fakes():
     assert isinstance(s.repo, FixtureRepository)
     assert isinstance(s.llm, llm.PromptFakeLLM) and s.llm_label == "fake"
     assert isinstance(s.status, FakeStatusChecker)
+    assert isinstance(s.walker, routing.FakeWalkRouter)
 
 
 def test_build_services_live_uses_haiku_and_db():
@@ -149,6 +164,7 @@ def test_build_services_live_uses_haiku_and_db():
     assert isinstance(s.repo, DbRepository) and isinstance(s.llm, llm.AnthropicLLM)
     assert s.model.model_id == "claude-haiku-5-5" and s.llm_label == "claude-haiku-5-5"
     assert isinstance(s.status, GooglePlaceStatus)
+    assert isinstance(s.walker, routing.GoogleWalkRouter)
 
 
 def test_cors_allows_only_listed_origins(client):

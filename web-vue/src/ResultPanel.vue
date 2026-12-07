@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import { buildTimeline, placeMapsUrl, type Leg, type RouteState } from "@ai-travel/core";
+
+const props = defineProps<{ state: RouteState; startTime: string; startLabel: string }>();
+defineEmits<{ back: [] }>();
+
+const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
+const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
+const REMOVED_KO = { closed: "영업하지 않아 뺐어요", time: "시간이 모자라 뺐어요" } as const;
+
+const rows = computed(() => buildTimeline(props.state, props.startTime));
+
+function distance(m: number) {
+  return m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`;
+}
+function legText(l: Leg) {
+  if (l.mode === "transit_est") return `전철 약 ${l.minutes}분 · ${distance(l.meters)}`;
+  return `도보 ${l.estimated ? "약 " : ""}${l.minutes}분 · ${distance(l.meters)}`;
+}
+</script>
+
+<template>
+  <section class="result" data-testid="result">
+    <p class="status" data-testid="status">
+      완료 ({{ state.places.length }}곳)<span v-if="state.fallback"> · AI 없이 고른 결과예요</span>
+    </p>
+
+    <ol class="timeline" data-testid="timeline">
+      <template v-for="(r, i) in rows" :key="i">
+        <li v-if="r.kind === 'start'" class="tl-start">
+          <span class="time">{{ r.time }}</span> 출발 · {{ startLabel }}
+        </li>
+        <li v-else-if="r.kind === 'leg'" class="tl-leg" :class="{ dashed: r.leg.mode === 'transit_est' }" data-testid="leg">
+          {{ legText(r.leg) }}
+          <span v-if="r.leg.estimated" class="badge est" data-testid="estimate-badge">추정</span>
+          <a v-if="r.leg.maps_url" :href="r.leg.maps_url" target="_blank" rel="noopener" data-testid="leg-link">
+            {{ r.leg.mode === "transit_est" ? "대중교통 길찾기" : "길찾기" }}</a>
+        </li>
+        <li v-else class="tl-stop card" data-testid="place-card">
+          <div class="name">
+            <span class="num">{{ r.index }}</span>
+            {{ r.place.name_ko }} <small>{{ r.place.name_local }}</small>
+          </div>
+          <div class="meta">
+            <span class="time">{{ r.arrive }}–{{ r.depart }}</span>
+            {{ THEME_KO[r.place.theme] }} · {{ r.stayMin }}분
+            <span v-for="b in r.place.badges" :key="b" class="badge">{{ BADGE_KO[b] }}</span>
+          </div>
+          <div class="meta unknown">
+            영업시간 미확인<span v-if="r.place.closed_unknown"> · 휴무일 미확인</span><span
+              v-if="r.place.price_band === null"> · 가격 미확인</span>
+          </div>
+          <p v-if="r.intro" class="intro">
+            {{ r.intro.text }}
+            <a v-if="r.intro.attribution" :href="r.intro.attribution.url" target="_blank" rel="noopener">
+              위키보이지({{ r.intro.attribution.license }}, 변경함)</a>
+          </p>
+          <a class="gmaps" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener">구글 지도에서 열기</a>
+        </li>
+      </template>
+    </ol>
+
+    <ul v-if="state.removed.length" class="removed">
+      <li v-for="r in state.removed" :key="r.id"><s>{{ r.name_ko }}</s> — {{ REMOVED_KO[r.reason] }}</li>
+    </ul>
+
+    <p class="sources" data-testid="sources">
+      장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
+      지도·도보 경로: Google. 전철 시간은 직선거리로 어림한 값이라 "추정"으로 표시해요.
+    </p>
+    <button type="button" data-testid="back" @click="$emit('back')">조건 바꾸기</button>
+  </section>
+</template>
