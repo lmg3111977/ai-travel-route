@@ -42,7 +42,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app import db, llm, pipeline, recommend, routing  # noqa: E402
+from app import db, embed, llm, pipeline, recommend, routing  # noqa: E402
 from app.contract import RouteRequest, jst_today  # noqa: E402
 from app.repo import FIXTURE_PATH, CityInfo, DbRepository, FixtureRepository, PlaceRow  # noqa: E402
 from app.status import FakeStatusChecker  # noqa: E402
@@ -159,6 +159,9 @@ class MemoryRepo:
     def stations(self, city):
         return self.inner.stations(city)
 
+    def place_vectors(self, city, model):  # R1: 없으면 서버와 달리 MMR이 꺼진 채로 평가된다
+        return self.inner.place_vectors(city, model)
+
     def save_rec_log(self, rec):
         self.recs.append(rec)
 
@@ -184,7 +187,7 @@ class CaseRun:
     rec: dict
 
 
-def build_context(*, live: bool, db: bool, no_ai: bool, max_calls: int) -> Context:
+def build_context(*, live: bool, db: bool, no_ai: bool, max_calls: int, live_embed: bool = False) -> Context:
     model = llm.MODELS["haiku"]
     if db:
         url = env_value("DATABASE_URL")
@@ -205,10 +208,14 @@ def build_context(*, live: bool, db: bool, no_ai: bool, max_calls: int) -> Conte
         inner_llm, label = llm.PromptFakeLLM(), "fake"
     budget = Budget(max_calls)
     repo = MemoryRepo(inner_repo)
+    # R1: 서버(main.py)와 같은 임베딩. DB 벡터는 voyage-4 공간이라 --db 실제 평가는 --live-embed와 함께 쓴다
+    embedder = embed.VoyageEmbedder(env_value("VOYAGE_API_KEY")) if live_embed else embed.FakeEmbedder()
     svc = pipeline.Services(repo=repo, llm=CountingLLM(inner_llm, budget), model=model,
-                            status=FakeStatusChecker(), walker=routing.FakeWalkRouter(), llm_label=label)
+                            status=FakeStatusChecker(), walker=routing.FakeWalkRouter(), llm_label=label,
+                            embedder=embedder,
+                            embed_settings=embed.EmbedSettings(mode="live" if live_embed else "fake"))
     city, places = load_places(repo)
-    labels = {"llm": label, "places": "db" if db else "fixture", "google": "fake",
+    labels = {"llm": label, "places": "db" if db else "fixture", "google": "fake", "embed": embedder.model,
               "prompt_version": llm.PROMPT_VERSION, "data_release": pipeline.DATA_RELEASE}
     return Context(svc, repo, budget, city, places, labels)
 
@@ -793,6 +800,7 @@ def parse_args(argv=None):
     gen.add_argument("--live", action="store_true", help="실제 Claude 생성(유료, 승인 후)")
     gen.add_argument("--no-ai", action="store_true", help="AI 없는 대체만(블라인드 비교 기준선)")
     p.add_argument("--db", action="store_true", help="장소를 DB에서 읽기만(DATABASE_URL)")
+    p.add_argument("--live-embed", action="store_true", help="메모를 Voyage로 임베딩(--db와 함께, R1 서버와 같은 후보 고르기)")
     p.add_argument("--judge", action="store_true", help="AI 소개 심사(기본 가짜 심사자)")
     p.add_argument("--judge-live", action="store_true", help="실제 Claude 심사(유료, 승인 후). --judge 포함")
     p.add_argument("--judge-model", choices=["opus", "sonnet"], default="opus", help="심사 모델(기본 opus)")
@@ -831,7 +839,8 @@ def _main(args) -> int:
     cases = load_cases(Path(args.cases))
     print(estimate_text(len(cases), live=args.live, judge_live=args.judge_live, judge_model=judge_model,
                         max_calls=args.max_calls))
-    ctx = build_context(live=args.live, db=args.db, no_ai=args.no_ai, max_calls=args.max_calls)
+    ctx = build_context(live=args.live, db=args.db, no_ai=args.no_ai, max_calls=args.max_calls,
+                        live_embed=args.live_embed)
     runs, stopped = asyncio.run(run_all(ctx, cases))
     report = evaluate(runs, ctx.places, ctx.city, no_ai=args.no_ai)
     print_report(report, runs, ctx.labels, ctx.budget, stopped)
