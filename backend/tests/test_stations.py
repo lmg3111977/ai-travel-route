@@ -66,7 +66,7 @@ def test_main_refuses_to_write_when_nothing_parsed(monkeypatch, tmp_path):
 
 
 def test_upsert_sql_matches_station_columns():
-    sql = (BACKEND / "app" / "schema.sql").read_text(encoding="utf-8")
+    sql = (BACKEND / "migrations" / "0001_baseline.sql").read_text(encoding="utf-8")
     table = re.search(r"CREATE TABLE IF NOT EXISTS station \((.*?)\n\);", sql, re.S).group(1)
     for col in ("id", "city", "name_ja", "name_ko", "geom", "lines", "gers_id", "updated_at"):
         assert re.search(rf"^\s+{col}\s", table, re.M), col

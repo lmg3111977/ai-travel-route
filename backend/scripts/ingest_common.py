@@ -11,9 +11,9 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 CITY = "osaka"
-# S0 집계(내 지도 오사카 48곳)를 다시 만드는 범위. app/schema.sql의 city 시드와 같아야 한다(시험이 검사).
+# S0 집계(내 지도 오사카 48곳)를 다시 만드는 범위. migrations/0001_baseline.sql의 city 시드와 같아야 한다(시험이 검사).
 OSAKA_BBOX = {"min_lat": 34.55, "max_lat": 34.78, "min_lng": 135.35, "max_lng": 135.62}
-# 출발 지점(app/schema.sql city 시드와 같아야 한다, 시험이 검사).
+# 출발 지점(migrations/0001_baseline.sql city 시드와 같아야 한다, 시험이 검사).
 START_POINTS = {"namba": {"lat": 34.6664, "lng": 135.5010}, "umeda": {"lat": 34.7025, "lng": 135.4959}}
 
 _JA = re.compile(r"[぀-ヿ一-鿿]")

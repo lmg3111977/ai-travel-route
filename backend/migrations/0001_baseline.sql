@@ -1,5 +1,5 @@
--- S2a 스키마 정본(4_설계 "S1a~S5 정본 · 데이터", D-040). 여러 번 실행해도 안전하다(IF NOT EXISTS, 시드는 ON CONFLICT).
--- 적용: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f app/schema.sql
+-- 0001 기준선(L3b): S2a~R5·L1까지의 스키마(4_설계 "S1a~S5 정본 · 데이터", D-040). 이미 적용된 파일이라 고치지 않는다 — 바꿀 것은 새 번호 파일로.
+-- 적용: scripts/apply_schema.py(적용 기록 표 schema_migrations). 기준선 표가 이미 다 있는 DB에는 실행 없이 기록만 한다.
 -- 되돌리기(데이터까지 지움): DROP TABLE IF EXISTS station, rate_limit, rec_log, place_geo_cache, mymaps_row, place_text, place, city;
 -- 규칙: place는 DELETE하지 않는다(active=false, 병합은 merged_into). 구글 데이터는 place_id(영구)와 place_geo_cache(30일)만.
 
