@@ -247,6 +247,8 @@ def _api(params: dict) -> dict:
         data = json.load(resp)
     if "error" in data:
         raise RuntimeError(f"MediaWiki API 오류: {data['error'].get('code')}")
+    if "continue" in data:  # 문서 50개 초과·본문 크기 상한 — 일부만 받은 채 적재하지 않는다
+        raise RuntimeError("MediaWiki 응답이 잘렸습니다(continue). 요청을 나눠야 합니다.")
     return data
 
 

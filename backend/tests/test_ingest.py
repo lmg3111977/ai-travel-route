@@ -238,6 +238,7 @@ def test_overture_filter_confidence_chain_bbox():
         ovrow("g3", "Edge conf", "restaurant", ["food_and_drink", "restaurant"], conf=0.7),
         ovrow("g4", "Hotel", "hotel", ["lodging", "hotel"]),
         ovrow("g5", "Kyoto cafe", "cafe", ["food_and_drink", "cafe"], lat=35.01, lng=135.77),
+        ovrow("n1", None, "cafe", ["food_and_drink", "cafe"]),  # 이름 없음
         # 체인: 같은 brand 3곳(bbox 안, 분류·confidence와 무관하게 셈)
         ovrow("c1", "Chain A", "coffee_shop", ["food_and_drink", "coffee_shop"], brand="Doutor"),
         ovrow("c2", "Chain B", "coffee_shop", ["food_and_drink", "coffee_shop"], brand="doutor "),
@@ -251,7 +252,7 @@ def test_overture_filter_confidence_chain_bbox():
     ]
     kept, stats = ov.filter_rows(rows)
     assert [r["id"] for r in kept] == ["g1", "g3", "d1", "d2"]
-    assert stats == {"fetched": 11, "in_bbox": 9, "category": 8, "confidence": 6,
+    assert stats == {"fetched": 12, "in_bbox": 10, "no_name": 1, "category": 8, "confidence": 6,
                      "chain_excluded": 2, "rows": 4}
 
 
@@ -272,6 +273,19 @@ def test_overture_upsert_sql():
     assert "WHEN place.coord_source IS NULL OR place.coord_source = 'overture'" in sql
     for col in ("theme", "active", "gers_id", "lesser_known"):
         assert f"{col} = EXCLUDED" not in sql, col
+
+
+def test_overture_release_pinned():
+    assert ov.parse_args([]).release == ov.RELEASE == "2026-11-18.0"
+
+
+def test_wv_api_continuation_is_an_error(monkeypatch):
+    import io
+    import json
+    body = json.dumps({"continue": {"apcontinue": "x"}, "query": {"allpages": []}}).encode()
+    monkeypatch.setattr(wv.urllib.request, "urlopen", lambda req, timeout: io.BytesIO(body))
+    with pytest.raises(RuntimeError, match="continue"):
+        wv.fetch_pages()
 
 
 def test_dry_run_flag_parses():
