@@ -15,11 +15,16 @@ def days_ago(n):
 
 
 class FakeStore:
-    def __init__(self, cache):
+    def __init__(self, cache, missing=()):
         self.cache = cache
+        self.missing = list(missing)   # 캐시 행이 없는 활성 google_cache 장소의 google_place_id
         self.woke = 0
-        self.saved = None
+        self.updates, self.deletes = [], []
         self.purged_before = None
+
+    @property
+    def saved(self):
+        return (self.updates, self.deletes) if self.updates or self.deletes else None
 
     def now(self):
         return NOW
@@ -34,8 +39,18 @@ class FakeStore:
     def cache_rows(self):
         return list(self.cache)
 
-    def save_cache(self, updates, deletes):
-        self.saved = (updates, deletes)
+    def missing_place_ids(self):
+        cached = {r["google_place_id"] for r in self.cache}
+        return [g for g in self.missing if g not in cached]
+
+    def upsert_cache(self, gid, lat, lng):   # 건별 저장(INSERT … ON CONFLICT)
+        self.updates.append((gid, lat, lng))
+        self.cache = [r for r in self.cache if r["google_place_id"] != gid]
+        self.cache.append({"google_place_id": gid, "fetched_at": NOW})
+
+    def delete_cache(self, gids):
+        self.deletes += list(gids)
+        self.cache = [r for r in self.cache if r["google_place_id"] not in set(gids)]
 
     def purge_rate_limit(self, before):
         self.purged_before = before
@@ -43,11 +58,13 @@ class FakeStore:
 
 
 class FakeLocator:
-    def __init__(self, gone=(), fail_after=None):
-        self.gone, self.fail_after, self.calls = set(gone), fail_after, []
+    def __init__(self, gone=(), fail_after=None, delay=0.0):
+        self.gone, self.fail_after, self.delay, self.calls = set(gone), fail_after, delay, []
 
     async def get_location(self, pid):
         self.calls.append(pid)
+        if self.delay:
+            await asyncio.sleep(self.delay)
         if self.fail_after is not None and len(self.calls) > self.fail_after:
             raise jobs.LocationError(429, "quota")
         if pid in self.gone:
@@ -72,12 +89,31 @@ def test_daily_job_wakes_db_refreshes_and_deletes():
     out = run(store, loc, place_cap=150)
     assert store.woke == 1 and out["places_active"] == 124
     assert out["pins_nulled"] == 3
-    assert loc.calls == ["due0", "due1", "old0"]        # 오래된 것부터가 아니라 fetched_at 순(CACHE_SQL) 그대로
+    assert loc.calls == ["old0", "due0", "due1"]        # 만료 임박(오래된 것) 순
     updates, deletes = store.saved
-    assert [u[0] for u in updates] == ["due0", "old0"]
+    assert [u[0] for u in updates] == ["old0", "due0"]
     assert deletes == ["due1"]                           # 구글에서 사라진 장소는 캐시 삭제
     assert store.purged_before == NOW - timedelta(days=jobs.RATE_LIMIT_KEEP_DAYS)
     assert out["rate_limit_purged"] == 7
+    assert not jobs.needs_attention(out)
+
+
+def test_missing_cache_is_recreated_first():
+    """캐시 행이 없는(지워진) 활성 갤러리 장소를 다시 받아 UPSERT로 만든다 — 추천에서 영구히 빠지지 않게."""
+    store = FakeStore(cache(n_due=1), missing=["gone0", "gone1"])
+    loc = FakeLocator()
+    out = run(store, loc, place_cap=150)
+    assert loc.calls == ["gone0", "gone1", "due0"]      # 캐시 없음 → 만료 임박 순
+    assert [u[0] for u in store.updates] == ["gone0", "gone1", "due0"]
+    assert out["missing"] == 2 and out["missing_left"] == 0 and out["refreshed"] == 3
+    assert not jobs.needs_attention(out)
+
+
+def test_missing_left_is_reported_as_failure():
+    store = FakeStore(cache(n_due=0), missing=[f"gone{i}" for i in range(5)])
+    out = run(store, FakeLocator(), place_cap=150, limit=2)
+    assert out["missing_left"] == 3
+    assert jobs.needs_attention(out)
 
 
 def test_refresh_respects_job_limit_and_deletes_overdue_left_over():
@@ -88,6 +124,20 @@ def test_refresh_respects_job_limit_and_deletes_overdue_left_over():
     updates, deletes = store.saved
     assert len(updates) == 2 and len(deletes) == 3       # 30일 넘었는데 못 한 것은 지운다(30일 넘게 두지 않음)
     assert out["refreshed"] == 2 and out["deleted"] == 3
+    assert out["overdue_dropped"] == 3 and out["stopped"] == "job_limit"
+    assert jobs.needs_attention(out)                     # 지운 행이 있으면 스케줄러가 실패로 본다
+
+
+def test_job_limit_is_per_day_not_per_run():
+    lim = guard.MemoryLimiter()
+    day = guard.la_day_start(NOW)
+    first = FakeLocator()
+    run(FakeStore(cache(n_due=3)), first, limiter=lim, place_cap=150, limit=2)
+    second = FakeLocator()
+    out = run(FakeStore(cache(n_due=3)), second, limiter=lim, place_cap=150, limit=2)
+    assert len(first.calls) == 2 and second.calls == []  # 같은 날 다시 돌려도 더 부르지 않는다
+    assert out["stopped"] == "job_limit"
+    assert lim.count(jobs.JOB_REFRESH_KEY, day) == 2
 
 
 def test_refresh_stops_at_google_counter_and_counts_calls():
@@ -99,14 +149,24 @@ def test_refresh_stops_at_google_counter_and_counts_calls():
     out = run(store, loc, limiter=lim, place_cap=150)
     assert len(loc.calls) == 2 and out["stopped"] == "google_cap"
     assert lim.count("google:place", day) == 150
+    assert lim.count(jobs.JOB_REFRESH_KEY, day) == 2     # 구글 카운터에 막힌 몫은 하루 상한에서 돌려준다
 
 
 def test_refresh_stops_on_quota_error_but_keeps_results():
     store = FakeStore(cache(n_due=3, n_overdue=1))
     out = run(store, FakeLocator(fail_after=1), place_cap=150)
     updates, deletes = store.saved
-    assert [u[0] for u in updates] == ["due0"]
-    assert deletes == ["old0"] and out["stopped"] == "google_error"
+    assert [u[0] for u in updates] == ["old0"]
+    assert deletes == [] and out["stopped"] == "google_error"
+    assert jobs.needs_attention(out)
+
+
+def test_time_budget_stops_and_keeps_saved_items():
+    """전체 시간 예산을 넘기면 멈추고, 이미 받은 것은 건별로 저장돼 남는다."""
+    store = FakeStore(cache(n_due=5))
+    out = run(store, FakeLocator(delay=0.2), place_cap=150, budget_s=0.5)
+    assert out["stopped"] == "time_budget"
+    assert 1 <= out["refreshed"] < 5 and len(store.updates) == out["refreshed"]
 
 
 def test_no_locator_skips_refresh_but_still_deletes_overdue():
@@ -215,9 +275,20 @@ def test_expire_script_shares_job_targets():
     assert expire_cache.refresh_targets is jobs.refresh_targets
 
 
+def test_job_endpoint_reports_missing_cache_as_502(monkeypatch):
+    store = FakeStore(cache(n_due=0, n_overdue=3))
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, None)  # 재조회 못 함 → overdue 삭제
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value")
+    try:
+        r = TestClient(main.app).post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"})
+        assert r.status_code == 502 and r.json()["overdue_dropped"] == 3
+    finally:
+        main.app.dependency_overrides.pop(main.get_job_deps, None)
+
+
 def test_job_endpoint_reports_google_error_as_502(monkeypatch):
     store = FakeStore(cache(n_due=2))
-    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, FakeLocator(fail_after=0))
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, FakeLocator(fail_after=1))
     monkeypatch.setenv("JOB_SECRET", "s3cret-value")
     try:
         r = TestClient(main.app).post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"})

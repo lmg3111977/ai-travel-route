@@ -254,10 +254,11 @@ def get_job_deps() -> tuple[jobs.JobStore, jobs.Locator | None]:
 
 @app.post("/internal/jobs/daily", dependencies=[Depends(require_job_secret)], include_in_schema=False)
 async def daily_job(deps=Depends(get_job_deps), g: guard.Guard = Depends(get_guard)) -> JSONResponse:
-    """구글 재조회가 오류로 멈추면 502: 저장·삭제는 끝냈지만 Cloud Scheduler가 실패로 기록하게 한다."""
+    """구글 재조회 오류·재조회 못 해 지운 30일 초과 행·남은 캐시 없는 활성 장소가 있으면 502:
+    저장·삭제는 끝냈지만 Cloud Scheduler가 실패로 기록하게 한다(jobs.needs_attention)."""
     store, locator = deps
     result = await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap)
-    if result["stopped"] == "google_error":
-        logging.getLogger(__name__).error("매일 작업: 구글 위치 재조회 실패 %s", result)
+    if jobs.needs_attention(result):
+        logging.getLogger(__name__).error("매일 작업: 구글 위치 캐시 확인 필요 %s", result)
         return JSONResponse(result, status_code=502)
     return JSONResponse(result)
