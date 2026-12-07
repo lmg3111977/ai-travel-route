@@ -1,0 +1,126 @@
+id,theme,price_band,stay_min,closed_days,name_ko,area,basis,note
+pl_mm_02d3214d52fda390,sight,,45,,센니치마에 도구야스지 상점가,난바,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",주방용품 상점가(쇼핑 거리)
+pl_mm_072e333f87efd7f2,sight,,120,,천연온천 나니와노유,,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source""}",천연 온천 시설
+pl_mm_12651a4fac769197,sight,,15,,글리코사인,도톤보리,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}","도톤보리 강변 광고판, 사진 명소"
+pl_mm_1a088f68fdc37042,sight,,90,,아사히맥주 뮤지엄 스이타 공장,스이타,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",맥주 공장 견학 시설(예약 견학 약 90분)
+pl_mm_20abe2297b23822f,sight,,60,,시바 료타로 기념관,히가시오사카,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",작가 기념관
+pl_mm_29ffcb774e78125b,sight,,180,,소라니와온천,벤텐초,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",온천 테마파크
+pl_mm_313d928588417e09,sight,,30,,우쓰보공원 장미정원,니시구,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",공원 장미정원
+pl_mm_3297a057621c8e95,sight,,,,오기마치 공원,기타구,"{""theme"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",도심 공원
+pl_mm_35e13f560e5e7a2d,sight,,60,,신사이바시스지 상점가,신사이바시,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",아케이드 상점가
+pl_mm_3fbf44f80fdb40ce,food,,60,,쿠로몬시장,닛폰바시,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",먹거리 시장 — 먹으러 가는 곳이라 food
+pl_mm_46f20b37986fc2a5,sight,,20,,난바 야사카 신사,난바,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",사자 머리 모양 무대가 있는 작은 신사
+pl_mm_4f5c8e1e14da7b88,sight,,,,오사카역 앞 제3 빌딩,우메다,"{""theme"": ""default"", ""name_ko"": ""source"", ""area"": ""knowledge""}",빌딩(지하 음식점가·상층) 성격이 애매해 A-3 기본값 sight
+pl_mm_5923cd800e04c07a,sight,1,60,,하루카스 300 (전망대),덴노지,"{""theme"": ""knowledge"", ""price_band"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}","아베노 하루카스 전망대; 아베노 하루카스 위키보이지 본문: 전망대 ¥1,350"
+pl_mm_5eadc0e54a137a3d,sight,,60,,다이센 공원,사카이,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",고분 옆 공원
+pl_mm_74f41a3fc009e63b,sight,,30,,잇신지,덴노지,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",절
+pl_mm_7aacdd125164c0e4,sight,,480,,유니버설 스튜디오 재팬,베이 에어리어,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}","테마파크, 하루 일정"
+pl_mm_92c9e9adc1f5cf51,sight,,90,,국립국제미술관,나카노시마,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",현대미술관
+pl_mm_92ce62ad3ad10629,sight,,120,,키즈프라자 오사카,기타구,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",어린이 체험 박물관
+pl_mm_930403f085bfa71d,sight,,60,,한큐백화점 우메다 본점,우메다,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",백화점(쇼핑)
+pl_mm_9e2fc6f384ccdc52,sight,,,,Street Kart Osaka,,"{""theme"": ""knowledge"", ""name_ko"": ""source""}",카트 시내 주행 체험
+pl_mm_a3ebd8b44db639bd,sight,,,,나가이 공원,스미요시구,"{""theme"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",대형 공원
+pl_mm_aac4f6e5c3cec721,sight,,15,,삼하라 신사,니시구,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",작은 신사
+pl_mm_ac8e33f05af20212,sight,,30,,헵파이브 관람차,우메다,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",쇼핑몰 옥상 관람차
+pl_mm_aeaca1895c00d3b2,sight,,60,,오사카 이쿠노 코리아타운,쓰루하시,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",한인 상점가 거리
+pl_mm_b15ede2e170a0d54,sight,,,,핫토리녹지,도요나카,"{""theme"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",대형 녹지 공원
+pl_mm_b792853f089ce0e3,sight,,60,,신세카이,덴노지,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",츠텐카쿠 주변 옛 번화가
+pl_mm_b9ef9cb021cd489b,sight,,60,,이타미 스카이파크,이타미,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",공항 활주로 옆 공원(비행기 관람)
+pl_mm_c0464a08159962d8,sight,,60,,파나소닉 박물관 마쓰시타 고노스케 역사관,가도마,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",기업 역사관
+pl_mm_c4aec7b4877ab838,sight,,,,한신 고시엔 구장,니시노미야,"{""theme"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",야구장 — 경기 관람이면 체류가 크게 달라 비움
+pl_mm_c61e4228d512b006,sight,,,,꽃박람회기념공원 쓰루미 녹지,쓰루미구,"{""theme"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",대형 공원
+pl_mm_ce20e2d0fe977d2d,sight,,60,,도톤보리,난바,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",번화가·운하 거리
+pl_mm_d3a66a0b9254ad81,sight,,90,,오사카 나카노시마 미술관,나카노시마,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",미술관
+pl_mm_e62d091cdd4b9234,sight,,60,,덴덴타운 닛폰바시전기가,닛폰바시,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",전자·서브컬처 상점가
+pl_mm_ebf0e36b75b57b2f,sight,,20,,츠유노텐 신사(오하츠텐진),우메다,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",도심 신사
+pl_mm_ee3b433652321e5c,sight,,60,,오사카시립동양도자미술관,나카노시마,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",도자기 미술관
+pl_mm_f794b6e0a78c0ca5,sight,,45,,나카노시마 공원,기타구,"{""theme"": ""knowledge"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""knowledge""}",강 사이 섬 공원
+pl_ov_052955220b79110f,food,,,,로바타야키 아미바,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}","로바타야키 식당, 읽기 불확실"
+pl_ov_0852bcf60d0d28f4,food,,,,이타마에 야키니쿠 잇규 기타신치점,기타신치,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_0c3139701801644c,food,,,,아부리야 도톤보리 미도스지점,도톤보리,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_13a274aebde70de7,cafe,,,,카페 타이요노토 난바시티점,난바,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_17dbce83724f4271,cafe,,,,카페 타이요노토 본점,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_1f59a4aaf445dd0e,cafe,,,,빵과 에스프레소와 사카이스지 클럽,사카이스지,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_2d725d5843045fa1,food,,,,나카우 우에혼마치점,우에혼마치,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_30cdbcf01486cfdf,food,,,,스키야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_32930149ad202534,food,,,,페퍼런치 난카이난바점,난바,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_3379021208f080cb,food,,,,이타마에 야키니쿠 잇규 도톤보리점,도톤보리,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_3bc6f6ac48e4368a,food,,,,토리키조쿠 사카이스지혼마치점,사카이스지혼마치,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_3dfe40e2e4a0c401,cafe,,,,AUN 커피 로스터스,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_3ebe891b641ec095,food,,,,코코스 사자나미플라자점,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_3ec4197c7fd70958,cafe,,,,멜 커피 로스터스,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_455a4848874234b6,food,,,,토리키조쿠,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_46f95f58c99ce813,cafe,,,,그래머시 뉴욕 오사카 다카시마야점,난바,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""knowledge""}",
+pl_ov_525264aa8b222cdb,food,,,,라쿠칸도 우라난바점,우라난바,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}","한식 식당으로 보임, 읽기 불확실"
+pl_ov_555495a3f0d43481,cafe,,,,스타벅스 덴노지 미오 플라자관점,덴노지,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_5c681680d91096b9,cafe,,,,오트 이터리 앤 커피,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_631e4dcde51c162b,food,,,,로바타야키 가쿠레차야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_7a093f43651350a9,food,,,,스키야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_7ec7ce9de3cfe6cd,food,,,,리키마루차야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",읽기 불확실
+pl_ov_7f4dfb209a185f84,food,,,,딘앤델루카,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_860e1d0c208fef30,food,,,,졸리파스타 다이쇼점,다이쇼,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_88af4fd966c50eca,food,,,,스키야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_91c1a81f3c804a6a,cafe,,,,모후루 플러스 대형견 카페 신사이바시점,신사이바시,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_9b9804e098d97646,cafe,,,,카페라 다이마루 우메다점,우메다,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_9d461e112dac3505,food,,,,텐신란란 신마치 아와자점,신마치,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_a0ef210054764592,cafe,,,,,,"{""theme"": ""source""}",이름 읽기를 몰라 name_ko 비움
+pl_ov_a87161778bc473ef,cafe,,,,스카이 가든 300,덴노지,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""knowledge""}",아베노 하루카스 58층 카페
+pl_ov_aa5424ce96d53479,cafe,,,,우에시마 커피점 한큐산반가이점,우메다,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""knowledge""}",
+pl_ov_abe93fa274333a38,cafe,,,,쓰치 팜,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",이름상 식당일 수도 있으나 근거 없어 기존 cafe 유지
+pl_ov_b8517c107ba999cc,food,,,,홋카이도 기타사카바 우메다점,우메다,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_bdb505107e190b1d,cafe,,,,프론토,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_be15c84e68adfcb6,cafe,,,,BB 카페 신오사카점,신오사카,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_c040398798070ed8,food,,,,가부리 치킨 난바 4초메점,난바,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_ccd791274d1570e8,food,,,,니혼슈토 야키토리 햐쿠 후쿠시마점,후쿠시마,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",百 읽기 불확실
+pl_ov_d2feaec74195e723,food,,,,스키야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_d40821ac2179e5ba,food,,,,하마스시 미야코지마혼도리점,미야코지마,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_d84989e2df759831,cafe,,,,마루후쿠 커피점 루쿠아 이레점,우메다,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""knowledge""}",
+pl_ov_ded6cf9b09b2ef99,cafe,,,,카페 타이요노토,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_df2dff864a2958ab,food,,,,스키야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_df558641bf925834,cafe,,,,그린티 앤 스위츠 카페 오사카 차카이,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_e65d7f7ec33e9fbc,food,,,,스키야,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_e6c08a459bdca546,cafe,,,,시트러스 저니,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_e8434a8ddc22cf0c,cafe,,,,앳홈카페 오사카 본점,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",메이드 카페
+pl_ov_ea1b821c883eb850,cafe,,,,블룸 앤 브루,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_ea8cfd8fbe830b2f,food,,,,로바타야키 쓰마고,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_ef0447f3c7180bb2,food,,,,아부리야 후쿠시마점,후쿠시마,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_ov_f03f4eab5713e67e,cafe,,,,코랄 팔러 에노코,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",읽기 불확실
+pl_ov_f5429e5667091372,food,,,,타이완 야시 우메다점,우메다,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",대만 음식 뷔페
+pl_ov_fab6e4cb30ed25a1,cafe,,,,딘앤델루카 카페 크리스타 나가호리점,나가호리,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_04697b00c8e7c2e5,sight,,30,,덴포잔 대관람차,베이 에어리어,"{""theme"": ""source"", ""stay_min"": ""source"", ""name_ko"": ""source"", ""area"": ""source""}","본문: 한 바퀴 17분, 대기 포함 30분"
+pl_wv_0c20e4921c3cd543,sight,,40,,가미가타 우키요에관,미나미,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 작은 박물관
+pl_wv_1710ec1a82269859,sight,,120,,덴노지동물원,덴노지,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_27ce584fc777de3b,food,1,,,잔잔요코초,덴노지,"{""theme"": ""source"", ""price_band"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 싼 식당이 몰린 골목
+pl_wv_39cc890276635b8b,sight,,90,,오사카 시립미술관,덴노지,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_3f174312ecba8b5b,food,,,,타코파(다코야키 파크),베이 에어리어,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_4187daa6e12a3eca,sight,,,,덴포잔 갤러리,베이 에어리어,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_44ea46308cd2c504,sight,,60,,시텐노지,덴노지,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_45fe8f5e86058655,sight,,90,,오사카 시립 주택 박물관,키타,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_4bbdbc83acccb31d,food,,,,쿠시카츠 다루마 신세카이 총본점,덴노지,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_57b8acff8dff6295,sight,,120,,오사카시립 과학관,키타,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_591d9df0dad62df1,sight,,60,,츠텐카쿠,덴노지,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_6366c7c5755c3726,cafe,,,,멜버른 커피,미나미,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문 'Australian café' — food→cafe로 바꿈
+pl_wv_6b28f869427525f5,sight,,,,덴포잔 하버 빌리지,베이 에어리어,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_6ca17ab9b891130f,sight,,,,다이넨부쓰지,히라노,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_6d8a3a93102e9c57,sight,,,,피스 오사카(오사카 국제평화센터),오사카성,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_6db7f40c2ce10283,sight,1,,,조폐국,키타,"{""theme"": ""source"", ""price_band"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 조폐 박물관 무료(휴무일은 본문에 없음)
+pl_wv_6e6cf5ae04d0fa07,sight,1,90,,아베노 하루카스,덴노지,"{""theme"": ""source"", ""price_band"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}","본문: 30층 무료 전망, 미술관 약 ¥1,300·전망대 ¥1,350"
+pl_wv_76e333be4f46bb9e,sight,,30,,오사카텐만구 (오사카 천만궁),키타,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_830cd195afda800a,sight,,,,센코지,히라노,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_983f25643be84e2d,sight,,60,,스미요시 대사,오사카 남부,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_9c7373bed8a9cdd3,food,2,,,조테라스 오사카,오사카성,"{""theme"": ""source"", ""price_band"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 중간 가격대 식당·카페 단지
+pl_wv_a402a535b92f709a,food,,,,하루코마 본점,키타,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_a7f5118a2f1e1fd1,sight,,150,,가이유칸,베이 에어리어,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",기존 name_ko '해유관'은 한국 통용 표기가 아니라 바꿈
+pl_wv_c053adc050c8b077,sight,,120,,레고랜드 디스커버리 센터 오사카,베이 에어리어,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_ca701f2a5eff6cc1,sight,,30,,마이시마 슬러지 센터·소각장,베이 에어리어,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 볼거리는 건물 외관
+pl_wv_ce1147e6364946d3,sight,,120,,오사카 성,오사카성,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_d07f1fbbf9da33c5,food,,,,간코 히라노고 야시키,히라노,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_d755736278def328,food,,20,,하나다코,키타,"{""theme"": ""source"", ""stay_min"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문: 서서 먹거나 포장하는 다코야키
+pl_wv_d840749e55da367b,sight,,90,,오사카 역사박물관,오사카성,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""source"", ""area"": ""source""}",
+pl_wv_dabca26a92a21e54,food,,,,나니와 구이신보 요코초,베이 에어리어,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",본문 'Food theme park(food court)' — sight→food로 바꿈
+pl_wv_e1625a61f395f8fb,sight,,,,도비타신치,오사카 남부,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_e28b67376c72d86a,sight,,,,구마타 신사,히라노,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_e9e04e085b461ec9,food,,,,엔도스시,키타,"{""theme"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
+pl_wv_e9e186b6da7642bc,sight,2,90,none,우메다 공중정원,키타,"{""theme"": ""source"", ""price_band"": ""source"", ""stay_min"": ""knowledge"", ""closed_days"": ""source"", ""name_ko"": ""source"", ""area"": ""source""}","본문: 전망대 ¥2,000, 9:30~22:30 매일"
+pl_wv_f7a3eb484269ea5d,food,1,,,아지노야,미나미,"{""theme"": ""source"", ""price_band"": ""source"", ""name_ko"": ""knowledge"", ""area"": ""source""}","본문: A세트 ¥5,900이 4인분(1인 약 ¥1,500)"
+pl_wv_f90f66b60c2bcd6d,sight,,90,,일본민가집락박물관,오사카 북부,"{""theme"": ""source"", ""stay_min"": ""knowledge"", ""name_ko"": ""knowledge"", ""area"": ""source""}",
