@@ -11,7 +11,7 @@
 - 문서 고치는 세부 규칙은 `00_INDEX.md`의 "문서 사용 규칙"이 기준이다. 옛 결정은 지우지 말고 "대체됨(D-xxx)"으로 바꾼다.
 
 ## 지금 할 일
-- **S1a ✅(2026-12-07):** 배포 주소 https://ai-travel-route.cacarun37.workers.dev 에서 핀 5개 1초 간격 확인. 남은 것: Cloud Run 지출 캡(spend cap 예산, Cloud Run 지원을 공식 문서로 확인 2026-12-07 — `참고자료/S0후_설계평가.md` d행 "캡 없음"은 낡은 내용). 민규가 콘솔에서 설정.
+- **S1a ✅(2026-12-07):** 배포 주소 https://ai-travel-route.cacarun37.workers.dev 에서 핀 5개 1초 간격 확인. Cloud Run 지출 캡도 설정됨(예산 및 한도 → 지출 한도, 프로젝트 ai-travel-route·Cloud Run만, 2026-12-07).
 - **다음: S1b — Claude가 별칭으로 몇 초 만에 첫 장소를 고르는지 안다.** 실제 Claude 호출(약 15회·약 $1)은 민규에게 먼저 묻고, 그 전에 민규가 Claude 월 한도를 올린다(`5_구현계획.md` S1b 줄).
 - 계약 정본은 이제 `backend/app/contract.py`(프론트 타입 `core/src/contract.ts`는 손으로 맞춤).
 - 조각 순서: S1a → S1b → S2a → S2b → S3 → S4 → S5. 각 조각은 끝까지 동작하게 만들고 다음으로 간다.
