@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 v3 — 메인페이지 2안(폼 먼저 + 지도 없는 예시 루트)</title>
+<style>
+:root{
+  --ink:#18212b; --muted:#5a6573; --line:#d5dce3; --bg:#ffffff; --surface:#f3f5f7;
+  --route:#1d5fbf; --route-soft:#e4edf9; --est:#c9661a; --est-text:#8f4410;
+  --sight-bg:#e2f0e6; --sight:#1e5b31; --food-bg:#fbe5de; --food:#8a2e14;
+  --cafe-bg:#efe6da; --cafe:#5e3d1c; --warn-bg:#fff1c2; --warn:#6b4e00;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;color:var(--ink);background:#e9ecef;line-height:1.5}
+.page{max-width:1040px;margin:0 auto;padding:20px 12px 60px}
+.page>h1{font-size:22px;margin:0 0 4px}
+.page>p{margin:0 0 6px;color:var(--muted);font-size:14px}
+.views{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;margin-top:20px}
+.view>h2{font-size:15px;margin:0 0 6px}
+.view>h2 small{font-weight:400;color:var(--muted);font-size:12px;margin-left:6px}
+.phone{width:375px;background:var(--bg);border:1px solid #c5ccd3;border-radius:22px;padding:18px 16px 22px;font-size:15px;position:relative}
+.phone::after{content:"↑ 모바일 첫 화면 끝(약 812px)";position:absolute;left:0;right:0;top:812px;border-top:2px dashed #b14ad0;color:#b14ad0;font-size:11px;text-align:right;padding-right:8px;pointer-events:none}
+.noann .phone::after{display:none}
+.desk{width:960px;background:var(--bg);border:1px solid #c5ccd3;border-radius:10px;padding:24px 32px 28px;font-size:15px}
+.num{font-variant-numeric:tabular-nums}
+/* 주석(설계 메모용, 실제 화면에는 없음) */
+.ann{position:relative;outline:2px dashed #b14ad0;outline-offset:4px;border-radius:6px}
+.ann::before{content:attr(data-n);position:absolute;top:-12px;right:-6px;background:#b14ad0;color:#fff;font-size:11px;padding:0 6px;border-radius:9px;line-height:18px;z-index:1}
+.noann .ann{outline:0}.noann .ann::before{display:none}
+
+/* 머리 */
+.brand{font-size:15px;font-weight:700;margin:0 0 14px;display:flex;justify-content:space-between;align-items:center}
+.brand a{font-size:13px;font-weight:400;color:var(--muted)}
+.hero h1{font-size:24px;line-height:1.3;margin:0 0 6px;letter-spacing:-.01em}
+.hero p{margin:0 0 14px;color:var(--muted);font-size:14px}
+/* 조건 칩: 누르면 폼만 채운다 */
+.plabel{font-size:13px;color:var(--muted);margin:0 0 6px}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.preset{border:1px solid #9aa5b1;border-radius:999px;padding:8px 13px;font-size:14px;min-height:44px;background:#fff;cursor:pointer;font:inherit;font-size:14px;color:var(--ink)}
+.preset:hover{border-color:var(--route)}
+.preset.on{border-color:var(--route);background:var(--route-soft);color:#123f80;font-weight:600}
+/* 줄인 폼 */
+.form{display:flex;flex-direction:column;gap:12px}
+fieldset.q{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+fieldset.q legend{font-size:17px;font-weight:700;padding:0;margin:0 0 8px}
+.date{border:1px solid #9aa5b1;border-radius:8px;padding:10px 12px;min-height:44px;font-weight:600}
+.seg{display:flex;border:1px solid #9aa5b1;border-radius:8px;overflow:hidden}
+.seg button{flex:1;text-align:center;padding:10px 4px;font:inherit;font-size:14px;min-height:44px;border:0;border-left:1px solid #9aa5b1;background:#fff;color:var(--ink);cursor:pointer}
+.seg button:first-child{border-left:0}
+.seg button.on{background:var(--ink);color:#fff;font-weight:600}
+.fchips{display:flex;gap:8px;flex-wrap:wrap}
+.fchip{border:1px solid #9aa5b1;border-radius:8px;padding:9px 12px;font:inherit;font-size:14px;min-height:44px;background:#fff;color:var(--ink);cursor:pointer}
+.fchip.on{background:var(--route-soft);border-color:var(--route);color:#123f80;font-weight:600}
+.fchip.on::before{content:"✓ "}
+details.more{border-top:1px solid var(--line);padding-top:10px}
+details.more summary{cursor:pointer;font-size:14px;color:var(--route);min-height:44px;display:flex;align-items:center}
+details.more p{font-size:13px;color:var(--muted);margin:6px 0 0}
+.turnstile{border:1px solid var(--line);border-radius:6px;height:65px;display:flex;align-items:center;padding:0 14px;font-size:13px;color:var(--muted);background:#fafafa;margin-top:4px}
+.primary{display:block;width:100%;background:var(--ink);color:#fff;text-align:center;padding:14px;border-radius:8px;font:inherit;font-weight:700;font-size:16px;border:0;cursor:pointer;margin-top:6px}
+.limit{font-size:12px;color:var(--muted);margin:6px 0 0;text-align:center}
+
+/* 예시 루트 */
+section.ex{border-top:1px solid var(--line);margin-top:26px;padding-top:20px}
+.ex h2,.how h2{font-size:19px;margin:0 0 4px}
+.ex .sub{font-size:13px;color:var(--muted);margin:0 0 12px}
+.tabs{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;font-size:13px;margin-bottom:12px}
+.tabs button{padding:6px 12px;border:0;background:#fff;font:inherit;font-size:13px;cursor:pointer;color:var(--ink);min-height:44px}
+.tabs button.on{background:var(--ink);color:#fff}
+.exhead{font-weight:700;margin:0 0 8px}
+.tl{margin:0;padding:0;list-style:none}
+.stop{display:grid;grid-template-columns:44px 28px 1fr;gap:0 8px;align-items:start}
+.stop .tm{font-size:13px;color:var(--muted);text-align:right;padding-top:4px}
+.rail{display:flex;justify-content:center}
+.leg{display:grid;grid-template-columns:44px 28px 1fr;gap:0 8px;min-height:26px}
+.leg .line{justify-self:center;width:4px;background:var(--route);border-radius:2px}
+.leg .what{font-size:12px;color:var(--muted);align-self:center}
+.stopno{width:28px;height:28px;border-radius:50%;background:#fff;border:3px solid var(--route);font-weight:800;font-size:13px;display:flex;align-items:center;justify-content:center;color:var(--route)}
+.startno{background:var(--ink);border-color:var(--ink);color:#fff;font-size:10px}
+.pname{font-weight:700;font-size:16px;line-height:1.3;padding-top:2px;display:inline-block}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;border-radius:3px;margin-left:4px;vertical-align:2px}
+.t-sight{background:var(--sight-bg);color:var(--sight)}.t-food{background:var(--food-bg);color:var(--food)}.t-cafe{background:var(--cafe-bg);color:var(--cafe)}
+.secondary{display:block;width:100%;margin-top:14px;background:#fff;border:1px solid var(--ink);color:var(--ink);text-align:center;padding:12px;border-radius:8px;font:inherit;font-weight:700;font-size:15px;cursor:pointer}
+.exnote{font-size:12px;color:var(--muted);margin:8px 0 0}
+
+/* 어떻게 만드나요 + 확인 범위 */
+section.how{border-top:1px solid var(--line);margin-top:26px;padding-top:20px}
+.how h3{font-size:15px;margin:14px 0 2px}
+.how p{margin:0;font-size:14px;color:#333}
+.inset{border-left:4px solid var(--line);padding:4px 0 4px 12px;margin-top:16px;font-size:14px}
+.inset b{display:block;margin-bottom:2px}
+footer.ft{border-top:1px solid var(--line);margin-top:26px;padding-top:12px;font-size:13px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap}
+footer.ft a{color:var(--muted)}
+
+/* 데스크톱 배치: 왼쪽 첫 화면(폼) · 오른쪽 예시 */
+.desk .top{display:grid;grid-template-columns:420px 1fr;gap:48px;align-items:start}
+.desk section.ex{border-top:0;margin-top:0;padding-top:0;border-left:1px solid var(--line);padding-left:40px}
+.desk .hero h1{font-size:30px}
+.desk section.how .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+
+.memo{margin-top:30px;background:#fff;border-radius:10px;padding:16px 20px;font-size:14px}
+.memo h2{font-size:17px;margin:0 0 8px}
+.memo table{border-collapse:collapse;width:100%}
+.memo td,.memo th{border-top:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.memo th{font-size:13px;color:var(--muted);font-weight:600}
+.toggle{font-size:13px;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>시안 v3 — 메인페이지 2안: 폼 먼저 + 지도 없는 예시 루트 [제안]</h1>
+  <p>근거: <code>설계/참고자료/메인페이지_설계조사_2026-12-07.md</code>(구조안 비교·판정), 블록별 레퍼런스: <code>메인페이지_디자인레퍼런스_2026-12-07.md</code>. 시각 방향은 D-048(노선도형 + 미니멀, 시스템 글꼴, 강조색 파랑 하나) 그대로입니다.</p>
+  <p>홈에는 지도가 없습니다(D-044 ②). 예시 루트의 장소 이름·머무는 시간은 우리 DB 값(2026-12-07 읽기 조회, 값은 <code>참고자료/메인페이지_조사노트_2026-12-07/db_example_places.md</code>, 머무는 시간은 S2b 추정값)이고, 순서는 Claude가 손으로 고른 예시입니다. 예시에는 구글 도보 시간을 넣지 않았습니다(구글 경로 결과는 저장 금지, D-025). 칩·탭·[조건 더 보기]는 눌러 볼 수 있습니다. 보라 점선과 글자(A~F)는 설계 메모용이며 실제 화면에는 없습니다.</p>
+  <label class="toggle"><input type="checkbox" id="annToggle" checked> 설계 메모(A~F) 보이기</label>
+
+  <div class="views" id="views">
+    <div class="view"><h2>데스크톱 960px — 먼저 만들 화면<small>V1 임시 결정 "웹(데스크톱) 먼저" · 왼쪽 폼 · 오른쪽 예시 (지금 결과 화면의 좌우 배치와 같은 틀)</small></h2><div class="desk" data-slot></div></div>
+    <div class="view"><h2>모바일 375px — 참고<small>좁은 화면에서 같은 블록이 쌓이는 순서 · 첫 화면은 폼까지, 예시는 스크롤 아래</small></h2><div class="phone" data-slot></div></div>
+  </div>
+
+  <div class="memo">
+    <h2>블록별 근거 (설계 메모)</h2>
+    <table>
+      <tr><th>블록</th><th>무엇</th><th>근거</th><th>기존 기능과 연결</th></tr>
+      <tr><td>A 첫 문장</td><td>무엇을 하는 곳인지 한 줄 + 로그인 없음·하루 15회 안내</td><td>NN/g 홈 5원칙(무엇을 하는 곳인지 바로), GOV.UK 시작 페이지(장식 없이 제목 크기로 위계) — 보고서 2-1, 레퍼런스 히어로</td><td>15회 상한은 서버 <code>DAILY_REC_CAP</code>와 같은 숫자</td></tr>
+      <tr><td>B 조건 칩</td><td>누르면 아래 폼 칸만 채움(바로 생성하지 않음)</td><td>Layla·Stippl의 입력 밑 예시 칩, NN/g 기본값 가이드 — 보고서 5절 "바로 가능"</td><td><code>RouteRequest</code>의 기존 칸(duration·start_point·themes)만 씀</td></tr>
+      <tr><td>C 줄인 폼</td><td>날짜·기간·출발·테마만 보이고 나머지는 [조건 더 보기]. 묶음 제목은 D-048 ② 질문형 큰 제목</td><td>점진적 공개(NN/g), Citymapper 두 칸 + 토글 — 보고서 4절</td><td>지금 ConditionForm 칸 그대로, 기본값 있음</td></tr>
+      <tr><td>D 예시 루트</td><td>노선도형 세로 줄, 탭 2개(난바 반나절·우메다 반나절), [이 조건으로 만들기]. 장소 값은 <code>참고자료/메인페이지_조사노트_2026-12-07/db_example_places.md</code></td><td>경쟁 서비스의 "미리 만든 일정 카드"(Layla·Stippl·Osaka Info 모델 코스), Yahoo!乗換案内 세로선·Tokyo Metro 번호 배지 — 보고서 2-2, 레퍼런스 예시 루트</td><td>버튼은 그 예시의 조건을 폼에 채우고 위로 올림 → 사용자가 [루트 만들기]. 결과 화면을 바로 열지 않음(구글 지도 링크 약관 3.2.3(e) 경계, 보고서 미확인 목록)</td></tr>
+      <tr><td>E 어떻게 만드나요</td><td>세 단계를 번호 없이 소제목으로</td><td>Metro NiNE 3문장 안내, 시각디자인 스킬 피할 것(의미 없는 01/02/03)</td><td>실제 파이프라인: SQL 필터 → Claude는 장소 고르기만(<code>pipeline.py</code>) → 영업 확인 → 순서는 코드가 이동 최단으로(<code>routing.py</code>). AI 소개는 위키보이지 발췌 있는 곳만, 나머지는 템플릿</td></tr>
+      <tr><td>F 확인 범위</td><td>무엇을 확인하고 무엇은 못 하는지</td><td>2차 정정: "영업시간 확인"은 과장. DB 읽기 조회(2026-12-07): 활성 124곳 중 요일 휴무 값이 있는 곳 1곳 → "휴무 확인"을 약속하지 않음</td><td><code>status.py</code> businessStatus(폐업·임시휴업), 1.2km 넘는 구간 "추정"(S4)</td></tr>
+    </table>
+  </div>
+</div>
+
+<template id="home">
+  <div class="brand"><span>AI 여행 루트</span></div>
+  <div class="top">
+    <div class="first">
+      <div class="hero ann" data-n="A">
+        <h1>오사카 하루 동선,<br>조건만 고르면 순서와 시간표로</h1>
+        <p>로그인 없이 몇 초 만에 만듭니다. 서비스 전체에서 하루 15번까지 만들 수 있어요.</p>
+      </div>
+      <div class="ann" data-n="B">
+        <p class="plabel">자주 고르는 조건으로 채우기</p>
+        <div class="presets">
+          <button class="preset" data-p="half,namba,food">난바 출발 반나절 맛집</button>
+          <button class="preset" data-p="full,umeda,sight">우메다 출발 하루 관광</button>
+          <button class="preset" data-p="half,namba,cafe,sight">카페 들르는 반나절</button>
+        </div>
+      </div>
+      <div class="form ann" data-n="C">
+        <fieldset class="q"><legend>언제, 얼마나 다니나요?</legend><span class="date num">12월 8일 (화)</span><div class="seg" data-f="duration"><button data-v="half">반나절</button><button data-v="full" class="on">하루</button></div></fieldset>
+        <fieldset class="q"><legend>어디서 출발하나요?</legend><div class="seg" data-f="start"><button data-v="namba" class="on">난바</button><button data-v="umeda">우메다</button></div></fieldset>
+        <fieldset class="q"><legend>무엇을 하고 싶나요?</legend><div class="fchips" data-f="themes"><button class="fchip on" data-v="sight">관광지</button><button class="fchip on" data-v="food">맛집</button><button class="fchip" data-v="cafe">카페</button></div></fieldset>
+        <details class="more"><summary>▸ 조건 더 보기 (출발 시각·예산·동행·덜 알려진 곳·하고 싶은 것)</summary><p>지금 조건 화면의 나머지 칸이 여기 접혀 있습니다. 모두 기본값이 있어 열지 않아도 만들 수 있습니다.</p></details>
+        <div class="turnstile">사람 확인(Turnstile) 자리 — 버튼 바로 위, 같은 폭</div>
+        <button class="primary">루트 만들기</button>
+      </div>
+    </div>
+
+    <section class="ex ann" data-n="D">
+      <h2>이렇게 나옵니다</h2>
+      <p class="sub">예시 루트입니다. 실제 결과는 고른 조건에 따라 달라집니다.</p>
+      <div class="tabs"><button class="on" data-ex="0">난바 출발 반나절</button><button data-ex="1">우메다 출발 반나절</button></div>
+      <div class="exbody" data-ex="0">
+        <p class="exhead">난바 출발 · 반나절 · 4곳</p>
+        <ol class="tl">
+          <li class="stop"><span class="tm">출발</span><span class="rail"><span class="stopno startno">출발</span></span><span class="pname">난바역</span></li>
+          <li class="leg"><span></span><span class="line"></span><span class="what">걸어서 이동 · 결과에서는 구간마다 도보 시간이 나옵니다</span></li>
+          <li class="stop"><span class="tm num">20분</span><span class="rail"><span class="stopno">1</span></span><span><span class="pname">난바 야사카 신사</span><span class="tag t-sight">관광지</span></span></li>
+          <li class="leg"><span></span><span class="line"></span><span></span></li>
+          <li class="stop"><span class="tm num">45분</span><span class="rail"><span class="stopno">2</span></span><span><span class="pname">센니치마에 도구야스지 상점가</span><span class="tag t-sight">관광지</span></span></li>
+          <li class="leg"><span></span><span class="line"></span><span></span></li>
+          <li class="stop"><span class="tm num">60분</span><span class="rail"><span class="stopno">3</span></span><span><span class="pname">쿠로몬시장</span><span class="tag t-food">맛집</span></span></li>
+          <li class="leg"><span></span><span class="line"></span><span></span></li>
+          <li class="stop"><span class="tm num">60분</span><span class="rail"><span class="stopno">4</span></span><span><span class="pname">도톤보리</span><span class="tag t-sight">관광지</span></span></li>
+        </ol>
+        <button class="secondary" data-fill="half,namba,sight,food">이 조건으로 만들기</button>
+      </div>
+      <div class="exbody" data-ex="1" hidden>
+        <p class="exhead">우메다 출발 · 반나절 · 4곳</p>
+        <ol class="tl">
+          <li class="stop"><span class="tm">출발</span><span class="rail"><span class="stopno startno">출발</span></span><span class="pname">우메다역</span></li>
+          <li class="leg"><span></span><span class="line"></span><span class="what">걸어서 이동 · 결과에서는 구간마다 도보 시간이 나옵니다</span></li>
+          <li class="stop"><span class="tm num">20분</span><span class="rail"><span class="stopno">1</span></span><span><span class="pname">츠유노텐 신사(오하츠텐진)</span><span class="tag t-sight">관광지</span></span></li>
+          <li class="leg"><span></span><span class="line"></span><span></span></li>
+          <li class="stop"><span class="tm num">20분</span><span class="rail"><span class="stopno">2</span></span><span><span class="pname">하나다코</span><span class="tag t-food">맛집</span></span></li>
+          <li class="leg"><span></span><span class="line"></span><span></span></li>
+          <li class="stop"><span class="tm num">90분</span><span class="rail"><span class="stopno">3</span></span><span><span class="pname">우메다 공중정원</span><span class="tag t-sight">관광지</span></span></li>
+          <li class="leg"><span></span><span class="line"></span><span></span></li>
+          <li class="stop"><span class="tm num">30분</span><span class="rail"><span class="stopno">4</span></span><span><span class="pname">헵파이브 관람차</span><span class="tag t-sight">관광지</span></span></li>
+        </ol>
+        <button class="secondary" data-fill="half,umeda,sight,food">이 조건으로 만들기</button>
+      </div>
+      <p class="exnote">왼쪽 숫자는 머무는 시간입니다. 버튼을 누르면 조건 칸이 채워지고, [루트 만들기]를 누르면 새로 만듭니다.</p>
+    </section>
+  </div>
+
+  <section class="how">
+    <div class="ann" data-n="E">
+      <h2>어떻게 만드나요</h2>
+      <div class="cols">
+        <div><h3>장소 목록에서 후보를 추립니다</h3><p>위키보이지·Overture·여행 커뮤니티 추천 지도에서 모은 장소 중 조건에 맞는 곳만 남깁니다.</p></div>
+        <div><h3>AI가 후보 중에서 고릅니다</h3><p>목록에 없는 곳은 넣지 않습니다. 위키보이지 글이 있는 곳은 그 글을 바탕으로 한 줄 소개를 씁니다.</p></div>
+        <div><h3>이동이 짧은 순서로 정리합니다</h3><p>폐업·임시휴업인 곳은 구글로 확인해 빼고, 가까운 구간은 구글 도보 경로로 시간을 잽니다.</p></div>
+      </div>
+    </div>
+    <div class="inset ann" data-n="F"><b>확인하지 못하는 것</b>요일 휴무와 영업시간은 아직 대부분 모릅니다. 출발 전에 가게 영업 여부를 확인해 주세요. 1.2km가 넘는 구간 시간은 추정입니다.</div>
+  </section>
+
+  <footer class="ft"><a href="#">출처·라이선스</a><a href="#">개인정보처리방침(L 조각에서 준비)</a><span>지도·도보 경로: Google</span></footer>
+</template>
+
+<script>
+const tpl = document.getElementById("home");
+document.querySelectorAll("[data-slot]").forEach(slot => slot.appendChild(tpl.content.cloneNode(true)));
+document.getElementById("annToggle").addEventListener("change", e => document.getElementById("views").classList.toggle("noann", !e.target.checked));
+
+// 칩·예시 버튼: 폼 칸만 채운다(바로 생성하지 않음)
+function fill(root, spec) {
+  const [duration, start, ...themes] = spec.split(",");
+  root.querySelectorAll('[data-f="duration"] button').forEach(b => b.classList.toggle("on", b.dataset.v === duration));
+  root.querySelectorAll('[data-f="start"] button').forEach(b => b.classList.toggle("on", b.dataset.v === start));
+  root.querySelectorAll('[data-f="themes"] button').forEach(b => b.classList.toggle("on", themes.includes(b.dataset.v)));
+}
+document.querySelectorAll("[data-slot]").forEach(root => {
+  root.querySelectorAll(".preset").forEach(p => p.addEventListener("click", () => {
+    root.querySelectorAll(".preset").forEach(x => x.classList.toggle("on", x === p));
+    fill(root, p.dataset.p);
+  }));
+  root.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+    b.parentElement.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b));
+    root.querySelectorAll(".preset").forEach(x => x.classList.remove("on"));
+  }));
+  root.querySelectorAll(".fchip").forEach(b => b.addEventListener("click", () => {
+    b.classList.toggle("on");
+    root.querySelectorAll(".preset").forEach(x => x.classList.remove("on"));
+  }));
+  root.querySelectorAll(".tabs button").forEach(t => t.addEventListener("click", () => {
+    root.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === t));
+    root.querySelectorAll(".exbody").forEach(x => x.hidden = x.dataset.ex !== t.dataset.ex);
+  }));
+  root.querySelectorAll("[data-fill]").forEach(b => b.addEventListener("click", () => {
+    fill(root, b.dataset.fill);
+    root.querySelectorAll(".preset").forEach(x => x.classList.remove("on"));
+    root.querySelector(".form").scrollIntoView({ block: "center" });
+  }));
+});
+</script>
+</body>
+</html>
