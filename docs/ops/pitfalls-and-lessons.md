@@ -40,3 +40,6 @@
 - 2026-12-07 · git_guard 훅이 명령 시작 전 staged 상태를 봐서, 문서 수정·add·commit을 한 명령에 묶으면 막힘 · 훅 검사 시점 · add와 commit을 나눠 실행(fix-review1 하위 세션 보고) · 이 커밋
 - 2026-12-07 · 프론트를 `VITE_API_BASE_URL` 없이 빌드·배포해 배포 사이트가 약 2분간 localhost:8000을 부름 · `web-vue/.env`에 그 값이 있다고 착각, 배포 전 번들 검사 안 함 · 빌드할 때 `VITE_API_BASE_URL`을 넘기고, 배포 전 `dist/assets/index-*.js`에 Cloud Run 주소가 있는지 grep · 이 커밋
 - 2026-12-07 · 위임 중 배포 뒤 "매일 작업은 예약 실행 뒤 확인"으로 남기고 턴을 끝냄(같은 실수 두 번째) · 확인할 방법(이미 승인된 예약 작업의 수동 실행, DB 읽기, 배포 화면 열기)이 있는데 미확인으로 넘김 · 위임 중에는 "미확인"으로 끝내기 전에 지금 할 수 있는 확인을 먼저 다 하고, 정말 막힌 것만 남긴다 · 이 커밋
+- 2026-12-07 · R2 하위 세션 워크트리가 main(8f0e453)이 아니라 S1a 시점 커밋(0f96662)에서 만들어짐(세션이 알아채고 main으로 fast-forward) · start_session이 고르는 기준 브랜치가 main이라는 가정 · brief에 "시작하면 `git log -1 main`과 HEAD가 같은지 확인, 다르면 커밋 전이면 `git merge --ff-only main`"을 넣는다(역할 문서 3절, r2-replace 보고) · 이 커밋
+- 2026-12-07 · 동시 세션이 8000·5173 포트를 겹쳐 씀 · 고정 포트 · 다른 포트에 띄울 때는 `ALLOWED_ORIGINS`·`VITE_API_BASE_URL`로 맞춘다(r2-replace 보고, CLAUDE.md 반영) · 이 커밋
+- 2026-12-07 · CLAUDE.md의 인라인 JSON curl 예시가 PowerShell에서 깨짐 · 셸마다 따옴표 규칙이 다름 · 명령 예시는 실제로 실행해 확인하고, PowerShell용은 `Invoke-RestMethod`나 `--data-binary @파일`로(r2-replace 보고) · 이 커밋
