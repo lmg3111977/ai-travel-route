@@ -13,7 +13,8 @@
 ## 지금 할 일
 - **S1a ✅(2026-12-07):** 배포 주소 https://ai-travel-route.cacarun37.workers.dev 에서 핀 5개 1초 간격 확인. Cloud Run 지출 캡도 설정됨(예산 및 한도 → 지출 한도, 프로젝트 ai-travel-route·Cloud Run만, 2026-12-07).
 - **S1b ✅(2026-12-07):** 실측 15회 약 $0.15, 장소 선택 모델 Haiku 5.5(D-041).
-- **다음: S2a** (`5_구현계획.md` S2a 줄과 "S2a 전 (필수)" 항목).
+- **S2a ✅(2026-12-07):** Supabase에 place 101·mymaps_row 48 적재(D-042 Overture 상한).
+- **다음: S2b** (`5_구현계획.md` S2b 줄과 "S2b 순서 바뀜(D-038)").
 - 계약 정본은 이제 `backend/app/contract.py`(프론트 타입 `core/src/contract.ts`는 손으로 맞춤).
 - 조각 순서: S1a → S1b → S2a → S2b → S3 → S4 → S5. 각 조각은 끝까지 동작하게 만들고 다음으로 간다.
 
@@ -31,7 +32,7 @@
 폴더 구조(5_구현계획 [제안]): `backend/`(app/, scripts/, tests/fixtures/) · `core/` · `web-vue/` · `web-react/`(4차) · `data/`(git 제외 원본) · `설계/` · `docs/`.
 
 ## 실행·검사 명령 (S1a에서 확정)
-- 백엔드: `cd backend` → `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt -r requirements-dev.txt` → `uvicorn app.main:app --reload --port 8000 --env-file .env`(`.env`는 이 옵션으로만 읽힘. 활성화가 막히면 `.venv\Scripts\python -m uvicorn …`) / 테스트 `pytest` (기본으로 `live` 제외. 실제 Claude 호출은 `pytest -m live`만. 이 PC는 pytest 기본 임시 폴더 권한이 없어 `tmp_path` 테스트가 실패하면 `--basetemp <임시 폴더>`를 붙인다) / S1b 첫 장소 측정 `.venv\Scripts\python scripts\measure_first_pick.py --fake`(실제는 `--live --runs 5` = 15회, 민규 승인 후)
+- 백엔드: `cd backend` → `python -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt -r requirements-dev.txt` → `uvicorn app.main:app --reload --port 8000 --env-file .env`(`.env`는 이 옵션으로만 읽힘. 활성화가 막히면 `.venv\Scripts\python -m uvicorn …`) / 테스트 `pytest` (기본으로 `live` 제외. 실제 Claude 호출은 `pytest -m live`만. 이 PC는 pytest 기본 임시 폴더 권한이 없어 `tmp_path` 테스트가 실패하면 `--basetemp <임시 폴더>`를 붙인다) / S1b 첫 장소 측정 `.venv\Scripts\python scripts\measure_first_pick.py --fake`(실제는 `--live --runs 5` = 15회, 민규 승인 후) / S2a 적재(`backend`에서, DB 변경이라 민규 승인 후): `.venv\Scripts\python -X utf8 scriptspply_schema.py` → `import_mymaps_kml.py` → `ingest_wikivoyage.py` → `ingest_overture.py`(각 `--dry-run`은 DB 없이 행 수만)
 - 스트림 확인(`backend`에서, PowerShell·bash 공통): `curl.exe -N -X POST http://localhost:8000/api/routes -H "Content-Type: application/json" --data-binary "@scripts/sample_request.json"` (빈 `{}`는 422)
 - core: `cd core` → `npm install` → `npm test`(vitest, 브라우저 없이) / `npx tsc --noEmit`
 - 프론트: `cd web-vue` → `npm install` → `npm run dev`(http://localhost:5173, `VITE_API_BASE_URL`이 비면 localhost:8000) / `npm run build`(vue-tsc 포함)
