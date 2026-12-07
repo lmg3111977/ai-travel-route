@@ -9,6 +9,7 @@ Vue 3 + Vite 화면. 화면과 무관한 로직은 모두 `core/`(`@ai-travel/co
 |---|---|---|
 | `main.ts` | 앱 시작, 예상 못 한 오류 안내(L2): `app.config.errorHandler`·`window` `error`(이 사이트 스크립트만)·`unhandledrejection`(스택에 이 사이트 주소가 있는 Error만) → Vue 밖에 안내 띠 한 번 + 콘솔 기록(서버로 안 보냄) | `CRASH_NOTICE`·`isOwnScriptError`·`isOwnRejection`(notices) |
 | `App.vue` | 도시 목록, 스트림 열기(Turnstile 토큰 포함), 이벤트마다 상태 갱신, 화면 전환(조건 → 대기 → 결과), 결과 화면 지도(기본 정적 이미지, [상세 지도 보기] 때만 라이브 지도, D-044), 스트림 전 거절(403·429) 본문 읽기, 조건 완화 적용, [다시 추천](본 장소를 sessionStorage에 모아 `exclude_ids`로)·[다른 곳으로 바꾸기](`/api/routes/replace`, 늦게 온 옛 응답은 버림)·본 장소 초기화, `/attributions` 경로 나누기(라우터 없음) | `fetchCities`, `defaultTripDate`, `streamRoute`(+ `HttpError`·`StreamEndedError`), `initialRouteState`·`reduceRoute`(route-reducer), `staticMapUrl`(static-map), `createMapRenderer`·`drawState`, `ErrorBody`·`ErrorCode`·`RelaxSuggestion`, `addSeen`·`loadSeen`·`saveSeen`·`replaceRoute`·`applyReplace`·`replaceErrorText`(replace) |
+| `StaticMap.vue` | 결과 화면 정적 지도 이미지의 확대·축소·이동(D-049): 같은 이미지를 CSS transform으로만 키움(구글 재요청 없음). 휠(커서 기준)·핀치·더블클릭·+/− 버튼, 포인터 드래그(드러난 곳은 회색 배경), 배율·위치가 바뀌면 [위치 초기화](누르면 배율 1·위치 0). 더블클릭 2배·버튼 1.5배(틀 가운데 기준)는 컴포넌트 값 | `zoomAt`·`panBy`·`pinchStep`·`wheelFactor`·`isInitialView`·`INITIAL_VIEW`·`Point`(map-zoom) |
 | `ConditionForm.vue` | 조건 입력(날짜·기간·출발 시각·지점·칩), 자유 입력 1줄 "하고 싶은 것"(선택, 글자 수 카운터·`maxlength`, [다시 추천] 때도 같은 값을 보냄) | `minTripDate`, `maxTripDate`, `clampStartTime`, `latestStartTime`, `NOTE_MAX`, `RouteRequest`·`City`·`Theme` |
 | `WaitingPanel.vue` | 단계 표시, 핀이 오는 대로 장소 목록, 오류·거절 안내(`NoticeBox`), 빠진 장소 | `STAGES`, `stageLabel`, `RouteState`, `RelaxForm` |
 | `NoticeBox.vue` | 오류·거절 안내: 한도 초과(429 종류별 문구, 구글 한도는 hint로 구분)·사람 확인 실패(403)·후보 부족이면 조건 완화 버튼 | `errorNotice`(`Notice`), `relaxSuggestions` |
@@ -18,7 +19,8 @@ Vue 3 + Vite 화면. 화면과 무관한 로직은 모두 `core/`(`@ai-travel/co
 
 - 상태는 `reduceRoute`가 만든 `RouteState` 하나다. 컴포넌트는 그것을 읽기만 한다.
 - 지도(D-044): 지도 칸은 결과 화면에만 있다(조건·대기 화면은 지도 없음, 페이지를 열기만 해서는 Maps JS 요청 0).
-  - 기본은 `staticMapUrl(state, 출발 지점, { key })`가 만든 구글 Maps Static API 이미지 1장(출발 S·방문 순서 1~7 핀, 지점 사이 직선: 도보 파랑·`transit_est` 주황, POI 숨김). 결과 상태가 바뀌면(바꾸기) 주소를 다시 만든다. 브라우저 키가 없거나 이미지가 실패하면 이미지 없이 [상세 지도 보기] 버튼만 가운데에 보인다.
+  - 기본은 `staticMapUrl(state, 출발 지점, { key })`가 만든 구글 Maps Static API 이미지 1장(출발 S·방문 순서 1~7 핀, 지점 사이 직선: 도보 파랑·`transit_est` 주황, POI 숨김). 결과 상태가 바뀌면(바꾸기) 주소를 다시 만든다.
+  - 정적 이미지는 `StaticMap.vue`로 확대(1~4배)·이동한다(D-049). 틀 크기는 그대로이고 이미지 transform만 바뀐다(이동 범위 제한 없음, 드러난 곳은 회색). 계산은 `transform-origin: 0 0`이 전제이고, 이 스타일과 `touch-action: none`(정적 이미지 틀 위 터치는 페이지를 스크롤하지 않음)은 `App.vue`의 `.static-map`·`.zoom-ctl`·`.zoom-reset`에 있다(React로 옮길 때 같이 옮긴다). 이미지 주소가 바뀌면(새 결과·바꾸기) 배율 1·위치 0으로 돌아간다. 브라우저 키가 없거나 이미지가 실패하면 이미지 없이 [상세 지도 보기] 버튼만 가운데에 보인다.
   - [상세 지도 보기]를 처음 누를 때만 `createMapRenderer`가 Maps JS를 불러오고 `drawState`로 도보 실선·추정 점선을 그린다. 바꾸기 뒤에도 `drawState`. 라이브 → 정적 되돌리기 버튼은 없다.
   - 새 추천([다시 추천] 포함)은 늘 정적 지도로 시작하고, 대기 중에는 라이브 지도에 그리지 않는다(이미 불러온 Maps JS는 다시 받지 않음).
   - 정적 이미지 `<img>`는 결과 화면에서만 만든다. 숨은 칸의 이미지도 브라우저가 받아 와서, 대기 중에 만들면 장소마다 이미지 요청(과금)이 생긴다.

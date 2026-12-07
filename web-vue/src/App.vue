@@ -10,6 +10,7 @@ import WaitingPanel from "./WaitingPanel.vue";
 import ResultPanel from "./ResultPanel.vue";
 import TurnstileBox from "./TurnstileBox.vue";
 import AttributionsPage from "./AttributionsPage.vue";
+import StaticMap from "./StaticMap.vue";
 
 const NAMBA = { lat: 34.6662, lng: 135.5013 };
 const START_KO = { namba: "난바", umeda: "우메다" } as const;
@@ -215,8 +216,8 @@ async function run(excludeIds: string[] = []) {
       <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a></footer>
     </section>
     <div v-show="showMap" class="map-wrap" data-testid="map-area">
-      <img v-if="!liveMap && staticSrc && !staticFailed" class="static-map" data-testid="static-map" :src="staticSrc"
-           alt="루트 지도: 출발 S, 방문 순서대로 번호 핀" @error="staticFailed = true">
+      <StaticMap v-if="!liveMap && staticSrc && !staticFailed" :src="staticSrc"
+                 alt="루트 지도: 출발 S, 방문 순서대로 번호 핀" @error="staticFailed = true" />
       <div v-show="liveMap" ref="mapEl" class="map" />
       <button v-if="!liveMap" type="button" class="primary live-btn" :class="{ alone: !staticSrc || staticFailed }"
               data-testid="live-map" @click="openLiveMap">상세 지도 보기</button>
@@ -294,7 +295,13 @@ html, body, #app { margin: 0; height: 100%; font-family: system-ui, sans-serif; 
 .notice-txt p { margin: 2px 0; }
 .map-wrap { flex: 1; position: relative; }
 .map { position: absolute; inset: 0; }
-.static-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #f1f3f4; }
+.static-map { position: absolute; inset: 0; overflow: hidden; background: #f1f3f4; touch-action: none; cursor: grab; user-select: none; }
+.static-map:active { cursor: grabbing; }
+.static-map img { width: 100%; height: 100%; object-fit: contain; transform-origin: 0 0; pointer-events: none; }
+.zoom-ctl { position: absolute; left: 12px; bottom: 24px; display: flex; flex-direction: column; box-shadow: 0 1px 4px #0004; border-radius: 6px; overflow: hidden; }
+.zoom-ctl button { width: 36px; height: 36px; border: 0; background: #fff; font-size: 20px; cursor: pointer; }
+.zoom-ctl button + button { border-top: 1px solid #e3e3e3; }
+.zoom-reset { position: absolute; right: 12px; top: 8px; padding: 6px 12px; border: 0; border-radius: 6px; background: #fff; box-shadow: 0 1px 4px #0004; font-size: 13px; cursor: pointer; }
 .live-btn { position: absolute; right: 12px; bottom: 24px; box-shadow: 0 1px 4px #0004; }
 .live-btn.alone { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
 .panel.solo { width: 100%; max-width: 480px; margin: 0 auto; }
