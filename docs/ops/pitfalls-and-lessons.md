@@ -50,3 +50,4 @@
 - 2026-12-07 · 파이썬 heredoc 치환에서 `\n`이 실제 줄바꿈이 되는 사고, git_guard는 코드·문서를 나눠 커밋하면 첫 커밋을 막음 · 셸 인용 규칙·훅 검사 시점 · 여러 줄 치환은 Edit 도구로, 코드와 관련 문서는 같은 커밋으로(r3-note 보고) · 이 커밋
 - 2026-12-07 · L2 가동 확인을 Git Bash에서 `gcloud monitoring uptime create --path=/api/health/deep`로 만들었더니 경로가 `/C:/Program Files/Git/api/health/deep`로 바뀌어 404(curl 200만 보고 넘어갈 뻔) · Git Bash(MSYS)가 `/`로 시작하는 인자를 윈도 경로로 바꿈, `MSYS_NO_PATHCONV=1`은 gcloud 실행 자체를 깨뜨림 · `/`로 시작하는 값을 넘기는 gcloud 명령은 PowerShell로 돌리고, 클라우드 설정은 만든 뒤 `describe`로 저장된 값과 실제 요청 로그를 확인한다
 - 2026-12-07 · 여러 세션이 같은 결정기록에 동시에 새 번호를 붙여 D-047이 겹침(다른 세션 미커밋 D-046·D-048도 작업 트리에 있었음) · 다음 번호를 HEAD만 보고 정함 · 새 결정 번호는 `grep '^## D-' 설계/결정기록.md`(작업 트리)로 가장 큰 번호를 보고 정하고, 커밋 전에 다시 확인한다
+- 2026-12-07 · Windows에서 Python 텍스트 모드(open(..., "w"))로 문서를 다시 쓰면 줄바꿈이 전부 CRLF로 바뀌어 결정기록 커밋 diff가 600줄이 됨 · 읽고 쓰기를 텍스트 모드로 함 · 문서 일부를 스크립트로 고칠 때는 바이트 모드(rb/wb)나 newline=""로 쓰고, 커밋 전 `git diff --cached --stat`에서 고친 줄 수가 예상과 맞는지 본다
