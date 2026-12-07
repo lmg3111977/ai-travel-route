@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { INITIAL_VIEW, MAX_ZOOM, isInitialView, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
 
-describe("map-zoom (D-047 정적 지도 확대·이동)", () => {
+describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
   it("초기 상태는 배율 1·위치 0", () => {
     expect(INITIAL_VIEW).toEqual({ scale: 1, x: 0, y: 0 });
     expect(isInitialView(INITIAL_VIEW)).toBe(true);

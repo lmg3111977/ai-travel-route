@@ -1,5 +1,5 @@
 /**
- * 결과 화면 정적 지도 이미지의 확대·이동 계산(D-047). 같은 이미지를 CSS transform으로만 키운다(구글 재요청 없음).
+ * 결과 화면 정적 지도 이미지의 확대·이동 계산(D-049). 같은 이미지를 CSS transform으로만 키운다(구글 재요청 없음).
  * 화면 좌표 = (x, y) + scale × 이미지 좌표. CSS는 `transform-origin: 0 0; transform: translate(x, y) scale(scale)`.
  */
 export type ZoomView = { scale: number; x: number; y: number };

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// D-047: 정적 지도 이미지를 CSS transform으로 확대·축소·이동한다(구글 재요청 없음). 계산은 core map-zoom.
+// D-049: 정적 지도 이미지를 CSS transform으로 확대·축소·이동한다(구글 재요청 없음). 계산은 core map-zoom.
 import { computed, ref, watch } from "vue";
 import { INITIAL_VIEW, isInitialView, panBy, pinchStep, wheelFactor, zoomAt, type Point } from "@ai-travel/core";
 
