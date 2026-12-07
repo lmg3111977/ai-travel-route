@@ -42,7 +42,7 @@ def _dedupe(v: list[str]) -> list[str]:
 
 
 NOTE_MAX = 80  # R3 자유 입력 1줄(정리한 뒤 글자 수)
-_URL_RE = re.compile(r"(?:https?://|www\.)\S*", re.IGNORECASE)
+_URL_RE = re.compile(r"(?:https?://|(?<![A-Za-z0-9])www\.)\S*", re.IGNORECASE)
 
 
 def clean_note(v: str | None) -> str | None:
@@ -76,7 +76,7 @@ class RouteRequest(BaseModel):
     # R2a: 이미 본 장소(브라우저 메모리에만 있음, D-018). 추천 필터에서 뺀다. rec_log에는 개수만 남긴다
     exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
     # R3: 자유 입력 1줄(선호). 프롬프트에는 지시가 아닌 데이터 블록으로만 넣고, rec_log에는 길이만 남긴다
-    note: str | None = None
+    note: str | None = Field(default=None, max_length=NOTE_MAX * 5)  # 정리 전 상한: 큰 입력은 정리 전에 거절
 
     _clean_note = field_validator("note")(clean_note)
 
