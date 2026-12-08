@@ -8,5 +8,19 @@
       "Read(./**/.env.production)",
       "Read(./**/.env.development)"
     ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"$CLAUDE_PROJECT_DIR/.claude/hooks/after_compact.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }
