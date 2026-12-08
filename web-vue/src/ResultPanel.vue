@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
+import { DISCLAIMER, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
 
 const props = defineProps<{
   state: RouteState; startTime: string; startLabel: string; changedId: string | null;
@@ -110,6 +110,7 @@ function legText(l: Leg) {
     <p v-if="seenCount" class="note" data-testid="seen-count">본 장소 {{ seenCount }}곳은 빼고 추천해요 ·
       <button type="button" class="linklike" data-testid="reset-seen" @click="$emit('resetSeen')">본 장소 초기화</button></p>
 
+    <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>
     <p class="sources" data-testid="sources">
       장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
       지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 주로 가까운 역 위치(<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>)로 어림한 값이라 "추정"으로 표시해요.

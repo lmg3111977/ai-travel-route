@@ -71,3 +71,36 @@ it("조건 화면에서 루트 만들기를 누르면 결과 화면에 방문 �
   expect(cards[0].text()).toContain("강을 따라 간판이 늘어선 거리");
   expect(wrapper.findAll('[data-testid="leg"]')).toHaveLength(2);
 });
+
+it("결과 화면에 AI 면책 한 줄이 보인다", async () => {
+  wrapper = mount(App, { attachTo: document.body });
+  const submit = wrapper.get('[data-testid="submit"]');
+  await vi.waitFor(() => expect(submit.attributes("disabled")).toBeUndefined());
+  await wrapper.get("form").trigger("submit");
+  await vi.waitFor(() => expect(wrapper!.find('[data-testid="result"]').exists()).toBe(true));
+  expect(wrapper.get('[data-testid="disclaimer"]').text())
+    .toBe("추천과 소개는 AI가 만들어 틀릴 수 있어요. 방문 전 영업 여부와 경로를 직접 확인해 주세요.");
+});
+
+it("아래쪽에 개인정보처리방침·이용약관 링크가 있다", () => {
+  wrapper = mount(App, { attachTo: document.body });
+  expect(wrapper.get('[data-testid="privacy-link"]').attributes("href")).toBe("/privacy");
+  expect(wrapper.get('[data-testid="terms-link"]').attributes("href")).toBe("/terms");
+});
+
+it.each([
+  ["/privacy", "개인정보처리방침", ["AI 여행 루트 운영자", "contact@example.com", "Voyage AI", "Anthropic", "국외 이전"]],
+  ["/terms", "이용약관", ["AI 여행 루트 운영자", "contact@example.com", "책임의 한계"]],
+])("%s 화면이 열리고 핵심 문구가 보인다", async (path, title, words) => {
+  history.pushState({}, "", path);
+  try {
+    wrapper = mount(App, { attachTo: document.body });
+    const page = wrapper.get('[data-testid="legal"]');
+    expect(page.get("h2").text()).toContain(title);
+    for (const w of words) expect(page.text()).toContain(w);
+    expect(page.findAll("h3").length).toBeGreaterThan(5); // 조·절 제목이 마크다운에서 나뉘어 나온다
+    expect(wrapper.find('[data-testid="condition-form"], form').exists()).toBe(false);
+  } finally {
+    history.pushState({}, "", "/");
+  }
+});
