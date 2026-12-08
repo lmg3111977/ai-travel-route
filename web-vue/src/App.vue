@@ -3,13 +3,14 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import {
   addSeen, applyReplace, errorNotice, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type LatLng, type MapFocus, type RouteRequest,
+  type LatLng, type MapFocus, type RouteRequest, LEGAL_DOCS, type LegalPath,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
 import ResultPanel from "./ResultPanel.vue";
 import TurnstileBox from "./TurnstileBox.vue";
 import AttributionsPage from "./AttributionsPage.vue";
+import LegalPage from "./LegalPage.vue";
 import StaticMap from "./StaticMap.vue";
 
 const NAMBA = { lat: 34.6662, lng: 135.5013 };
@@ -19,8 +20,10 @@ const env = import.meta.env;
 const apiBase = env.VITE_API_BASE_URL || (env.DEV ? "http://localhost:8000" : "");
 // 비면 위젯 없이 보낸다(로컬 백엔드는 TURNSTILE_SECRET이 비면 검사를 건너뜀). 배포 빌드는 꼭 넣는다.
 const siteKey = env.VITE_TURNSTILE_SITE_KEY || "";
-// 라우터 없이 경로 하나만 나눈다(Workers not_found_handling=single-page-application이 /attributions도 index.html로 보냄)
-const isAttributions = location.pathname.replace(/\/+$/, "") === "/attributions";
+// 라우터 없이 경로만 나눈다(Workers not_found_handling=single-page-application이 /attributions·/privacy·/terms도 index.html로 보냄)
+const path = location.pathname.replace(/\/+$/, "");
+const legalPath = Object.hasOwn(LEGAL_DOCS, path) ? (path as LegalPath) : null;
+const isTextPage = path === "/attributions" || !!legalPath; // 글만 있는 화면(출처·방침·약관): 지도·도시 목록을 안 씀
 
 const mapEl = ref<HTMLElement>();
 const mapNote = ref("");
@@ -57,7 +60,7 @@ let authFailed = false;
 let mapLoading: Promise<void> | undefined; // Maps JS는 [상세 지도 보기]를 처음 누를 때 한 번만 불러온다(D-044 ③)
 const lastStart = ref<LatLng | null>(null); // 지금 보여 주는 결과의 출발 좌표
 // D-044: 지도 영역은 결과 화면에만. 기본은 정적 이미지, [상세 지도 보기] 뒤에만 라이브 지도
-const showMap = computed(() => !isAttributions && screen.value === "waiting" && state.value.phase === "done");
+const showMap = computed(() => !isTextPage && screen.value === "waiting" && state.value.phase === "done");
 const liveMap = ref(false);
 const staticFailed = ref(false);
 // 결과 화면에서만 만든다: 숨은 지도 칸의 <img>도 브라우저가 받아 와서, 대기 중 장소마다 이미지 요청이 생긴다
@@ -115,7 +118,7 @@ async function openLiveMap() {
 }
 
 onMounted(async () => {
-  if (isAttributions) return;
+  if (isTextPage) return;
   if (!apiBase) {
     loadError.value = "VITE_API_BASE_URL이 비어 있습니다(web-vue/.env 확인).";
     return;
@@ -217,9 +220,10 @@ async function run(excludeIds: string[] = []) {
 
 <template>
   <main class="layout" @click="onLayoutClick">
-    <section class="panel" :class="{ wide: isAttributions, solo: !isAttributions && !showMap }">
+    <section class="panel" :class="{ wide: isTextPage, solo: !isTextPage && !showMap }">
       <h1><a href="/" class="home">AI 여행 루트</a></h1>
-      <AttributionsPage v-if="isAttributions" />
+      <LegalPage v-if="legalPath" :path="legalPath" />
+      <AttributionsPage v-else-if="isTextPage" />
       <template v-else>
         <p v-if="loadError" class="band" role="alert">{{ loadError }}</p>
         <template v-if="screen === 'form'">
@@ -236,7 +240,9 @@ async function run(excludeIds: string[] = []) {
                       @back="screen = 'form'" @relax="applyRelax" @reset-again="again(true)" @retry="again()" />
         <TurnstileBox v-if="siteKey && canAgain" v-model="token" :site-key="siteKey" />
       </template>
-      <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a></footer>
+      <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
+        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a> ·
+        <a href="/terms" data-testid="terms-link">이용약관</a></footer>
     </section>
     <div v-show="showMap" class="map-wrap" data-testid="map-area">
       <StaticMap v-if="!liveMap && staticSrc && !staticFailed" :src="staticSrc"
@@ -381,6 +387,11 @@ a { color: var(--color-route); }
 .notice-txt p { margin: var(--space-xxs) 0; }
 .sources { font-size: var(--font-size-xs); color: var(--color-muted); line-height: 1.5; margin-top: var(--space-lg); }
 .footer { margin-top: var(--space-lg); font-size: var(--font-size-xs); }
+/* 방침·약관(L5): 출처 페이지 모양 + 표. 표는 좁은 화면에서 표 안에서만 가로로 밀린다. */
+.table-wrap { overflow-x: auto; margin: var(--space-xs) 0; }
+.legal table { border-collapse: collapse; font-size: var(--font-size-sm); line-height: 1.5; min-width: 100%; }
+.legal th, .legal td { border: 1px solid var(--color-line); padding: var(--space-xxs) var(--space-xs); text-align: left; vertical-align: top; min-width: 6em; }
+.legal th { background: var(--color-surface); white-space: nowrap; }
 .panel.wide { width: 100%; max-width: 760px; margin: 0 auto; border: 0; }
 .panel.solo { width: 100%; max-width: 480px; margin: 0 auto; border: 0; }
 
