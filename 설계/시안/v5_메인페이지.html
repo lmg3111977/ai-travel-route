@@ -264,14 +264,29 @@ function dateSeg(onDone) {
   const o = document.createElement("div"); o.className = "opt other";
   o.innerHTML = `<span class="b" id="dLab">다른 날짜</span>
     <span class="dseg" role="group" aria-labelledby="dLab">
-      <input class="y num" aria-label="연도" placeholder="연도" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"><span class="sep" aria-hidden="true">-</span>
-      <input class="num" aria-label="월" placeholder="월" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off"><span class="sep" aria-hidden="true">-</span>
-      <input class="num" aria-label="일" placeholder="일" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off">
+      <input class="y num" aria-label="연도" placeholder="연도" inputmode="numeric" pattern="[0-9]*" autocomplete="off"><span class="sep" aria-hidden="true">-</span>
+      <input class="num" aria-label="월" placeholder="월" inputmode="numeric" pattern="[0-9]*" autocomplete="off"><span class="sep" aria-hidden="true">-</span>
+      <input class="num" aria-label="일" placeholder="일" inputmode="numeric" pattern="[0-9]*" autocomplete="off">
     </span><span class="derr" id="dErr" role="alert"></span>`;
   const [y, m, dd] = o.querySelectorAll("input"), segs = [y, m, dd], err = o.querySelector("#dErr");
   segs.forEach(s => s.setAttribute("aria-describedby", "dErr"));
   const to = (s, end) => { s.focus(); const n = end ? s.value.length : 0; s.setSelectionRange(n, n); };
+  const LEN = [4, 2, 2]; // maxlength를 쓰지 않음: 한 번에 여러 숫자가 들어오면(빠른 입력·자동 채움) 넘친 숫자를 버리기 때문
   const pad = s => { if (s.value.length === 1) s.value = "0" + s.value; };
+  // 숫자 묶음을 칸 k부터 순서대로 채우고, 찬 칸은 넘김. 월 2~9·일 4~9는 첫 숫자만으로 0을 붙여 끝냄. 초점은 같은 이벤트 안에서 옮김
+  function flow(k, digits) {
+    let i = k;
+    while (i < 3) {
+      let cur = segs[i].value, added = false;
+      while (digits && cur.length < LEN[i]) {
+        const c = digits[0]; digits = digits.slice(1); cur += c; added = true;
+        if (cur.length === 1 && ((i === 1 && +c >= 2) || (i === 2 && +c >= 4))) cur = "0" + c;
+      }
+      segs[i].value = cur;
+      if (cur.length === LEN[i] && i < 2 && (digits || added)) i++; else break;
+    }
+    to(segs[i], true);
+  }
   function check() {
     if (y.value.length < 4 || m.value.length < 2 || dd.value.length < 2) { err.textContent = ""; return; }
     const Y = +y.value, M = +m.value, D = +dd.value, d = new Date(Y, M - 1, D);
@@ -279,17 +294,17 @@ function dateSeg(onDone) {
     if (d < dMin || d > dMax) { err.textContent = `${ymd(dMin)}부터 ${ymd(dMax)}까지 고를 수 있어요.`; return; }
     err.textContent = ""; onDone(d);
   }
-  function fill(text) { // 붙여넣기 "2026-12-10"·"2026.12.10"·"20261210"
-    const t = text.trim().match(/^(\d{4})\D?(\d{1,2})\D?(\d{1,2})$/); if (!t) return false;
-    y.value = t[1]; m.value = t[2].padStart(2, "0"); dd.value = t[3].padStart(2, "0"); to(dd, true); check(); return true;
+  function fill(text) { // 붙여넣기 "2026-12-10"·"2026.12.10"·"2026 12 10"·숫자만 "20261210"
+    const t = text.trim(), parts = t.match(/^(\d{4})\D(\d{1,2})\D(\d{1,2})$/);
+    if (parts) { y.value = parts[1]; m.value = parts[2].padStart(2, "0"); dd.value = parts[3].padStart(2, "0"); to(dd, true); check(); return true; }
+    if (!/^\d{5,8}$/.test(t)) return false;
+    segs.forEach(s => { s.value = ""; }); flow(0, t); check(); return true;
   }
   segs.forEach((s, k) => {
-    s.addEventListener("input", () => {
-      s.value = s.value.replace(/\D/g, "");
-      const v = s.value, next = segs[k + 1];
-      if (s === m && v.length === 1 && +v >= 2) pad(s);       // 월 2~9는 한 자리로 끝
-      if (s === dd && v.length === 1 && +v >= 4) pad(s);      // 일 4~9는 한 자리로 끝
-      if (s.value.length === s.maxLength && next) to(next, false);
+    s.addEventListener("input", e => {
+      if (e.inputType && e.inputType.startsWith("delete")) { s.value = s.value.replace(/\D/g, ""); check(); return; } // 지우기는 커서를 옮기지 않음
+      const digits = s.value.replace(/\D/g, ""); s.value = "";
+      flow(k, digits);
       check();
     });
     s.addEventListener("keydown", e => {
@@ -302,7 +317,7 @@ function dateSeg(onDone) {
     });
     s.addEventListener("paste", e => { if (fill(e.clipboardData.getData("text"))) e.preventDefault(); });
   });
-  o.addEventListener("click", e => { if (e.target.tagName !== "INPUT") to(segs.find(s => s.value.length < s.maxLength) || dd, true); });
+  o.addEventListener("click", e => { if (e.target.tagName !== "INPUT") to(segs.find((s, k) => s.value.length < LEN[k]) || dd, true); });
   return o;
 }
 function body(i) {
