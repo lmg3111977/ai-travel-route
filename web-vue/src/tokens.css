@@ -4,6 +4,7 @@
   --color-muted: #5a6573;
   --color-line: #d5dce3;
   --color-line-strong: #9aa5b1;
+  --color-line-input: #848f9b;
   --color-bg: #ffffff;
   --color-surface: #f3f5f7;
   --color-on-dark: #ffffff;
@@ -35,6 +36,7 @@
   --font-size-lg: 16px;
   --font-size-xl: 18px;
   --font-size-xxl: 22px;
+  --font-size-display: 28px;
   --space-xxs: 2px;
   --space-xs: 4px;
   --space-sm: 8px;
@@ -51,4 +53,5 @@
   --size-time-col: 52px;
   --size-rail: 32px;
   --size-line: 4px;
+  --size-col: 640px;
 }

@@ -3,6 +3,7 @@ export * from "./sse-client";
 export * from "./map-renderer";
 export * from "./route-state";
 export * from "./conditions";
+export * from "./date-input";
 export * from "./timeline";
 export * from "./notices";
 export * from "./turnstile";

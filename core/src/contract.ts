@@ -2,6 +2,7 @@
 
 export type Theme = "sight" | "food" | "cafe";
 export type Badge = "community_pick" | "lesser_known";
+export type Companion = "solo" | "friends" | "couple" | "family";
 
 export interface RouteRequest {
   city?: "osaka";
@@ -10,7 +11,8 @@ export interface RouteRequest {
   start_time?: string; // HH:MM, 기본 10:00
   start_point: "namba" | "umeda";
   budget: "low" | "mid" | "high";
-  companion: "solo" | "friends" | "couple" | "family";
+  // 메인페이지(D-055): 입력 문장이 있고 동행을 고르지 않았으면 비워 보낸다(conditions.ts companionFor). 비면 서버가 프롬프트 조건에서 뺀다
+  companion?: Companion | null;
   themes: Theme[];
   lesser_known: "low" | "mid" | "high";
   seed?: number | null; // 0 이상 2^31 미만 정수(rec_log.seed int4)

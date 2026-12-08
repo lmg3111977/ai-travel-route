@@ -193,3 +193,21 @@ def test_pipeline_uses_template_when_ai_intro_echoes_note():
     ev = run(req(note=note), services(llm_obj=fake))
     intros = [e for e in ev if e.type == "intro"]
     assert intros and all(i.basis == "template" for i in intros)
+
+
+# --- 동행 충돌(메인페이지 구현): 동행을 비워 보내면 조건에서 뺀다 ---------------
+
+def test_companion_missing_or_null_is_none():
+    base = {k: v for k, v in VALID.items() if k != "companion"}
+    assert RouteRequest(**base).companion is None
+    assert RouteRequest(**base, companion=None).companion is None
+    with pytest.raises(ValidationError):
+        RouteRequest(**base, companion="pets")
+
+
+def test_prompt_without_companion_drops_only_that_key():
+    base = {k: v for k, v in VALID.items() if k != "companion"}
+    r = RouteRequest(**base, note="가족과 천천히")
+    first = llm.build_user_prompt(CANDS, r).splitlines()[0]
+    assert first == ('조건: {"duration": "full", "start_point": "namba", "start_time": "10:00", "budget": "mid", '
+                     '"themes": ["sight"], "lesser_known": "mid"}')

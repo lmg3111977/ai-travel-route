@@ -4,10 +4,10 @@ import { STAGES, stageLabel, type CapKind, type ErrorCode, type RelaxForm, type 
 import NoticeBox from "./NoticeBox.vue";
 
 const props = defineProps<{
-  state: RouteState; connError: string; refusal: { code: ErrorCode; hint: string; cap?: CapKind | null } | null; form: RelaxForm;
+  state: RouteState; connError: { title: string; detail: string } | null; refusal: { code: ErrorCode; hint: string; cap?: CapKind | null } | null; form: RelaxForm;
   excluded: number; againDisabled: boolean; halted: boolean;
 }>();
-defineEmits<{ back: []; relax: [patch: RelaxSuggestion["patch"]]; resetAgain: []; retry: [] }>();
+defineEmits<{ back: []; relax: [patch: RelaxSuggestion["patch"]]; resetAgain: []; retry: []; example: [] }>();
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
@@ -19,7 +19,14 @@ const finished = computed(() => props.state.phase !== "waiting" || !!props.connE
 const problem = computed(() => props.refusal ?? props.state.error);
 const waiting = computed(() => props.state.phase === "waiting" && !props.connError && !props.refusal);
 const title = computed(() => (waiting.value ? "루트를 만드는 중" : props.halted ? "루트를 만들다 멈췄어요" : "루트를 만들지 못했어요"));
-function stepClass(i: number) {
+const STEP_SR = { done: "완료", now: "진행 중", halt: "멈춤", "": "대기" } as const;
+/** 상태 줄(W1): 단계와 도착 수를 짧게. 시작 전이면 시작 중. */
+const statusLine = computed(() => {
+  if (!props.state.stage) return "루트 만들기를 시작하는 중…";
+  const n = props.state.places.length;
+  return `${stageLabel(props.state.stage)}…${n ? ` ${n}곳 도착` : ""}`;
+});
+function stepClass(i: number): keyof typeof STEP_SR {
   if (i < current.value || props.state.phase === "done") return "done";
   if (i !== current.value) return "";
   return waiting.value ? "now" : props.halted ? "halt" : "";
@@ -29,24 +36,24 @@ function stepClass(i: number) {
 <template>
   <section class="waiting">
     <h2 class="route-head">{{ title }}</h2>
-    <ol v-if="!refusal" class="steps" data-testid="stages">
-      <li v-for="(s, i) in STAGES" :key="s" class="step" :class="stepClass(i)"><span class="dot" />{{ stageLabel(s) }}</li>
+    <ol v-if="!refusal" class="steps" aria-label="진행 단계" data-testid="stages">
+      <li v-for="(s, i) in STAGES" :key="s" class="step" :class="stepClass(i)"><span class="dot" aria-hidden="true" />
+        <span>{{ stageLabel(s) }}<span class="sr"> ({{ STEP_SR[stepClass(i)] }})</span></span></li>
     </ol>
 
     <div v-if="connError" class="errsum" role="alert" data-testid="status">
-      <p class="notice-title">{{ connError }}</p>
-      <p class="notice-detail">잠시 뒤 다시 시도해 주세요.</p>
+      <p class="notice-title">{{ connError.title }}</p>
+      <p class="notice-detail">{{ connError.detail }}</p>
     </div>
-    <NoticeBox v-else-if="problem" :code="problem.code" :hint="problem.hint" :cap="problem.cap" :form="form" @relax="$emit('relax', $event)" />
-    <p v-else class="status" role="status" data-testid="status">
-      {{ state.stage ? stageLabel(state.stage) + "…" : "요청 보내는 중…" }}
-    </p>
+    <NoticeBox v-else-if="problem" :code="problem.code" :hint="problem.hint" :cap="problem.cap" :form="form"
+               @relax="$emit('relax', $event)" @example="$emit('example')" />
+    <p v-else class="status" role="status" data-testid="status">{{ statusLine }}</p>
 
-    <ol class="arr" data-testid="places">
+    <ol class="arr" aria-label="도착한 장소" data-testid="places">
       <li v-for="(p, i) in state.places" :key="p.id">
-        <span class="badge">{{ i + 1 }}</span>
+        <span class="stopno">{{ i + 1 }}</span>
         <div class="grow">
-          <div class="pname">{{ p.name_ko }}<small>{{ p.name_local }}</small></div>
+          <div class="pname">{{ p.name_ko }}<small lang="ja">{{ p.name_local }}</small></div>
           <div class="tags">
             <span class="tag" :class="`t-${p.theme}`">{{ THEME_KO[p.theme] }}</span>
             <span v-for="b in p.badges" :key="b" class="tag t-note">{{ BADGE_KO[b] }}</span>
@@ -60,18 +67,19 @@ function stepClass(i: number) {
         </div>
       </li>
       <li v-if="waiting || halted" class="wait" aria-hidden="true">
-        <span class="badge">{{ state.places.length + 1 }}</span>
-        <span class="grow"><span class="sk" style="width: 55%" /></span>
+        <span class="stopno">{{ state.places.length + 1 }}</span>
+        <span class="grow"><span class="sk" style="width: 55%" /><span class="sk" style="width: 35%" /></span>
       </li>
     </ol>
     <ul v-if="state.removed.length" class="removed">
       <li v-for="r in state.removed" :key="r.id">{{ r.name_ko }} — {{ REMOVED_KO[r.reason] }}</li>
     </ul>
 
-    <div v-if="finished" class="btns block">
+    <slot name="check" />
+    <div v-if="finished" class="btns">
       <button v-if="halted" type="button" class="btn1" data-testid="retry" :disabled="againDisabled" @click="$emit('retry')">다시 시도</button>
       <button v-if="problem?.code === 'NOT_ENOUGH_CANDIDATES' && excluded" type="button" class="btn1" data-testid="reset-again"
-              :disabled="againDisabled" @click="$emit('resetAgain')">본 장소 초기화하고 다시 추천</button>
+              :disabled="againDisabled" @click="$emit('resetAgain')">본 장소도 다시 넣고 다시 추천</button>
       <button type="button" class="btn2" data-testid="back" @click="$emit('back')">조건 바꾸기</button>
     </div>
   </section>
