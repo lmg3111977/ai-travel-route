@@ -1,0 +1,27 @@
+# L4 의존성 버전 업데이트 PR: 주 1회, 항목마다 열린 PR은 2개까지.
+# 취약점 알림(Dependabot alerts)은 이 파일이 아니라 저장소 설정에서 켠다.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore: # 메이저 업데이트는 PR을 받지 않고 필요할 때 따로 한다(민규 결정 2026-12-09). 보안 업데이트에는 적용되지 않음
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: npm
+    directories:
+      - /core
+      - /web-vue
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    ignore: # 메이저 업데이트는 PR을 받지 않고 필요할 때 따로 한다(민규 결정 2026-12-09). 보안 업데이트에는 적용되지 않음
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2

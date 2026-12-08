@@ -301,3 +301,9 @@ def test_deep_health_releases_lock_after_timeout():
     _t.sleep(0.5)
     assert h._lock.acquire(blocking=False)
     h._lock.release()
+
+
+def test_voyage_key_is_redacted():
+    """R1부터 서버가 쓰는 VOYAGE_API_KEY도 로그에서 가린다(L5 초안 검토에서 발견)."""
+    env = {**FAKE_ENV, "VOYAGE_API_KEY": "pa-FAKEVOYAGEKEY-5555"}
+    assert "pa-FAKEVOYAGEKEY-5555" in logs.env_secrets(env)

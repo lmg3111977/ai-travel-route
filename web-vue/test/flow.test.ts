@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+// L4 화면 테스트 최소: 조건 화면 → (가짜 서버 응답) → 결과 화면 한 흐름. 브라우저 없이 happy-dom으로 App 전체를 띄운다.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { mount, type VueWrapper } from "@vue/test-utils";
+import App from "../src/App.vue";
+
+const API = "http://api.test";
+const CITIES = [{
+  code: "osaka", name_ko: "오사카",
+  bbox: { min_lat: 34.5, max_lat: 34.8, min_lng: 135.3, max_lng: 135.6 },
+  start_points: { namba: { lat: 34.6662, lng: 135.5013 }, umeda: { lat: 34.7025, lng: 135.4959 } },
+}];
+const place = (id: string, name_ko: string, name_local: string, theme: "sight" | "food") => ({
+  type: "place", id, name_ko, name_local, theme, lat: 34.67, lng: 135.5, badges: [], stay_min: 60,
+  price_band: null, closed_unknown: false, google_place_id: null,
+});
+const leg = (from: string, to: string) => ({
+  from, to, mode: "walk", minutes: 10, meters: 800, polyline: null, estimated: false, maps_url: null,
+});
+// 백엔드 가짜 모드가 내는 순서와 같은 SSE 이벤트
+const EVENTS = [
+  { type: "accepted", rec_id: "r1" },
+  { type: "stage", name: "selecting" },
+  place("pl_a", "도톤보리", "道頓堀", "sight"),
+  place("pl_b", "구로몬 시장", "黒門市場", "food"),
+  { type: "route", order: ["pl_a", "pl_b"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_b")],
+    timeline: [{ id: "pl_a", arrive: "10:10", depart: "11:10" }, { id: "pl_b", arrive: "11:20", depart: "12:20" }] },
+  { type: "intro", id: "pl_a", text: "강을 따라 간판이 늘어선 거리", basis: "template", attribution: null },
+  { type: "done", rec_id: "r1", fallback: false },
+];
+
+let routeBodies: unknown[];
+let wrapper: VueWrapper | undefined;
+
+beforeEach(() => {
+  routeBodies = [];
+  vi.stubEnv("VITE_API_BASE_URL", API);
+  vi.stubEnv("VITE_TURNSTILE_SITE_KEY", ""); // 위젯 없이 보낸다(로컬 개발과 같음)
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", ""); // 지도 이미지·Maps JS를 부르지 않는다
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "");
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === `${API}/api/cities`) return new Response(JSON.stringify(CITIES), { status: 200 });
+    if (url === `${API}/api/routes` && init?.method === "POST") {
+      routeBodies.push(JSON.parse(init.body as string));
+      const sse = EVENTS.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+      return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }
+    return new Response("not found", { status: 404 });
+  }));
+});
+
+afterEach(() => {
+  wrapper?.unmount();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+it("조건 화면에서 루트 만들기를 누르면 결과 화면에 방문 순서대로 장소가 나온다", async () => {
+  wrapper = mount(App, { attachTo: document.body });
+  const submit = wrapper.get('[data-testid="submit"]');
+  await vi.waitFor(() => expect(submit.attributes("disabled")).toBeUndefined()); // 도시 목록을 받은 뒤 켜진다
+
+  await wrapper.get("form").trigger("submit");
+  await vi.waitFor(() => expect(wrapper!.find('[data-testid="result"]').exists()).toBe(true));
+
+  expect(routeBodies).toHaveLength(1);
+  expect(routeBodies[0]).toMatchObject({ city: "osaka", start_point: "namba", themes: ["sight", "food"], exclude_ids: [] });
+  expect(wrapper.get('[data-testid="status"]').text()).toContain("2곳");
+  const cards = wrapper.findAll('[data-testid="place-card"]');
+  expect(cards.map((c) => c.get(".pname").text())).toEqual(["도톤보리道頓堀", "구로몬 시장黒門市場"]);
+  expect(cards[0].text()).toContain("강을 따라 간판이 늘어선 거리");
+  expect(wrapper.findAll('[data-testid="leg"]')).toHaveLength(2);
+});

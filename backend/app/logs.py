@@ -20,7 +20,8 @@ from urllib.parse import urlparse
 REC_ID: contextvars.ContextVar[str | None] = contextvars.ContextVar("rec_id", default=None)
 REQUEST_SECRETS: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar("request_secrets", default=())
 
-SECRET_ENV = ("ANTHROPIC_API_KEY", "GOOGLE_MAPS_SERVER_KEY", "DATABASE_URL", "TURNSTILE_SECRET", "JOB_SECRET")
+SECRET_ENV = ("ANTHROPIC_API_KEY", "GOOGLE_MAPS_SERVER_KEY", "DATABASE_URL", "TURNSTILE_SECRET", "JOB_SECRET",
+              "VOYAGE_API_KEY")
 ERROR_EVENT_TYPE = "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent"
 REDACTED = "[REDACTED]"
 MIN_SECRET_LEN = 3  # 이보다 짧은 값은 가리면 로그 전체가 망가진다(note 한두 글자는 감수)
