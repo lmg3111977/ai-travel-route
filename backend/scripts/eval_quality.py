@@ -679,7 +679,8 @@ def out_path(args, suffix: str, default_stem: str) -> Path:
 
 THEME_KO = recommend.THEME_KO
 COND_KO = {"half": "반나절", "full": "하루", "namba": "난바", "umeda": "우메다", "low": "낮음", "mid": "보통",
-           "high": "높음", "solo": "혼자", "friends": "친구", "couple": "연인", "family": "가족"}
+           "high": "높음", "solo": "혼자", "friends": "친구", "couple": "연인", "family": "가족",
+           None: "동행 미지정"}
 WEEKDAY_KO = "월화수목금토일"
 
 

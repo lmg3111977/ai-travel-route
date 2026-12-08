@@ -3,7 +3,7 @@ import { computed } from "vue";
 import { DISCLAIMER, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
 
 const props = defineProps<{
-  state: RouteState; startTime: string; startLabel: string; changedId: string | null;
+  state: RouteState; startTime: string; startLabel: string; conditions: string; changedId: string | null;
   replacing: string | null; replaceError: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
 }>();
 const emit = defineEmits<{ back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus] }>();
@@ -38,14 +38,22 @@ function legText(l: Leg) {
 
 <template>
   <section class="result" data-testid="result">
+   <div class="panel-scroll">
+    <a href="/" class="home">AI 여행 루트</a>
     <h2 class="route-head" data-testid="status">
-      오늘 루트 · {{ state.places.length }}곳<span v-if="endTime" class="num"> · {{ startTime }}–{{ endTime }}</span>
+      루트 · {{ state.places.length }}곳<span v-if="endTime" class="num"> · {{ startTime }}–{{ endTime }}</span>
     </h2>
-    <div v-if="state.fallback" class="notice" data-testid="fallback">
+    <p class="route-cond" data-testid="route-cond">{{ conditions }}</p>
+    <div v-if="state.fallback" class="notice" role="status" data-testid="fallback">
       <p class="notice-head">안내</p>
-      <div class="notice-body"><p class="notice-detail"><b>AI 없이 고른 결과예요.</b> 조건과 거리로 골라서 한 줄 소개가 짧을 수 있어요.</p></div>
+      <div class="notice-body"><p class="notice-title">AI 없이 고른 결과예요</p>
+        <p class="notice-detail">AI가 답을 주지 못해 조건과 거리로만 골랐어요. 그래서 한 줄 소개가 짧아요. [다시 추천]으로 다시 받아 볼 수 있어요.</p></div>
     </div>
-    <p v-if="state.noteUnused" class="note" data-testid="note-unused">적어 주신 '하고 싶은 것'을 장소 고르기에는 반영하지 못했어요.</p>
+    <div v-if="state.noteUnused" class="notice" role="status" data-testid="note-unused">
+      <p class="notice-head">안내</p>
+      <div class="notice-body"><p class="notice-title">적어 주신 '하고 싶은 것'을 장소 후보를 모을 때는 반영하지 못했어요</p>
+        <p class="notice-detail">AI가 장소를 고르고 소개를 쓸 때는 참고했어요.</p></div>
+    </div>
     <p v-if="replaceError" class="status error" role="alert" data-testid="replace-error">{{ replaceError }}</p>
 
     <ol class="tl" data-testid="timeline">
@@ -75,7 +83,7 @@ function legText(l: Leg) {
           <span class="tm">{{ r.arrive }}<small>{{ r.stayMin }}분</small></span>
           <span class="rail" :class="railAfter(i)"><span class="stopno">{{ r.index }}</span></span>
           <div class="body">
-            <div class="pname">{{ r.place.name_ko }}<small>{{ r.place.name_local }}</small></div>
+            <div class="pname">{{ r.place.name_ko }}<small lang="ja">{{ r.place.name_local }}</small></div>
             <div class="tags">
               <span v-if="r.place.id === changedId" class="tag t-new">변경함</span>
               <span class="tag" :class="`t-${r.place.theme}`">{{ THEME_KO[r.place.theme] }}</span>
@@ -103,17 +111,22 @@ function legText(l: Leg) {
       </div>
     </div>
 
-    <div class="btns">
-      <button type="button" class="btn1" data-testid="again" :disabled="againDisabled" @click="$emit('again')">다시 추천</button>
-      <button type="button" class="btn2" data-testid="back" @click="$emit('back')">조건 바꾸기</button>
-    </div>
-    <p v-if="seenCount" class="note" data-testid="seen-count">본 장소 {{ seenCount }}곳은 빼고 추천해요 ·
-      <button type="button" class="linklike" data-testid="reset-seen" @click="$emit('resetSeen')">본 장소 초기화</button></p>
-
     <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>
     <p class="sources" data-testid="sources">
       장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
       지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 주로 가까운 역 위치(<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>)로 어림한 값이라 "추정"으로 표시해요.
     </p>
+    <slot name="footer" />
+   </div>
+   <!-- 아래 고정 띠(D-059 ④): 타임라인이 길어도 [다시 추천]·[조건 바꾸기]가 보인다. 사람 확인 위젯은 주 버튼 바로 위(D-048 ⑯) -->
+   <div class="actbar" data-testid="actbar">
+    <slot name="check" />
+    <div class="btns">
+      <button type="button" class="btn1" data-testid="again" :disabled="againDisabled" @click="$emit('again')">다시 추천</button>
+      <button type="button" class="btn2" data-testid="back" @click="$emit('back')">조건 바꾸기</button>
+    </div>
+    <p v-if="seenCount" class="note" data-testid="seen-count">본 장소 {{ seenCount }}곳은 빼고 추천해요 ·
+      <button type="button" class="linklike" data-testid="reset-seen" @click="$emit('resetSeen')">본 장소도 다시 추천받기</button></p>
+   </div>
   </section>
 </template>

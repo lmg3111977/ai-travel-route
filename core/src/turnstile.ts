@@ -6,10 +6,14 @@ export const TURNSTILE_SCRIPT = "https://challenges.cloudflare.com/turnstile/v0/
 interface TurnstileApi {
   render(el: HTMLElement, opts: Record<string, unknown>): string;
   remove(id: string): void;
+  execute?(el: HTMLElement): void;
+  reset?(id: string): void;
 }
 
 export interface TurnstileWidget {
   remove(): void;
+  /** hidden 위젯의 검사를 지금 실행한다(결과는 onToken). 두 번째부터는 지난 토큰을 지우고(reset) 다시 실행한다. */
+  execute(): void;
 }
 
 type Win = { turnstile?: TurnstileApi; document: Document };
@@ -29,17 +33,28 @@ function loadApi(win: Win): Promise<TurnstileApi> {
   return loading;
 }
 
-/** el에 위젯을 그린다. 통과하면 onToken(토큰), 만료·오류면 onToken(null). */
+/** el에 위젯을 그린다. 통과하면 onToken(토큰), 만료·오류면 onToken(null).
+ * hidden(D-054 ⑯ 메인 화면): 평소 숨기고 execute()를 부를 때 검사한다 — Cloudflare 문서의 execution "execute" +
+ * appearance "interaction-only"(사람 확인이 필요할 때만 위젯이 보임). */
 export async function renderTurnstile(
   el: HTMLElement, siteKey: string, onToken: (token: string | null) => void,
-  win: Win = globalThis as unknown as Win,
+  win: Win = globalThis as unknown as Win, opts: { hidden?: boolean } = {},
 ): Promise<TurnstileWidget> {
   const api = await loadApi(win);
   const id = api.render(el, {
     sitekey: siteKey,
+    ...(opts.hidden ? { execution: "execute", appearance: "interaction-only" } : {}),
     callback: (t: string) => onToken(t),
     "expired-callback": () => onToken(null),
     "error-callback": () => onToken(null),
   });
-  return { remove: () => api.remove(id) };
+  let ran = false;
+  return {
+    remove: () => api.remove(id),
+    execute: () => {
+      if (ran) api.reset?.(id);
+      ran = true;
+      api.execute?.(el);
+    },
+  };
 }

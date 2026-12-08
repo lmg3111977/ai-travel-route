@@ -59,3 +59,30 @@ describe("renderTurnstile", () => {
     await expect(p).rejects.toThrow(/Turnstile/);
   });
 });
+
+describe("renderTurnstile 숨은 검사(D-054 ⑯)", () => {
+  it("hidden이면 execute 모드·필요할 때만 보이게 그리고, execute()는 두 번째부터 reset 뒤 다시 실행한다", async () => {
+    const calls: string[] = [];
+    let opts: Record<string, unknown> = {};
+    const el = {} as HTMLElement;
+    const api = {
+      render: (_el: unknown, o: Record<string, unknown>) => { opts = o; return "w1"; },
+      remove: () => {},
+      execute: (target: unknown) => calls.push(target === el ? "execute:el" : "execute:?"),
+      reset: (id: string) => calls.push(`reset:${id}`),
+    };
+    const w = await renderTurnstile(el, "k", () => {}, { turnstile: api, document: {} as Document }, { hidden: true });
+    expect(opts).toMatchObject({ sitekey: "k", execution: "execute", appearance: "interaction-only" });
+    w.execute();
+    w.execute();
+    expect(calls).toEqual(["execute:el", "reset:w1", "execute:el"]);
+  });
+
+  it("hidden이 아니면 예전처럼 바로 검사하는 위젯을 그린다", async () => {
+    let opts: Record<string, unknown> = {};
+    const api = { render: (_el: unknown, o: Record<string, unknown>) => { opts = o; return "w1"; }, remove: () => {} };
+    await renderTurnstile({} as HTMLElement, "k", () => {}, { turnstile: api, document: {} as Document });
+    expect(opts).not.toHaveProperty("execution");
+    expect(opts).not.toHaveProperty("appearance");
+  });
+});
