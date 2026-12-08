@@ -7,6 +7,9 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
+    ignore: # 메이저 업데이트는 PR을 받지 않고 필요할 때 따로 한다(민규 결정 2026-12-09). 보안 업데이트에는 적용되지 않음
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directories:
       - /core
@@ -14,6 +17,9 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 2
+    ignore: # 메이저 업데이트는 PR을 받지 않고 필요할 때 따로 한다(민규 결정 2026-12-09). 보안 업데이트에는 적용되지 않음
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
