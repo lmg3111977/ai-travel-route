@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>시안 v5 — 메인페이지(v4 보완, D-054·D-055 구조 유지)</title>
+<title>시안 v5 — 메인페이지(v4 보완, D-054·D-055 구조 유지, D-059 확정)</title>
 <style>
 /* 토큰: web-vue/src/tokens.css와 같은 값(원본 core/src/design-tokens.ts). 이 시안에서 쓰는 것만 옮김. */
 :root{
@@ -19,11 +19,11 @@
   --radius-sm:4px; --radius-md:8px; --radius-lg:12px; --radius-pill:999px;
   --size-touch:44px; --size-time-col:52px; --size-rail:32px; --size-line:4px;
 }
-/* [제안] 새 토큰 3개 — 토큰 원본에 없음. 민규 확정 뒤 core/src/design-tokens.ts에 넣는다 */
+/* 새 토큰 3개(D-059 확정) — 토큰 원본에 아직 없음. 메인페이지 구현 때 core/src/design-tokens.ts에 넣는다 */
 :root{
-  --color-line-input:#848f9b;  /* [제안] 입력칸·선택 상자 테두리. 흰 바탕 3.29:1, surface 3.01:1(WCAG 1.4.11 3:1). line(1.38:1)·lineStrong(2.5:1)은 모자람 */
-  --font-size-display:28px;    /* [제안] 첫 화면 제목 하나에만. 지금 단계 최대 22px로는 1440에서 주인공이 약함 */
-  --size-col:640px;            /* [제안] 메인·대기 화면 가운데 열 폭(v4 값). 지금 App.vue는 480px를 직접 씀 */
+  --color-line-input:#848f9b;  /* D-059 입력칸·선택 상자 테두리. 흰 바탕 3.29:1, surface 3.01:1(WCAG 1.4.11 3:1). line(1.38:1)·lineStrong(2.5:1)은 모자람 */
+  --font-size-display:28px;    /* D-059 첫 화면 제목 하나에만. 지금 단계 최대 22px로는 1440에서 주인공이 약함 */
+  --size-col:640px;            /* D-059 메인·대기 화면 가운데 열 폭(v4 값). 지금 App.vue는 480px를 직접 씀 */
 }
 *{box-sizing:border-box}
 html,body{margin:0;min-height:100%}
@@ -43,7 +43,7 @@ footer.ft{padding:0 var(--space-xxl) var(--space-sm);font-size:var(--font-size-s
 footer.ft a{color:var(--color-muted);display:inline-flex;align-items:center;min-height:var(--size-touch)}
 
 /* 주인공: 제목 + 입력칸(D-055) */
-h1.title{font-size:var(--font-size-display);line-height:1.3;font-weight:700;margin:var(--space-xxl) 0 var(--space-xl);text-align:center}
+h1.title{font-size:var(--font-size-display);line-height:1.3;font-weight:700;margin:var(--space-xl) 0 var(--space-xl);text-align:center}
 .ask{position:relative;border:1px solid var(--color-line-input);border-radius:var(--radius-lg);padding:var(--space-md) var(--space-lg) var(--space-xxl);background:var(--color-bg);cursor:text}
 .ask:focus-within{border-color:var(--color-route);box-shadow:inset 0 0 0 1px var(--color-route)}
 .ask textarea{display:block;width:100%;border:0;outline:0;resize:none;font-size:var(--font-size-xl);line-height:1.5;background:transparent;min-height:27px;overflow:hidden}
@@ -55,8 +55,8 @@ h1.title{font-size:var(--font-size-display);line-height:1.3;font-weight:700;marg
 .preset{min-height:var(--size-touch);padding:0 var(--space-lg);border:1px solid var(--color-line-input);border-radius:var(--radius-pill);background:var(--color-bg);font-size:var(--font-size-md);cursor:pointer}
 .preset:hover{background:var(--color-surface)}
 
-/* 조건 줄(D-054 S1 + D-055): 줄 다섯 개를 한 묶음 상자로(반복되는 회색 알약 5개 대신) */
-.conds{margin-top:calc(var(--space-xxl) + var(--space-sm))}
+/* 조건 줄(D-054 S1 + D-055): 줄 여섯 개(도시 포함)를 흰 묶음 상자 하나로(D-059 ②) */
+.conds{margin-top:var(--space-xxl)}
 .conds-h{font-size:var(--font-size-sm);color:var(--color-muted);margin:0 0 var(--space-sm) var(--space-xs)}
 .list{border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:hidden}
 .list > * + *{border-top:1px solid var(--color-line)}
@@ -81,7 +81,15 @@ h1.title{font-size:var(--font-size-display);line-height:1.3;font-weight:700;marg
 .opt .b{display:block;font-size:var(--font-size-sm);color:var(--color-muted)}
 .opt.on{border-color:var(--color-route);box-shadow:inset 0 0 0 1px var(--color-route);background:var(--color-route-soft)}
 .opt.on .a::before{content:"✓ ";color:var(--color-route)}
-.opt.other input[type=date]{font-size:var(--font-size-base);border:0;background:transparent;width:100%;text-align:center}
+/* 다른 날짜 = 연·월·일 세 칸(자릿수가 차면 다음 칸으로) [제안] — 브라우저 date 입력은 연도 칸이 6자리까지 받아 넘어가지 않음 */
+.opt.other{cursor:text}
+.dseg{display:flex;justify-content:center;align-items:center;gap:var(--space-xxs);margin-top:var(--space-xxs)}
+.dseg input{width:2.6em;min-height:32px;border:0;border-bottom:1px solid var(--color-line-input);background:transparent;text-align:center;font-size:var(--font-size-base);padding:0}
+.dseg input.y{width:3.8em}
+.dseg input:focus{outline:none;border-bottom:2px solid var(--color-route)}
+.dseg .sep{color:var(--color-muted)}
+.derr{display:block;font-size:var(--font-size-xs);color:var(--color-warn);margin-top:var(--space-xxs)}
+.derr:empty{display:none}
 
 /* 더 보기 [제안: 칸 모양] — 지금 조건 화면(ConditionForm.vue)의 나머지 칸 4개 */
 .more-panel{padding:var(--space-lg);display:grid;gap:var(--space-lg)}
@@ -160,12 +168,12 @@ body.cap .design-bar{display:none}
 <body>
 <header class="top"><a href="#">AI 여행 루트</a></header>
 <main><div class="col">
-  <h1 class="title" id="title">오사카에서 어떤 하루를 보낼까요?</h1>
+  <h1 class="title" id="title">어떤 하루를 보낼까요?</h1>
   <div class="ask">
     <textarea id="note" rows="1" maxlength="80" aria-labelledby="title" aria-describedby="askHint noteCount" placeholder="예: 부모님과 천천히 시장 구경"></textarea>
     <span class="count num" id="noteCount">0/80</span>
   </div>
-  <p class="ask-hint" id="askHint">적은 내용은 장소를 고를 때 참고해요. 날짜·출발 같은 조건은 아래에서 골라 주세요.</p>
+  <p class="ask-hint" id="askHint">날짜·출발 같은 조건은 아래에서 골라 주세요.</p>
   <div class="presets" id="presets"></div>
   <div class="conds" id="col"></div>
 </div></main>
@@ -173,7 +181,7 @@ body.cap .design-bar{display:none}
 
 <dialog id="ex" aria-labelledby="exTitle">
   <h2 id="exTitle">예시 루트</h2>
-  <p class="sub">난바에서 출발하는 반나절 예시예요. 실제 결과는 고른 조건에 따라 달라져요.</p>
+  <p class="sub">난바에서 출발하는 반나절 예시예요.</p>
   <ol class="tl">
     <li class="stop"><span class="tm num">10:00</span><span class="rail"><span class="stopno startno">출발</span></span><span class="body"><span class="pname">난바역</span></span></li>
     <li class="leg"><span></span><span class="line"></span><span class="what">도보 12분</span></li>
@@ -190,7 +198,7 @@ body.cap .design-bar{display:none}
 
 <div class="design-bar" data-memo>
   <label>상태 <select id="stateSel" aria-label="시안 상태 고르기">
-    <option value="default">기본(모두 접힘)</option><option value="open">질문 열림(기간)</option><option value="themes">질문 열림(테마, 여러 개)</option>
+    <option value="default">기본(모두 접힘)</option><option value="city">질문 열림(도시)</option><option value="date">질문 열림(날짜)</option><option value="open">질문 열림(기간)</option><option value="themes">질문 열림(테마, 여러 개)</option>
     <option value="more">더 보기 열림</option><option value="clamp">출발 시각 당김(D-043)</option><option value="typing">입력 중(80자 가까이)</option>
     <option value="submitting">제출 중(사람 확인)</option><option value="botfail">사람 확인 실패</option><option value="example">예시 루트 창</option>
   </select></label>
@@ -200,14 +208,15 @@ body.cap .design-bar{display:none}
   <h2 id="memoTitle">설계 메모 — v4에서 바뀐 점 (실제 화면에는 없음)</h2>
   <table>
     <tr><th>부분</th><th>v5</th><th>근거</th></tr>
-    <tr><td>구조</td><td>v4 그대로: 제목 → 입력칸 → 칩 3개 → 조건 줄 5개 → [루트 만들기] → [예시 루트 보기] → 바닥 링크</td><td>D-054·D-055</td></tr>
-    <tr><td>입력칸·선택 상자 테두리</td><td>[제안] 새 색 line-input(흰 바탕 3.29:1)</td><td>v4 #d5dce3은 1.38:1 — WCAG 1.4.11(3:1) 미달</td></tr>
-    <tr><td>조건 줄</td><td>회색 알약 5개 → 흰 묶음 상자 1개 + 구분선, 값은 진한 글자, 오른쪽 › 표시</td><td>v4 값이 회색이라 무엇이 골라졌는지 약함, 같은 상자 반복(SKILL avoid)</td></tr>
-    <tr><td>조건 안내 문장</td><td>[제안] "조건 · 누르면 바꿀 수 있어요"와 버튼 아래 "고르지 않은 조건은 기본값으로 만들어요"를 머리 한 줄로 합침</td><td>회색 안내 문장 3줄이 주인공 주변을 채움</td></tr>
+    <tr><td>구조</td><td>v4 그대로: 제목 → 입력칸 → 칩 3개 → 조건 줄 → [루트 만들기] → [예시 루트 보기] → 바닥 링크</td><td>D-054·D-055</td></tr>
+    <tr><td>제목·도시</td><td>제목은 도시 이름 없이 "어떤 하루를 보낼까요?". 도시는 조건 줄 첫 줄(지금 오사카, 나중 도쿄). 국가 선택 창은 없음(일본 전용)</td><td>D-059</td></tr>
+    <tr><td>입력칸·선택 상자 테두리</td><td>새 색 line-input(흰 바탕 3.29:1)</td><td>D-059 ⑥. v4 #d5dce3은 1.38:1 — WCAG 1.4.11(3:1) 미달</td></tr>
+    <tr><td>조건 줄</td><td>회색 알약 → 흰 묶음 상자 1개 + 구분선, 값은 진한 글자, 오른쪽 › 표시</td><td>D-059 ②</td></tr>
+    <tr><td>조건 안내 문장</td><td>v4의 "누르면 바꿀 수 있어요"·"고르지 않은 조건은 기본값으로 만들어요"를 모두 지우고 머리는 "조건" 한 단어. 기본값은 줄마다 "· 기본"으로 보임</td><td>D-059 ①</td></tr>
     <tr><td>더 보기</td><td>열면 지금 조건 화면의 나머지 칸 4개(출발 시각·예산·동행·덜 알려진 곳). 칸 모양은 [제안]</td><td>ConditionForm.vue 칸 그대로, D-043 상한 안내 포함</td></tr>
     <tr><td>포커스</td><td>파랑 → 검정 고리</td><td>v4는 선택 상자 테두리(파랑)와 같아 고른 상자에 초점이 오면 구분 안 됨. 지금 App.vue와 같게</td></tr>
     <tr><td>호버</td><td>선택 상자 호버 = 회색 바탕(파란 테두리 아님)</td><td>v4는 호버와 선택이 같은 파랑</td></tr>
-    <tr><td>예시 창</td><td>왼쪽 칸 = 도착 시각 + 머무는 시간(결과 화면과 같은 칸), 해요체</td><td>v4는 왼쪽 숫자가 머무는 시간이라 결과 화면과 뜻이 다름. 시각은 예시 값</td></tr>
+    <tr><td>예시 창</td><td>왼쪽 칸 = 도착 시각 + 머무는 시간(결과 화면과 같은 칸), 해요체</td><td>D-059 ②. v4는 왼쪽 숫자가 머무는 시간이라 결과 화면과 뜻이 다름. 시각은 예시 값</td></tr>
     <tr><td>남는 문제</td><td>동행 충돌(입력 "가족과" vs 동행 기본 "혼자") — 화면에서 정하지 않음</td><td>README 열린 질문 4, D-055 "메인페이지 구현 때"</td></tr>
   </table>
   <div class="row2" style="display:flex;margin-top:var(--space-md)"><button class="btn-close" id="memoClose" style="flex:1;min-height:44px;border-radius:8px">닫기</button></div>
@@ -220,21 +229,23 @@ const days = [...Array(7)].map((_, i) => { const d = new Date(day0); d.setDate(d
 const fmt = d => `${d.getMonth()+1}월 ${d.getDate()}일 (${W[d.getDay()]})`;
 const THEMES = { sight: "관광지", food: "맛집", cafe: "카페" };
 const LATEST = { full: "14:00", half: "18:00" }; // D-043
-const DEF = { date: days[0], duration: "full", start: "namba", themes: ["sight", "food"] };
+const DEF = { city: "osaka", date: days[0], duration: "full", start: "namba", themes: ["sight", "food"] };
 const MORE_DEF = { time: "10:00", budget: "mid", companion: "solo", lesser: "mid" };
-const S = { date: null, duration: null, start: null, themes: null };
+const S = { city: null, date: null, duration: null, start: null, themes: null };
 const M = { ...MORE_DEF };
 const v = k => S[k] ?? DEF[k];
-let cur = -1;            // -1 = 모두 접힘, 0~3 = 열린 질문, 4 = 더 보기
+let cur = -1;            // -1 = 모두 접힘, 0~4 = 열린 질문, MORE = 더 보기
 let moved = "";          // D-043: 기간을 바꿔 출발 시각을 당겼을 때 안내
 let botFail = false, submitting = false;
 
 const steps = [
+  { k: "도시", key: "city", q: "어느 도시로 가나요?", val: () => "오사카" }, // D-059: 도시는 조건에서(목록은 GET /api/cities)
   { k: "여행 날짜", key: "date", q: "언제 가나요?", val: () => fmt(v("date")) },
   { k: "기간", key: "duration", q: "얼마나 다니나요?", val: () => v("duration") === "half" ? "반나절" : "하루" },
   { k: "출발", key: "start", q: "어디서 출발하나요?", val: () => v("start") === "namba" ? "난바" : "우메다" },
   { k: "테마", key: "themes", q: "무엇을 하고 싶나요?", hint: "여러 개 고를 수 있어요.", val: () => v("themes").map(t => THEMES[t]).join(", ") },
 ];
+const MORE = steps.length; // 더 보기 줄
 const nextOpen = i => steps.findIndex((s, n) => n > i && S[s.key] == null);
 function setDuration(d) {
   S.duration = d;
@@ -246,23 +257,71 @@ function opt(a, b, on, sel) {
   const e = document.createElement("button"); e.type = "button"; e.className = "opt" + (sel ? " on" : ""); e.onclick = on; e.setAttribute("aria-pressed", !!sel);
   e.innerHTML = `<span class="a">${a}</span>` + (b ? `<span class="b">${b}</span>` : ""); return e;
 }
+/* 다른 날짜(메인.md 3절 "다른 날짜 칸") — 연 4자리·월 2자리·일 2자리가 차면 다음 칸으로. 범위는 계약과 같이 오늘~90일 뒤 */
+const dMin = new Date(day0), dMax = new Date(day0); dMax.setDate(dMax.getDate() + 90);
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+function dateSeg(onDone) {
+  const o = document.createElement("div"); o.className = "opt other";
+  o.innerHTML = `<span class="b" id="dLab">다른 날짜</span>
+    <span class="dseg" role="group" aria-labelledby="dLab">
+      <input class="y num" aria-label="연도" placeholder="연도" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off"><span class="sep" aria-hidden="true">-</span>
+      <input class="num" aria-label="월" placeholder="월" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off"><span class="sep" aria-hidden="true">-</span>
+      <input class="num" aria-label="일" placeholder="일" inputmode="numeric" pattern="[0-9]*" maxlength="2" autocomplete="off">
+    </span><span class="derr" id="dErr" role="alert"></span>`;
+  const [y, m, dd] = o.querySelectorAll("input"), segs = [y, m, dd], err = o.querySelector("#dErr");
+  segs.forEach(s => s.setAttribute("aria-describedby", "dErr"));
+  const to = (s, end) => { s.focus(); const n = end ? s.value.length : 0; s.setSelectionRange(n, n); };
+  const pad = s => { if (s.value.length === 1) s.value = "0" + s.value; };
+  function check() {
+    if (y.value.length < 4 || m.value.length < 2 || dd.value.length < 2) { err.textContent = ""; return; }
+    const Y = +y.value, M = +m.value, D = +dd.value, d = new Date(Y, M - 1, D);
+    if (M < 1 || M > 12 || d.getMonth() !== M - 1 || d.getDate() !== D) { err.textContent = "없는 날짜예요. 월과 일을 확인해 주세요."; return; }
+    if (d < dMin || d > dMax) { err.textContent = `${ymd(dMin)}부터 ${ymd(dMax)}까지 고를 수 있어요.`; return; }
+    err.textContent = ""; onDone(d);
+  }
+  function fill(text) { // 붙여넣기 "2026-12-10"·"2026.12.10"·"20261210"
+    const t = text.trim().match(/^(\d{4})\D?(\d{1,2})\D?(\d{1,2})$/); if (!t) return false;
+    y.value = t[1]; m.value = t[2].padStart(2, "0"); dd.value = t[3].padStart(2, "0"); to(dd, true); check(); return true;
+  }
+  segs.forEach((s, k) => {
+    s.addEventListener("input", () => {
+      s.value = s.value.replace(/\D/g, "");
+      const v = s.value, next = segs[k + 1];
+      if (s === m && v.length === 1 && +v >= 2) pad(s);       // 월 2~9는 한 자리로 끝
+      if (s === dd && v.length === 1 && +v >= 4) pad(s);      // 일 4~9는 한 자리로 끝
+      if (s.value.length === s.maxLength && next) to(next, false);
+      check();
+    });
+    s.addEventListener("keydown", e => {
+      if ("-./ ".includes(e.key) && e.key !== "") { // 구분자: 한 자리 월·일을 채우고 다음 칸으로
+        e.preventDefault(); if (s !== y) pad(s); if (segs[k + 1] && s.value) to(segs[k + 1], false); check(); return;
+      }
+      if (e.key === "Backspace" && s.selectionStart === 0 && s.selectionEnd === 0 && k > 0) { e.preventDefault(); to(segs[k - 1], true); }
+      if (e.key === "ArrowLeft" && s.selectionStart === 0 && k > 0) { e.preventDefault(); to(segs[k - 1], true); }
+      if (e.key === "ArrowRight" && s.selectionStart === s.value.length && segs[k + 1]) { e.preventDefault(); to(segs[k + 1], false); }
+    });
+    s.addEventListener("paste", e => { if (fill(e.clipboardData.getData("text"))) e.preventDefault(); });
+  });
+  o.addEventListener("click", e => { if (e.target.tagName !== "INPUT") to(segs.find(s => s.value.length < s.maxLength) || dd, true); });
+  return o;
+}
 function body(i) {
-  const w = document.createElement("div");
-  if (i === 0) {
+  const w = document.createElement("div"), key = steps[i].key;
+  if (key === "city") {
     w.className = "opts three";
-    days.slice(0, 2).forEach((d, j) => w.append(opt(j ? "모레" : "내일", fmt(d), () => pick(0, "date", d), +v("date") === +d)));
-    const o = document.createElement("label"); o.className = "opt other";
-    o.innerHTML = '<span class="b">다른 날짜</span><input type="date" aria-label="다른 날짜">';
-    o.querySelector("input").onchange = e => { if (e.target.value) pick(0, "date", new Date(e.target.value + "T00:00")); };
-    w.append(o);
-  } else if (i === 1) {
+    w.append(opt("오사카", "", () => pick(i, "city", "osaka"), v("city") === "osaka"));
+  } else if (key === "date") {
+    w.className = "opts three";
+    days.slice(0, 2).forEach((d, j) => w.append(opt(j ? "모레" : "내일", fmt(d), () => pick(i, "date", d), +v("date") === +d)));
+    w.append(dateSeg(d => pick(i, "date", d)));
+  } else if (key === "duration") {
     w.className = "opts two";
-    w.append(opt("반나절", "약 4시간", () => pick(1, "duration", "half"), v("duration") === "half"),
-             opt("하루", "약 8시간", () => pick(1, "duration", "full"), v("duration") === "full"));
-  } else if (i === 2) {
+    w.append(opt("반나절", "약 4시간", () => pick(i, "duration", "half"), v("duration") === "half"),
+             opt("하루", "약 8시간", () => pick(i, "duration", "full"), v("duration") === "full"));
+  } else if (key === "start") {
     w.className = "opts two";
-    w.append(opt("난바", "도톤보리·신사이바시 쪽", () => pick(2, "start", "namba"), v("start") === "namba"),
-             opt("우메다", "오사카역·키타 쪽", () => pick(2, "start", "umeda"), v("start") === "umeda"));
+    w.append(opt("난바", "도톤보리·신사이바시 쪽", () => pick(i, "start", "namba"), v("start") === "namba"),
+             opt("우메다", "오사카역·키타 쪽", () => pick(i, "start", "umeda"), v("start") === "umeda"));
   } else {
     w.className = "opts three";
     Object.entries(THEMES).forEach(([k, a]) => {
@@ -311,7 +370,7 @@ function row(k, val, dflt, onclick, expanded, controls) {
 function go(i) { cur = i; render(true); }
 function render(focusMoved) {
   const col = document.getElementById("col"); col.innerHTML = "";
-  col.insertAdjacentHTML("beforeend", '<p class="conds-h">조건 · 고르지 않으면 기본값으로 만들어요</p>');
+  col.insertAdjacentHTML("beforeend", '<p class="conds-h">조건</p>');
   const list = document.createElement("div"); list.className = "list";
   steps.forEach((s, i) => {
     if (i === cur) {
@@ -323,8 +382,8 @@ function render(focusMoved) {
     list.append(row(s.k, s.val(), S[s.key] == null, () => go(i), false));
   });
   const mv = moreVal();
-  list.append(row("더 보기", mv.text, mv.dflt, () => go(cur === 4 ? -1 : 4), cur === 4, "morePanel"));
-  if (cur === 4) list.append(morePanel());
+  list.append(row("더 보기", mv.text, mv.dflt, () => go(cur === MORE ? -1 : MORE), cur === MORE, "morePanel"));
+  if (cur === MORE) list.append(morePanel());
   col.append(list);
   if (botFail) col.insertAdjacentHTML("beforeend", `<div class="notice" role="alert"><p class="notice-head">확인 실패</p><div class="notice-body">
     <p class="notice-title">사람인지 확인하지 못했어요</p><p class="notice-detail">잠시 뒤 [루트 만들기]를 다시 눌러 주세요. 확인 상자가 보이면 체크해 주세요.</p></div></div>`);
@@ -350,13 +409,15 @@ document.getElementById("memoClose").onclick = () => document.getElementById("me
 
 /* 시안 전용: 상태 바꾸기(캡처 스크립트도 setState를 부름) */
 function setState(name) {
-  Object.assign(S, { date: null, duration: null, start: null, themes: null }); Object.assign(M, MORE_DEF);
+  Object.assign(S, { city: null, date: null, duration: null, start: null, themes: null }); Object.assign(M, MORE_DEF);
   moved = ""; botFail = false; submitting = false; cur = -1; note.value = "";
   document.querySelectorAll("dialog[open]").forEach(d => d.close());
-  if (name === "open") cur = 1;
-  if (name === "themes") { S.duration = "full"; S.start = "namba"; cur = 3; S.themes = ["sight", "food", "cafe"]; }
-  if (name === "more") cur = 4;
-  if (name === "clamp") { M.time = "15:30"; S.duration = "half"; setDuration("full"); cur = 4; }
+  if (name === "city") cur = 0;
+  if (name === "date") cur = 1;
+  if (name === "open") cur = 2;
+  if (name === "themes") { S.duration = "full"; S.start = "namba"; cur = 4; S.themes = ["sight", "food", "cafe"]; }
+  if (name === "more") cur = MORE;
+  if (name === "clamp") { M.time = "15:30"; S.duration = "half"; setDuration("full"); cur = MORE; }
   if (name === "typing") { note.value = "부모님과 천천히 시장 구경하고 저녁은 강가에서 조용히 먹고 싶어요. 많이 걷지 않게"; }
   if (name === "submitting") { note.value = "친구랑 먹방 위주로"; submitting = true; }
   if (name === "botfail") { note.value = "친구랑 먹방 위주로"; botFail = true; }
