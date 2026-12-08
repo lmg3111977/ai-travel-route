@@ -245,27 +245,44 @@ it("결과 화면: 머리 아래 조건 요약 한 줄, [다시 추천]·[조건
 });
 
 it.each([
-  ["통과하면 토큰을 실어 보낸다", true],
-  ["실패하면 메인에 남아 주 버튼 위에 안내한다", false],
-])("숨은 사람 확인(D-054 ⑯): %s", async (_name, pass) => {
+  ["통과하면 토큰을 실어 보낸다", "pass"],
+  ["실패하면 메인에 남아 주 버튼 위에 안내한다", "error"],
+  ["확인 상자를 풀지 않아 시간이 지나도 버튼이 멈추지 않고 안내한다", "timeout"],
+  ["검사 실행이 예외를 던져도 버튼이 멈추지 않고 안내한다", "throw"],
+  ["처음 그리기가 실패했으면 누를 때 다시 그려 검사한다", "rerender"],
+] as const)("숨은 사람 확인(D-054 ⑯): %s", async (_name, mode) => {
   vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
   let opts: Record<string, (t?: string) => void> & { execution?: string; appearance?: string } = {};
+  let renders = 0;
   vi.stubGlobal("turnstile", {
-    render: (_el: unknown, o: typeof opts) => { opts = o; return "w1"; },
+    render: (_el: unknown, o: typeof opts) => {
+      if (mode === "rerender" && renders++ === 0) throw new Error("render failed");
+      opts = o; return "w1";
+    },
     remove: () => {},
     reset: () => {},
-    execute: () => setTimeout(() => (pass ? opts.callback("tok-1") : opts["error-callback"]()), 0),
+    execute: () => {
+      if (mode === "throw") throw new Error("execute failed");
+      setTimeout(() => (mode === "pass" || mode === "rerender" ? opts.callback("tok-1")
+        : opts[mode === "timeout" ? "timeout-callback" : "error-callback"]()), 0);
+    },
   });
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
   const w = await ready(); // 토큰 없이도 [루트 만들기]가 켜진다(누를 때 검사)
-  await vi.waitFor(() => expect(opts.execution).toBe("execute"));
-  expect(opts.appearance).toBe("interaction-only");
+  if (mode !== "rerender") {
+    await vi.waitFor(() => expect(opts.execution).toBe("execute"));
+    expect(opts.appearance).toBe("interaction-only");
+  }
   await w.get('[data-testid="submit"]').trigger("click");
-  if (pass) {
+  if (mode === "pass" || mode === "rerender") {
     await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
     expect(routeBodies[0]).toMatchObject({ turnstile_token: "tok-1" });
   } else {
     await vi.waitFor(() => expect(w.find('[data-testid="bot-fail"]').exists()).toBe(true));
     expect(routeBodies).toHaveLength(0);
     expect(w.find('[data-testid="cond-row"]').exists()).toBe(true);
+    expect(w.get('[data-testid="submit"]').attributes("disabled")).toBeUndefined(); // '만드는 중'에 멈추지 않음
+    if (mode === "throw") expect(err).toHaveBeenCalled(); // 원 오류는 콘솔에
   }
+  err.mockRestore();
 });

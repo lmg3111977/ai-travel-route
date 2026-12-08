@@ -46,7 +46,8 @@ export async function renderTurnstile(
     ...(opts.hidden ? { execution: "execute", appearance: "interaction-only" } : {}),
     callback: (t: string) => onToken(t),
     "expired-callback": () => onToken(null),
-    "error-callback": () => onToken(null),
+    "error-callback": (code?: string) => { console.error("Turnstile 오류", code); onToken(null); },
+    "timeout-callback": () => onToken(null), // 사람 확인 상자를 풀지 않고 시간이 지남(위젯은 스스로 새로 고침)
   });
   let ran = false;
   return {
@@ -54,7 +55,8 @@ export async function renderTurnstile(
     execute: () => {
       if (ran) api.reset?.(id);
       ran = true;
-      api.execute?.(el);
+      if (!api.execute) throw new Error("Turnstile execute를 쓸 수 없습니다");
+      api.execute(el);
     },
   };
 }

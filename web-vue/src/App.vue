@@ -181,8 +181,14 @@ async function submit() {
   botFail.value = false;
   if (siteKey) {
     submitting.value = true;
-    const t = await checkBox.value?.run();
-    submitting.value = false;
+    let t: string | null | undefined = null;
+    try {
+      t = await checkBox.value?.run();
+    } catch (e) {
+      console.error("사람 확인 실행 실패", e); // 원 오류는 콘솔에, 화면은 확인 실패 안내
+    } finally {
+      submitting.value = false;
+    }
     if (!t) { botFail.value = true; return; }
   }
   run();
@@ -270,7 +276,7 @@ async function run(excludeIds: string[] = []) {
 </script>
 
 <template>
-  <main class="layout" :class="{ result: showMap }" @click="onLayoutClick">
+  <main class="layout" :class="{ result: showMap, doc: !showMap && !isTextPage }" @click="onLayoutClick">
     <!-- 글만 있는 화면(출처·방침·약관) -->
     <section v-if="isTextPage" class="panel wide">
       <h1><a href="/" class="home">AI 여행 루트</a></h1>
@@ -344,7 +350,7 @@ a { color: var(--color-route); }
 button, input, textarea { font: inherit; color: inherit; }
 
 /* 메인·대기 화면 틀(시안 v5): 머리 · 가운데 열 640px(D-059 ⑥) · 바닥 링크 */
-.layout:has(> .page) { height: auto; min-height: 100%; } /* 메인·대기는 문서가 스크롤(안쪽 스크롤 막대가 좁은 화면 폭을 먹지 않게) */
+.layout.doc { height: auto; min-height: 100%; } /* 메인·대기는 문서가 스크롤(안쪽 스크롤 막대가 좁은 화면 폭을 먹지 않게) */
 .page { flex: 1; display: flex; flex-direction: column; min-height: 100vh; box-sizing: border-box; }
 .top { padding: var(--space-lg) var(--space-xxl); }
 .page-main { flex: 1; display: flex; justify-content: center; padding: var(--space-xxl) var(--space-xl) calc(var(--space-xxl) * 2); }

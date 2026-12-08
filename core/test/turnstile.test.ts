@@ -24,8 +24,9 @@ describe("renderTurnstile", () => {
     fire("callback", "tok-1");
     fire("expired-callback");
     fire("error-callback");
+    fire("timeout-callback"); // 사람 확인 상자를 풀지 않고 시간이 지남
     w.remove();
-    expect(tokens).toEqual(["tok-1", null, null]);
+    expect(tokens).toEqual(["tok-1", null, null, null]);
     expect(calls).toEqual(["render:1x00000000000000000000AA", "remove:w1"]);
   });
 
