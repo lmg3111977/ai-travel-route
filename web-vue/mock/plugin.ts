@@ -9,8 +9,8 @@ const GOOGLE_STATIC = "https://maps.googleapis.com/maps/api/staticmap?";
 const PLACEHOLDER = "/__mock/staticmap";
 const STEP_MS = 300; // 이벤트 사이 간격(대기 화면이 보이게)
 
-const BADGE = `<div data-testid="mock-badge" style="position:fixed;top:6px;left:6px;z-index:2147483647;pointer-events:none;
-  padding:2px 8px;border-radius:999px;background:rgba(17,24,39,.72);color:#fff;font:600 11px/1.6 system-ui,sans-serif">목업 화면 · 가짜 응답</div>`;
+const BADGE_STYLE = "position:fixed;top:6px;left:6px;z-index:2147483647;pointer-events:none;padding:2px 8px;border-radius:999px;"
+  + "background:rgba(17,24,39,.72);color:#fff;font:600 11px/1.6 system-ui,sans-serif";
 
 const MAP_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
 <defs><pattern id="g" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#d6dde6" stroke-width="1"/></pattern></defs>
@@ -29,7 +29,8 @@ export function mockApiPlugin(opts: { placeholderMap: boolean }): Plugin {
       if (!code.includes(GOOGLE_STATIC)) throw new Error("목업: core/src/static-map.ts에서 정적 지도 주소를 찾지 못함");
       return code.replace(GOOGLE_STATIC, `${PLACEHOLDER}?`);
     },
-    transformIndexHtml: (html) => html.replace("<body>", `<body>\n    ${BADGE}`),
+    transformIndexHtml: () => [{ tag: "div", injectTo: "body-prepend", attrs: { "data-testid": "mock-badge", style: BADGE_STYLE },
+      children: "목업 화면 · 가짜 응답" }],
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         handle(api, req, res).then((done) => { if (!done) next(); }, (e: unknown) => {
