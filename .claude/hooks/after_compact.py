@@ -10,8 +10,12 @@ from pathlib import Path
 sys.stdout.reconfigure(encoding="utf-8")
 root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path(__file__).resolve().parents[2])
 board = root / "docs" / "ops" / "오케스트레이션_진행판.md"
+design_board = root / "docs" / "ops" / "디자인_진행판.md"
+DESIGN_NOTE = ("[디자인 오케스트레이터 안내] 이 세션이 디자인 오케스트레이터 세션(민규가 '디자인 오케스트레이터'·'디자인 오케스트레이션'으로 시킨 세션)이면, "
+               "위 메인 안내와 메인 진행판 내용은 무시하고 docs/디자인-오케스트레이션-역할.md → docs/ops/디자인_진행판.md 순서로 다시 읽고 "
+               "그 진행판의 다음 할 일대로 이어 간다. 디자인 오케스트레이터가 아니면 이 안내와 아래 내용을 무시한다.")
 
-print("[대화 요약 뒤 안내] 이 세션이 메인 오케스트레이터 세션(민규가 '오케스트레이터'·'오케스트레이션 세션'으로 시켰거나, "
+print("[대화 요약 뒤 안내] 이 세션이 메인 오케스트레이터 세션(디자인 오케스트레이터는 맨 아래 디자인 안내를 따른다. 민규가 '오케스트레이터'·'오케스트레이션 세션'으로 시켰거나, "
       "이 대화에서 start_session으로 하위 세션을 띄우고 병합해 온 세션)이면, 일을 이어 가기 전에 "
       "docs/오케스트레이션-역할.md → docs/ops/오케스트레이션_진행판.md → 설계/00_INDEX.md 순서로 다시 읽고 "
       "아래 작업 순서대로 이어 간다. 오케스트레이터가 아니면 이 안내와 아래 내용을 무시하고 원래 하던 일"
@@ -29,15 +33,30 @@ def section(text: str, title: str) -> str:
 
 
 if ".claude" in root.parts and "worktrees" in root.parts:
+    print()
+    print(DESIGN_NOTE)
     sys.exit(0)  # 워크트리(하위 세션)는 옛 진행판을 갖고 있고 읽을 필요도 없다
 
-try:
-    text = board.read_text(encoding="utf-8")
-except (OSError, UnicodeError):
-    print("(진행판을 읽지 못함: " + str(board) + ")")
-else:
-    for title in ("작업 순서", "결정 대기"):
+
+def show(path: Path, titles: tuple) -> None:
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        print("(진행판을 읽지 못함: " + str(path) + ")")
+        return
+    found = False
+    for title in titles:
         body = section(text, title)
         if body:
+            found = True
             print()
             print(body)
+    if not found:
+        print("(진행판에서 " + "·".join(titles) + " 절을 찾지 못함: " + str(path) + ")")
+
+
+show(board, ("작업 순서", "결정 대기"))
+
+print()
+print(DESIGN_NOTE)
+show(design_board, ("다음 할 일", "결정 대기"))
