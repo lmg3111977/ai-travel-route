@@ -517,6 +517,36 @@ it("항목1: 상세↔기본 지도를 3번 오가도 Maps JS는 한 번만 만�
   expect(toggle(w).element).toBe(btn); // 같은 버튼이라 전환할 때 파동이 다시 돌지 않음
 });
 
+it("map-fill: 정적 지도 이미지는 지도 칸 비율로 받고, 칸 크기가 바뀌어도 다시 받지 않는다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  let box = { w: 1100, h: 700 };
+  const dims = (name: "clientWidth" | "clientHeight") => ({
+    configurable: true,
+    get(this: HTMLElement) { return this.classList.contains("map-wrap") ? box[name === "clientWidth" ? "w" : "h"] : 0; },
+  });
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", dims("clientWidth"));
+  Object.defineProperty(HTMLElement.prototype, "clientHeight", dims("clientHeight"));
+  try {
+    const w = await ready();
+    await submitAndWait(w);
+    const src = () => w.get('[data-testid="static-map"]').attributes("src")!;
+    const first = src();
+    expect(new URL(first).searchParams.get("size")).toBe("640x407");
+    expect(new URL(first).searchParams.get("scale")).toBe("2");
+    box = { w: 800, h: 700 }; // 창·칸 크기가 바뀜
+    window.dispatchEvent(new Event("resize"));
+    await toggle(w).trigger("click"); // 상세 지도 ↔ 기본 지도를 오가도
+    await vi.waitFor(() => expect(toggle(w).text()).toBe("기본 지도 보기"));
+    await toggle(w).trigger("click");
+    await vi.waitFor(() => expect(toggle(w).text()).toBe("상세 지도 보기"));
+    await nextTick();
+    expect(src()).toBe(first); // 같은 결과 = 같은 주소(다시 받지 않음)
+  } finally {
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+  }
+});
+
 const pickOf = (w: VueWrapper, id: string) => w.get(`[data-place="${id}"]`).get('[data-testid="pick"]');
 
 it("항목2: 기본 지도의 번호를 누르거나 Enter·Space로 고르면 카드를 누른 것과 같고(다시 누르면 해제), 출발은 누를 수 없다", async () => {
@@ -1420,7 +1450,7 @@ it("M4(민규 2026-12-10 상세지도로 통일): 장소 A → 먼 B는 800ms li
   };
   // 이미지 줌 15, 틀 640×640(기본 크기) → 줌 16 = 2배
   const overlay = { zoom: 15, lines: [], pins: [
-    { id: "a", label: "1", x: 60, y: 60, start: false }, { id: "b", label: "2", x: 580, y: 580, start: false },
+    { id: "a", label: "1", x: 60, y: 60, start: false }, { id: "b", label: "2", x: 400, y: 400, start: false },
   ] } as never;
   const m = mount(StaticMap, { attachTo: document.body, props: { src: "x.png", alt: "지도", overlay, focus: null } });
   try {
@@ -1430,7 +1460,7 @@ it("M4(민규 2026-12-10 상세지도로 통일): 장소 A → 먼 B는 800ms li
     expect(last.opts.duration).toBe(800);
     expect(last.opts.easing).toBe("linear");
     expect(last.frames).toHaveLength(2); // 물러났다 들어가기 없음
-    expect(String(last.frames[1].transform)).toBe("translate(-840px, -840px) scale(2)"); // 320 − 2×580
+    expect(String(last.frames[1].transform)).toBe("translate(-480px, -480px) scale(2)"); // 320 − 2×400(가장자리 핀은 이미지 밖이 안 보이게 묶임)
   } finally { m.unmount(); proto.animate = had; }
 });
 

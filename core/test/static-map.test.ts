@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATIC_SIZE, focusBox, sameFocus, staticMapUrl, staticOverlay } from "../src/static-map";
+import { STATIC_SIZE, focusBox, staticImageSize, sameFocus, staticMapUrl, staticOverlay } from "../src/static-map";
 import { initialRouteState, type RouteState } from "../src/route-state";
 import { applyReplace } from "../src/replace";
 import type { Leg, Place } from "../src/contract";
@@ -47,6 +47,34 @@ describe("staticMapUrl (바탕 이미지)", () => {
     const o = staticOverlay(after, START);
     expect(o.pins.map((p) => p.label)).toEqual(["출발", "1", "2"]);
     expect(o.lines[1]).toMatchObject({ to: "z", dashed: true });
+  });
+});
+
+describe("이미지 크기 = 지도 칸 비율", () => {
+  const size = (w: number, h: number) => params(staticMapUrl(done(["a"]), START, { key: "K", box: { w, h } })).get("size");
+  it("긴 변 640, 짧은 변은 비율대로(최소 240), 칸을 모르면 640x640", () => {
+    expect(size(1100, 700)).toBe("640x407");
+    expect(size(375, 320)).toBe("640x546");
+    expect(size(0, 0)).toBe("640x640");
+    expect(size(2000, 300)).toBe("640x240");
+    expect(size(320, 700)).toBe("293x640");
+    expect(params(staticMapUrl(done(["a"]), START, { key: "K" })).get("size")).toBe("640x640");
+    expect(params(staticMapUrl(done(["a"]), START, { key: "K", box: { w: 1100, h: 700 } })).get("scale")).toBe("2");
+    expect(staticImageSize({ w: 700, h: 700 })).toEqual({ w: 640, h: 640 });
+  });
+  it("overlay에 이미지 크기가 실리고, 모든 핀·선 점이 이미지 안 여백 48 안쪽에 든다(여러 비율)", () => {
+    const s = done(["a", "b", "c", "d"], ["walk", "transit_est", "walk", "walk"]);
+    for (const box of [{ w: 1100, h: 700 }, { w: 375, h: 320 }, { w: 2000, h: 300 }, { w: 320, h: 700 }, { w: 0, h: 0 }]) {
+      const img = staticImageSize(box);
+      const o = staticOverlay(s, START, box);
+      expect([o.width, o.height]).toEqual([img.w, img.h]);
+      for (const p of [...o.pins, ...o.lines.flatMap((l) => l.points)]) {
+        expect(p.x).toBeGreaterThanOrEqual(48 - 1e-6);
+        expect(p.x).toBeLessThanOrEqual(img.w - 48 + 1e-6);
+        expect(p.y).toBeGreaterThanOrEqual(48 - 1e-6);
+        expect(p.y).toBeLessThanOrEqual(img.h - 48 + 1e-6);
+      }
+    }
   });
 });
 

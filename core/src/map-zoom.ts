@@ -34,29 +34,42 @@ export function pinchStep(v: ZoomView, prev: [Point, Point], next: [Point, Point
 }
 
 /**
- * 틀(w×h) 안에 object-fit: contain으로 놓인 정사각 이미지(한 변 imgSize)에서, 이미지 좌표 상자가
- * 틀 가운데에 여백 pad를 두고 보이도록 하는 보기(배율은 1~4배로 묶음).
+ * 틀(w×h)을 빈 곳 없이 덮도록(cover) 놓인 이미지(imgW×imgH)의 기준: 배율 k(이미지 1px = 틀 k px)와 틀 안 왼쪽 위 오프셋(넘치는 쪽은 음수).
+ * 화면 좌표(배율 1일 때) = 오프셋 + k × 이미지 좌표. 최소 확대(MIN_ZOOM = 1)가 곧 cover 배율이다.
  */
-export function fitBox(b: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number, imgSize: number, pad = 40): ZoomView {
-  const side = Math.min(w, h), k = side / imgSize;
+export function coverOf(w: number, h: number, imgW: number, imgH: number) {
+  const k = Math.max(w / imgW, h / imgH);
+  return { k, ox: (w - imgW * k) / 2, oy: (h - imgH * k) / 2 };
+}
+
+/** 어떤 보기도 이미지 밖(빈 곳)이 틀 안에 보이지 않게 위치를 묶는다(배율은 그대로). */
+export function clampView(v: ZoomView, w: number, h: number, imgW: number, imgH: number): ZoomView {
+  const { ox, oy } = coverOf(w, h, imgW, imgH);
+  const lim = (t: number, size: number, o: number) => Math.min(-v.scale * o, Math.max(size - v.scale * (size - o), t));
+  return { scale: v.scale, x: lim(v.x, w, ox), y: lim(v.y, h, oy) };
+}
+
+/** 이미지 좌표 상자가 틀 가운데에 여백 pad를 두고 보이도록 하는 보기(배율은 1~4배, 위치는 이미지 밖이 안 보이게). */
+export function fitBox(b: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number, imgW: number, imgH: number, pad = 40): ZoomView {
+  const { k, ox, oy } = coverOf(w, h, imgW, imgH);
   const bw = Math.max((b.x1 - b.x0) * k, 1), bh = Math.max((b.y1 - b.y0) * k, 1);
   const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min((w - 2 * pad) / bw, (h - 2 * pad) / bh)));
-  const cx = (w - side) / 2 + k * (b.x0 + b.x1) / 2, cy = (h - side) / 2 + k * (b.y0 + b.y1) / 2;
-  return { scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy };
+  const cx = ox + k * (b.x0 + b.x1) / 2, cy = oy + k * (b.y0 + b.y1) / 2;
+  return clampView({ scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy }, w, h, imgW, imgH);
 }
 
 /**
- * 상세 지도의 장소 카드 동작(`panTo` + `setZoom(max(현재, 16))`)과 같은 보기: 이미지 좌표 pt를 틀 가운데에 두고,
+ * 상세 지도의 장소 카드 동작(`panTo` + `setZoom(max(현재, 16))`)과 같은 보기: 이미지 좌표 pt를 틀 가운데에 두고(가장자리 근처면 이미지 밖이 안 보이는 데까지),
  * 구글 줌 minZoom(기본 16)에 해당하는 배율 이상으로(지금 더 크면 그대로, 1~4배로 묶음).
- * 이미지는 구글 줌 imgZoom으로 받은 imgSize 한 변이 틀 짧은 변(side)에 맞춰 보이므로 배율 s = 구글 줌 imgZoom + log2(s × side / imgSize).
+ * 이미지는 구글 줌 imgZoom으로 받았고 배율 1에서 이미지 1px = k 틀 px이므로 배율 s = 구글 줌 imgZoom + log2(s × k).
  */
-export function zoomToward(pt: Point, cur: ZoomView, w: number, h: number, imgSize: number, imgZoom: number, minZoom = 16): ZoomView {
-  const side = Math.min(w, h), k = side / imgSize;
+export function zoomToward(pt: Point, cur: ZoomView, w: number, h: number, imgW: number, imgH: number, imgZoom: number, minZoom = 16): ZoomView {
+  const { k, ox, oy } = coverOf(w, h, imgW, imgH);
   const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, cur.scale, 2 ** (minZoom - imgZoom) / k));
-  const cx = (w - side) / 2 + k * pt.x, cy = (h - side) / 2 + k * pt.y;
-  return { scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy };
+  const cx = ox + k * pt.x, cy = oy + k * pt.y;
+  return clampView({ scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy }, w, h, imgW, imgH);
 }
 
 /** 배율 scale이 상세 지도(구글 지도)의 몇 줌에 해당하는지. */
-export const googleZoomOf = (scale: number, w: number, h: number, imgSize: number, imgZoom: number) =>
-  imgZoom + Math.log2((scale * Math.min(w, h)) / imgSize);
+export const googleZoomOf = (scale: number, w: number, h: number, imgW: number, imgH: number, imgZoom: number) =>
+  imgZoom + Math.log2(scale * coverOf(w, h, imgW, imgH).k);
