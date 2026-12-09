@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시안 v6 — 출시 안내 비교(첫 화면 정리 · 예시 결과 3안 · 사람 확인 상자 2안)</title>
+<style>
+/* 토큰: v5 시안·web-vue/src/tokens.css와 같은 값(원본 core/src/design-tokens.ts) + D-059 새 토큰 3개 */
+:root{
+  --color-ink:#18212b; --color-muted:#5a6573; --color-line:#d5dce3; --color-line-strong:#9aa5b1; --color-line-input:#848f9b;
+  --color-bg:#ffffff; --color-surface:#f3f5f7; --color-on-dark:#ffffff;
+  --color-route:#1d5fbf; --color-route-soft:#e4edf9; --color-route-ink:#123f80;
+  --color-est:#c9661a; --color-est-text:#8f4410;
+  --color-sight:#1e5b31; --color-sight-bg:#e2f0e6; --color-food:#8a2e14; --color-food-bg:#fbe5de;
+  --color-warn:#6b4e00; --color-warn-bg:#fff1c2; --color-warn-band:#7a5a00;
+  --color-err:#b3261e; --color-disabled-bg:#e6ebef; --color-map-bg:#eef2f5;
+  --color-scrim:rgba(255, 255, 255, 0.9); --color-shadow:rgba(24, 33, 43, 0.25);
+  --font-family:system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-size-xs:12px; --font-size-sm:13px; --font-size-md:14px; --font-size-base:15px; --font-size-lg:16px; --font-size-xl:18px; --font-size-xxl:22px; --font-size-display:28px;
+  --space-xxs:2px; --space-xs:4px; --space-sm:8px; --space-md:12px; --space-lg:16px; --space-xl:20px; --space-xxl:24px;
+  --radius-sm:4px; --radius-md:8px; --radius-lg:12px; --radius-pill:999px;
+  --size-touch:44px; --size-time-col:52px; --size-rail:32px; --size-line:4px; --size-col:640px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font-family:var(--font-family);color:var(--color-ink);background:var(--color-surface);line-height:1.5;word-break:keep-all}
+button{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--color-ink);outline-offset:2px}
+.num,.tm{font-variant-numeric:tabular-nums}
+
+/* ───── 비교판 틀(시안 전용, 실제 화면에는 없음) ───── */
+.sh-top{position:sticky;top:0;z-index:20;background:var(--color-bg);border-bottom:1px solid var(--color-line);padding:var(--space-md) var(--space-xxl)}
+.sh-top h1{font-size:var(--font-size-xl);margin:0 0 var(--space-sm)}
+.sh-tabs{display:flex;gap:var(--space-sm);flex-wrap:wrap}
+.sh-tabs button{min-height:var(--size-touch);padding:0 var(--space-lg);border:1px solid var(--color-line-input);border-radius:var(--radius-md);background:var(--color-bg);cursor:pointer;font-size:var(--font-size-md)}
+.sh-tabs button[aria-selected="true"]{background:var(--color-ink);color:var(--color-on-dark);border-color:var(--color-ink);font-weight:700}
+.sh-panel{padding:var(--space-xxl)}
+.sh-panel[hidden]{display:none}
+.sh-lead{max-width:960px;margin:0 0 var(--space-xl);font-size:var(--font-size-md)}
+.sh-opt{background:var(--color-bg);border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:var(--space-xl);margin-bottom:var(--space-xxl)}
+.sh-opt h2{font-size:var(--font-size-xl);margin:0 0 var(--space-md)}
+.sh-row{display:flex;gap:var(--space-xxl);align-items:flex-start;flex-wrap:wrap}
+.sh-cell{display:flex;flex-direction:column;gap:var(--space-xs)}
+.sh-cap{font-size:var(--font-size-sm);color:var(--color-muted)}
+.sh-scaler{position:relative;overflow:hidden;border:1px solid var(--color-line-strong)}
+.sh-scaler > .fr{position:absolute;left:0;top:0;transform-origin:0 0}
+.sh-pc{margin:var(--space-md) 0 0;font-size:var(--font-size-md)}
+.sh-pc b{display:inline-block;min-width:3em}
+.sh-note{font-size:var(--font-size-sm);color:var(--color-muted);margin:var(--space-xs) 0 0}
+.sh-table{border-collapse:collapse;font-size:var(--font-size-sm);width:100%;max-width:1100px}
+.sh-table th,.sh-table td{border-top:1px solid var(--color-line);padding:var(--space-xs) var(--space-sm);text-align:left;vertical-align:top}
+.sh-table th{background:var(--color-surface)}
+.ask-me{display:inline-block;background:var(--color-warn-bg);color:var(--color-warn);font-weight:700;padding:0 var(--space-xs);border-radius:var(--radius-sm);white-space:nowrap}
+body.cap{background:var(--color-bg)}
+body.cap .sh-top,body.cap .sh-panel{display:none}
+#capHost .fr{position:relative}
+
+/* ───── 화면 틀: 1440·375 폭을 컨테이너 쿼리로 나눔(한 파일에서 두 폭을 나란히) ───── */
+.fr{position:relative;background:var(--color-bg);overflow:hidden;container-type:inline-size}
+.fold{position:absolute;left:0;right:0;border-top:2px dashed var(--color-err);z-index:30;pointer-events:none}
+.fold span{position:absolute;right:var(--space-sm);top:2px;background:var(--color-err);color:var(--color-on-dark);font-size:var(--font-size-xs);padding:0 var(--space-xs);border-radius:var(--radius-sm)}
+.pg{display:flex;flex-direction:column;min-height:100%}
+
+/* 메인(v5 그대로, 설명 문장만 지움) */
+header.top{padding:var(--space-lg) var(--space-xxl);font-weight:700;font-size:var(--font-size-xl)}
+header.top a,.home{color:inherit;text-decoration:none;display:inline-flex;align-items:center;min-height:var(--size-touch);font-weight:700;font-size:var(--font-size-xl)}
+.pmain{flex:1;display:flex;flex-direction:column;align-items:center;padding:var(--space-xxl) var(--space-xl) calc(var(--space-xxl) * 2)}
+.col{width:100%;max-width:var(--size-col)}
+footer.ft{padding:0 var(--space-xxl) var(--space-sm);font-size:var(--font-size-sm);display:flex;gap:var(--space-xl);justify-content:center;flex-wrap:wrap}
+footer.ft a{color:var(--color-muted);display:inline-flex;align-items:center;min-height:var(--size-touch)}
+h1.title{font-size:var(--font-size-display);line-height:1.3;font-weight:700;margin:var(--space-xl) 0;text-align:center}
+.ask{position:relative;border:1px solid var(--color-line-input);border-radius:var(--radius-lg);padding:var(--space-md) var(--space-lg) var(--space-xxl);background:var(--color-bg)}
+.ask .ph{display:block;font-size:var(--font-size-xl);line-height:1.5;color:var(--color-muted);min-height:27px}
+.ask .count{position:absolute;right:var(--space-lg);bottom:var(--space-xs);font-size:var(--font-size-xs);color:var(--color-muted)}
+.presets{display:flex;gap:var(--space-sm);justify-content:center;flex-wrap:wrap;margin-top:var(--space-md)}
+.preset{display:inline-flex;align-items:center;min-height:var(--size-touch);padding:0 var(--space-lg);border:1px solid var(--color-line-input);border-radius:var(--radius-pill);background:var(--color-bg);font-size:var(--font-size-md)}
+.conds{margin-top:var(--space-xxl)}
+.conds-h{font-size:var(--font-size-sm);color:var(--color-muted);margin:0 0 var(--space-sm) var(--space-xs)}
+.list{border:1px solid var(--color-line);border-radius:var(--radius-lg);overflow:hidden}
+.list > * + *{border-top:1px solid var(--color-line)}
+.row{width:100%;display:flex;align-items:center;gap:var(--space-md);min-height:calc(var(--size-touch) + var(--space-xs));padding:0 var(--space-lg);border:0;background:var(--color-bg);text-align:left}
+.row .k{font-size:var(--font-size-md);color:var(--color-muted);min-width:72px}
+.row .v{flex:1;text-align:right;font-size:var(--font-size-base)}
+.row .d{font-size:var(--font-size-xs);color:var(--color-muted)}
+.row .chev{color:var(--color-muted);font-size:var(--font-size-lg);line-height:1}
+.primary{display:block;width:100%;margin-top:var(--space-xl);padding:var(--space-lg);background:var(--color-ink);color:var(--color-on-dark);border:0;border-radius:var(--radius-lg);font-size:var(--font-size-lg);font-weight:700}
+.exlink{display:block;margin:var(--space-sm) auto 0;background:none;border:0;color:var(--color-route);text-decoration:underline;font-size:var(--font-size-md);min-height:var(--size-touch);padding:0 var(--space-sm)}
+.exlink.up{margin:var(--space-xs) auto 0}
+/* 바뀐 자리 표시(시안 전용): 이번 안에서 새로 생기거나 옮긴 부분 */
+.chg{outline:2px dashed var(--color-est);outline-offset:4px}
+.fr:has(.scrim) .pg .chg{outline:none} /* 창 뒤 화면의 표시는 숨김 */
+
+/* Q2 ① 눈에 띄는 [예시 루트 보기] — 칩(알약)과 다르게 묶음 상자 모양 한 줄 [제안] */
+.excard{display:flex;align-items:center;gap:var(--space-md);width:100%;margin-top:var(--space-lg);min-height:calc(var(--size-touch) + var(--space-xs));padding:0 var(--space-lg);border:1px solid var(--color-route);border-radius:var(--radius-lg);background:var(--color-route-soft);color:var(--color-route-ink);font-weight:700;font-size:var(--font-size-base);text-align:left}
+.excard svg{flex:none}
+.excard .go{margin-left:auto;font-size:var(--font-size-lg)}
+/* Q2 ② 늘 보이는 작은 결과 미리보기 [제안] — 지도 그림 + 노선도 띠, 누르면 예시 창 */
+.pv{display:flex;gap:var(--space-lg);align-items:stretch;width:100%;margin-top:var(--space-lg);padding:var(--space-md);border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-bg);text-align:left}
+.pv .mini{flex:none;width:168px;height:104px;border-radius:var(--radius-md);overflow:hidden}
+.pv .info{flex:1;min-width:0;display:flex;flex-direction:column;gap:var(--space-xs)}
+.pv .hd{display:flex;align-items:center;gap:var(--space-sm);font-size:var(--font-size-sm)}
+.pv .hd b{font-size:var(--font-size-md)}
+.pv .hd .go{margin-left:auto;color:var(--color-route);text-decoration:underline}
+.tag{display:inline-block;font-size:var(--font-size-xs);font-weight:700;padding:0 var(--space-sm);border-radius:var(--radius-sm);line-height:1.6}
+.t-sight{background:var(--color-sight-bg);color:var(--color-sight)}.t-food{background:var(--color-food-bg);color:var(--color-food)}
+.t-ex{background:var(--color-surface);color:var(--color-ink);box-shadow:inset 0 0 0 1px var(--color-line)}
+.t-est{background:var(--color-bg);color:var(--color-est-text);box-shadow:inset 0 0 0 1px var(--color-est)}
+.t-note{background:var(--color-surface);color:var(--color-ink);box-shadow:inset 0 0 0 1px var(--color-line)}
+/* 노선도 띠: 역 = 번호 원, 선 = 경로 색 */
+.strip{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);position:relative}
+.strip::before{content:"";position:absolute;left:10%;right:10%;top:13px;height:var(--size-line);background:var(--color-route)}
+.strip li{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;font-size:var(--font-size-xs);line-height:1.3;gap:var(--space-xxs)}
+.strip .no{width:28px;height:28px;border-radius:50%;background:var(--color-bg);border:3px solid var(--color-route);color:var(--color-route);font-weight:800;font-size:var(--font-size-xs);display:flex;align-items:center;justify-content:center}
+.strip .no.st{border-radius:var(--radius-sm);width:auto;padding:0 var(--space-xxs);background:var(--color-ink);border-color:var(--color-ink);color:var(--color-on-dark)}
+.strip .t{color:var(--color-muted)}
+
+/* 예시 창(그림으로 그린 dialog — 틀 안에 보이게 position:absolute) */
+.scrim{position:absolute;inset:0;background:var(--color-shadow);display:flex;align-items:center;justify-content:center;z-index:10}
+.dlg{background:var(--color-bg);border-radius:var(--radius-lg);padding:var(--space-xl) var(--space-xxl);width:calc(100% - 32px);max-width:480px;max-height:calc(100% - 38px);overflow:hidden;box-shadow:0 8px 32px var(--color-shadow)}
+.dlg h2{font-size:var(--font-size-xl);margin:0 0 var(--space-xxs)}
+.dlg .sub{font-size:var(--font-size-sm);color:var(--color-muted);margin:0 0 var(--space-md)}
+.dlg .mapbox{height:180px;border-radius:var(--radius-md);overflow:hidden;margin:0 0 var(--space-md);border:1px solid var(--color-line)}
+.row2{display:flex;gap:var(--space-sm);margin-top:var(--space-lg)}
+.row2 button{flex:1;min-height:var(--size-touch);border-radius:var(--radius-md);font-weight:700}
+.btn-fill{background:var(--color-ink);color:var(--color-on-dark);border:0}
+.btn-close{background:var(--color-surface);border:1px solid var(--color-line)}
+
+/* 타임라인(v5·결과 화면과 같은 칸) */
+.tl{list-style:none;margin:0;padding:0}
+.tl .stop,.tl .leg{display:grid;grid-template-columns:var(--size-time-col) var(--size-rail) 1fr;gap:0 var(--space-sm);padding:0 var(--space-xs)}
+.tl .tm{font-weight:700;font-size:var(--font-size-md);text-align:right;padding-top:var(--space-xxs)}
+.tl .tm small{display:block;font-weight:400;color:var(--color-muted);font-size:var(--font-size-xs)}
+.rail{position:relative;display:flex;justify-content:center;align-self:stretch}
+.stop .rail::after{content:"";position:absolute;top:var(--size-rail);bottom:0;left:50%;width:var(--size-line);margin-left:calc(var(--size-line) / -2);background:var(--color-route)}
+.stop .rail.est::after{background:repeating-linear-gradient(var(--color-est) 0 6px,transparent 6px 11px)}
+.stop .rail.end::after{display:none}
+.stopno{position:relative;z-index:1;width:var(--size-rail);height:var(--size-rail);border-radius:50%;background:var(--color-bg);border:3px solid var(--color-route);color:var(--color-route);font-weight:800;font-size:var(--font-size-sm);display:flex;align-items:center;justify-content:center}
+.stopno.startno{border-radius:var(--radius-sm);width:auto;padding:0 var(--space-xxs);background:var(--color-ink);border-color:var(--color-ink);color:var(--color-on-dark);font-size:var(--font-size-xs);white-space:nowrap}
+.stop .body{padding-bottom:var(--space-md);min-width:0}
+.pname{font-weight:700;font-size:var(--font-size-lg);line-height:1.3}
+.pname small{font-weight:400;color:var(--color-muted);font-size:var(--font-size-xs);margin-left:var(--space-xs)}
+.leg{min-height:32px}
+.leg .line{justify-self:center;width:var(--size-line);background:var(--color-route)}
+.leg.est .line{background:repeating-linear-gradient(var(--color-est) 0 6px,transparent 6px 11px)}
+.leg .what{font-size:var(--font-size-sm);color:var(--color-muted);align-self:center;display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--space-sm)}
+.leg.est .what{color:var(--color-est-text)}
+.leg .what a{color:var(--color-route)}
+.intro{margin:var(--space-xxs) 0 0;font-size:var(--font-size-md);color:var(--color-muted)}
+.tags{display:flex;flex-wrap:wrap;gap:var(--space-xs);margin-top:var(--space-xs)}
+.meta{font-size:var(--font-size-xs);color:var(--color-muted);margin-top:var(--space-xxs)}
+.acts{display:flex;flex-wrap:wrap;gap:0 var(--space-md);margin-top:var(--space-xs)}
+.act{display:inline-flex;align-items:center;padding:var(--space-xxs) 0;border:0;background:none;font-size:var(--font-size-sm);color:var(--color-route);text-decoration:underline;white-space:nowrap}
+.src{font-size:var(--font-size-xs);color:var(--color-muted)}
+
+/* 결과 화면 375×812(지금 App.vue 좁은 화면 배치: 지도 45% · 시간표 스크롤 · 아래 고정 띠) */
+.res{display:flex;flex-direction:column;height:100%}
+.map-wrap{flex:none;height:45%;position:relative;background:var(--color-map-bg);overflow:hidden}
+.map-img{position:absolute;inset:0;background:repeating-linear-gradient(45deg,var(--color-map-bg) 0 14px,var(--color-surface) 14px 28px)}
+.map-img span{position:absolute;left:50%;top:var(--space-md);transform:translateX(-50%);background:var(--color-scrim);color:var(--color-muted);font-size:var(--font-size-xs);padding:var(--space-xs) var(--space-md);border-radius:var(--radius-sm);width:80%;text-align:center}
+.map-wrap svg{position:absolute;inset:0;width:100%;height:100%}
+.map-btn{min-height:var(--size-touch);padding:0 var(--space-md);border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-bg);font-size:var(--font-size-md);box-shadow:0 1px 4px var(--color-shadow)}
+.zoom-ctl{position:absolute;left:var(--space-md);bottom:var(--space-xxl);display:flex;flex-direction:column;box-shadow:0 1px 4px var(--color-shadow);border-radius:var(--radius-md);overflow:hidden}
+.zoom-ctl button{width:var(--size-touch);height:var(--size-touch);border:0;background:var(--color-bg);font-size:var(--font-size-xl)}
+.zoom-ctl button + button{border-top:1px solid var(--color-line)}
+.live-btn{position:absolute;right:var(--space-md);bottom:var(--space-xxl)}
+.panel{flex:1;min-height:0;display:flex;flex-direction:column;border-top:1px solid var(--color-line)}
+.panel-scroll{flex:1;min-height:0;overflow:hidden;padding:var(--space-sm) var(--space-lg) var(--space-lg);position:relative}
+.route-head{font-size:var(--font-size-xl);font-weight:700;margin:var(--space-xs) 0 0}
+.route-cond{font-size:var(--font-size-sm);color:var(--color-muted);margin:var(--space-xxs) 0 var(--space-md)}
+.actbar{flex:none;position:relative;z-index:2;border-top:1px solid var(--color-line);padding:var(--space-md) var(--space-lg);background:var(--color-bg)}
+.btns{display:flex;gap:var(--space-sm);flex-wrap:wrap}
+.btn1,.btn2{min-height:var(--size-touch);padding:0 var(--space-lg);border-radius:var(--radius-md);font-size:var(--font-size-md)}
+.btn1{background:var(--color-ink);color:var(--color-on-dark);border:1px solid var(--color-ink);font-weight:700}
+.btn2{background:var(--color-surface);border:1px solid var(--color-line)}
+.btn1:disabled{background:var(--color-disabled-bg);color:var(--color-muted);border-color:var(--color-disabled-bg)}
+.linklike{border:0;background:none;padding:0;color:var(--color-route);text-decoration:underline;font-size:inherit}
+.note{font-size:var(--font-size-xs);color:var(--color-muted);margin:var(--space-sm) 0 0}
+.checking{font-size:var(--font-size-sm);color:var(--color-ink);margin:0 0 var(--space-sm)}
+/* 사람 확인 상자 자리(실제 위젯 300×65 크기만 흉내, 모양은 시안용) */
+.ts-box{width:300px;max-width:100%;height:65px;margin:0 0 var(--space-sm);display:flex;align-items:center;gap:var(--space-md);padding:0 var(--space-md);border:1px solid var(--color-line-strong);border-radius:var(--radius-sm);background:var(--color-surface);font-size:var(--font-size-md)}
+.ts-box .spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--color-line);border-top-color:var(--color-muted);flex:none}
+.ts-box small{margin-left:auto;font-size:var(--font-size-xs);color:var(--color-muted);text-align:right;line-height:1.3}
+.fb-prompt{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-xs) var(--space-sm);margin:0 0 var(--space-sm);padding:var(--space-xs) 0 var(--space-xs) var(--space-md);border:1px solid var(--color-line);border-radius:var(--radius-md);background:var(--color-surface)}
+.fb-q{margin:0;font-size:var(--font-size-md);font-weight:700}
+.vote-btn{min-height:var(--size-touch);padding:0 var(--space-md);border:1px solid var(--color-line-input);border-radius:var(--radius-pill);background:var(--color-bg);font-size:var(--font-size-md)}
+.fb-close{margin-left:auto;width:var(--size-touch);height:var(--size-touch);border:0;background:none}
+/* 시간표 칸 높이 표시(시안 전용) */
+.ruler{position:absolute;right:4px;width:10px;border:2px solid var(--color-err);border-left:0;z-index:5;pointer-events:none}
+.ruler-lab{position:absolute;right:18px;z-index:5;background:var(--color-err);color:var(--color-on-dark);font-size:var(--font-size-sm);font-weight:700;padding:var(--space-xxs) var(--space-sm);border-radius:var(--radius-sm);pointer-events:none;white-space:nowrap}
+
+/* 좁은 폭(375): v5 시안·App.vue의 max-width 규칙과 같은 값 + 터치 기기 44px 규칙 */
+@container (max-width:600px){
+  header.top{padding:var(--space-md) var(--space-lg)}
+  .pmain{padding:0 var(--space-lg) var(--space-xxl)}
+  h1.title{font-size:var(--font-size-xxl);margin:var(--space-sm) 0 var(--space-md)}
+  .row .k{min-width:0}
+  .pv{flex-direction:column;gap:var(--space-sm)}
+  .pv .mini{width:100%;height:120px}
+  .dlg{padding:var(--space-lg)}
+  .dlg .mapbox{height:150px}
+  .row2{flex-direction:column}
+  .act,.leg .what a,.linklike{display:inline-flex;align-items:center;min-height:var(--size-touch)}
+}
+</style>
+</head>
+<body>
+<div class="sh-top">
+  <h1>시안 v6 — 출시 안내 비교 <span class="sh-cap">(v5 시안 이어받음 · 실제 화면 코드는 바꾸지 않음 · 빨간 점선 = 첫 화면 끝 · 주황 점선 = 이번 안에서 새로 생기거나 옮긴 자리)</span></h1>
+  <div class="sh-tabs" role="tablist">
+    <button role="tab" data-tab="t0" aria-selected="true">0) 첫 화면 정리 후</button>
+    <button role="tab" data-tab="tq2" aria-selected="false">Q2 예시 결과 3안</button>
+    <button role="tab" data-tab="tq3" aria-selected="false">Q3 사람 확인 상자 2안</button>
+  </div>
+</div>
+
+<section class="sh-panel" id="t0" role="tabpanel">
+  <p class="sh-lead">설명 문장을 모두 지운 메인 첫 화면이에요(2026-12-09 결정). 지운 문장은 지금 기본 화면에 하나뿐이고, 설명 문장인지 애매한 두 가지(입력칸 예시 글 · 조건 머리)는 <b>남긴 판</b>과 <b>지운 판</b>을 함께 보여 드려요.</p>
+  <div class="sh-opt"><h2>0-A 남긴 판 — 애매한 것은 남기고 설명 문장만 지움</h2><div class="sh-row" id="slot-0a"></div></div>
+  <div class="sh-opt"><h2>0-B 지운 판 — 입력칸 예시 글·조건 머리까지 지움</h2><div class="sh-row" id="slot-0b"></div></div>
+  <div class="sh-opt"><h2>지운 문장 · 애매한 문장 목록</h2>
+    <table class="sh-table">
+      <tr><th>원문</th><th>어디</th><th>처리</th><th>Claude 의견</th></tr>
+      <tr><td>“날짜·출발 같은 조건은 아래에서 골라 주세요.”</td><td>첫 화면, 입력칸 바로 아래(지금 화면에 남은 유일한 설명 문장)</td><td><b>지움</b>(두 판 모두). 입력칸이 이 줄을 읽게 하던 연결도 함께 뺌</td><td>—</td></tr>
+      <tr><td>입력칸 예시 글 “예: 부모님과 천천히 시장 구경”</td><td>첫 화면, 비어 있는 입력칸 안</td><td>A 남김 · B 지움 <span class="ask-me">민규 확인 필요</span></td><td>남김 추천 — 칸에 무엇을 쓰는지 알려 주는 유일한 글. 지우면 빈 칸만 남음(칩이 아래에 있긴 함)</td></tr>
+      <tr><td>조건 머리 “조건”</td><td>첫 화면, 조건 묶음 위 한 단어</td><td>A 남김 · B 지움 <span class="ask-me">민규 확인 필요</span></td><td>둘 다 괜찮음 — 문장이 아닌 이름표라 남겨도 결정에 맞고, 지워도 줄 이름(도시·여행 날짜…)이 같은 일을 함</td></tr>
+      <tr><td>테마 질문 안내 “여러 개 고를 수 있어요.”</td><td>테마 줄을 열었을 때만</td><td>그림에는 없음(기본 화면에 안 보임) <span class="ask-me">민규 확인 필요</span></td><td>남김 추천 — 여러 개 고르는 칸은 테마뿐이라 모르면 하나만 고름</td></tr>
+      <tr><td>예시 창 설명 줄 “난바에서 출발하는 반나절 예시예요.”</td><td>[예시 루트 보기] 창 안</td><td>Q2 ①에서는 조건 요약 한 줄(결과 화면과 같은 모양)로 바꾼 모습을 보임 <span class="ask-me">민규 확인 필요</span></td><td>바꿈 추천 — 문장 대신 결과 화면 머리처럼 “반나절 · 난바 출발 · 관광지, 맛집”</td></tr>
+      <tr><td>칩 3개 “친구랑 먹방 위주로” 등</td><td>첫 화면, 입력칸 아래</td><td>남김</td><td>누르면 입력칸을 채우는 버튼이라 설명 문장이 아님</td></tr>
+      <tr><td>출발 시각 안내 “하루 일정은 14:00까지 출발할 수 있어요.”</td><td>[더 보기] 안</td><td>남김</td><td>제약 안내라 남기는 쪽(용어집 T9: 오류·한도·법적 안내·제약은 남김)</td></tr>
+      <tr><td>오류 안내(사람 확인 실패·날짜 오류 등)</td><td>문제가 생겼을 때만</td><td>남김</td><td>T9대로 남김</td></tr>
+    </table>
+    <p class="sh-note">조건 줄의 도시 값은 서버 도시 목록에서 오는 <b>고르는 값</b>이라 그대로 둠(“화면 문구에 특정 도시 표현을 쓰지 않는다”는 결정과 같은 방향).</p>
+  </div>
+</section>
+
+<section class="sh-panel" id="tq2" role="tabpanel" hidden>
+  <p class="sh-lead">무엇을 넣으면 무엇이 나오는지(지도 동선 + 시간표 + 한 줄 소개) 첫 화면에서 어떻게 보일지 3안이에요. 세 안 모두 0-A(설명 문장만 지운 판)를 바탕으로 했고, 바뀐 자리는 주황 점선으로 표시했어요.</p>
+  <div class="sh-opt"><h2>① 예시 창 보강 + [예시 루트 보기]를 눈에 띄는 자리로</h2>
+    <div class="sh-row" id="slot-q2-1"></div>
+    <div class="sh-row" id="slot-q2-1ex" style="margin-top:var(--space-lg)"></div>
+    <p class="sh-pc"><b>장점</b> 첫 화면은 한 줄만 늘고, 창을 열면 실제 결과의 가치(동선 그림·한 줄 소개)가 보임 · <b>단점</b> 누르지 않으면 여전히 결과 모양을 모름</p>
+    <p class="sh-note">지도 그림은 구글 지도 이미지를 저장해 쓰지 않고(D-025 구글 데이터 저장 안 함·약관) 핀·선만 직접 그린 그림이에요 [제안]. 375에서는 창 안에서 스크롤돼요.</p>
+  </div>
+  <div class="sh-opt"><h2>② 첫 화면에 작은 결과 미리보기 그림을 늘 보임</h2>
+    <div class="sh-row" id="slot-q2-2"></div>
+    <p class="sh-pc"><b>장점</b> 누르지 않아도 “동선 + 시간”이 나온다는 걸 바로 봄 · <b>단점</b> 첫 화면이 약 95px(375는 약 240px) 길어져 조건·[루트 만들기]가 아래로 밀림(375에서는 [루트 만들기]가 첫 화면 밖)</p>
+    <p class="sh-note">미리보기를 누르면 예시 창이 열려요(창은 지금 모양 또는 ①의 보강 모양). 맨 아래 작은 링크는 미리보기가 같은 일을 해서 뺐어요 [제안].</p>
+  </div>
+  <div class="sh-opt"><h2>③ 링크 자리만 위로</h2>
+    <div class="sh-row" id="slot-q2-3"></div>
+    <p class="sh-pc"><b>장점</b> 바꿀 것이 가장 적고(줄 하나 옮김) 첫 화면 길이 그대로 · <b>단점</b> 작은 밑줄 글이라 여전히 잘 안 보이고, 창 내용(지도·소개 없음)은 그대로라 결과의 가치는 못 보여 줌</p>
+  </div>
+</section>
+
+<section class="sh-panel" id="tq3" role="tabpanel" hidden>
+  <p class="sh-lead">결과 화면 375×812(휴대폰 크기)에서 아래 고정 띠의 사람 확인 상자를 어떻게 할지 2안이에요. 빨간 괄호가 시간표가 보이는 칸이고, 높이 숫자는 이 그림에서 잰 값이에요. 지금 화면의 지도 45%·띠 구성은 그대로 두고 상자만 바꿨어요.</p>
+  <div class="sh-row">
+    <div class="sh-opt" style="flex:1;min-width:420px"><h2>① 숨김 — [다시 추천]을 누를 때 검사(메인과 같음)</h2><div class="sh-row" id="slot-q3-1"></div>
+      <p class="sh-pc" id="m-q3-1"></p>
+      <p class="sh-pc"><b>장점</b> 시간표 칸이 가장 넓고, 버튼이 이유 없이 비활성되지 않음 · <b>단점</b> 확인이 필요한 드문 경우엔 누른 뒤 상자가 잠깐 나타남</p></div>
+    <div class="sh-opt" style="flex:1;min-width:420px"><h2>② 지금처럼 보임 + “사람 확인 중이에요” 한 줄</h2><div class="sh-row" id="slot-q3-2"></div>
+      <p class="sh-pc" id="m-q3-2"></p>
+      <p class="sh-pc"><b>장점</b> 확인 상태가 늘 보이고 바꿀 것이 적음 · <b>단점</b> 상자(65px)와 안내 줄이 띠를 키워 시간표 칸이 좁음(장소 카드 한 개도 다 안 보일 수 있음)</p></div>
+  </div>
+  <p class="sh-note">그림은 확인이 아직 끝나지 않은 순간이에요. ②에서 확인이 끝나면 안내 줄만 사라지고 상자는 남아요. 감사 문서 수용 기준(시간표 칸 360px 이상)은 지도 높이 조정(A5 다른 항목)과 함께 봐야 해요.</p>
+</section>
+<div id="capHost"></div>
+
+<script>
+/* 시안용 예시 값(실제 추천 결과 아님). 장소 이름은 v5 예시 데이터 그대로 */
+const CITY_VALUE = "오사카"; // 조건 줄·결과 머리의 '고른 도시' 값(서버 도시 목록 값, 화면 문구 아님)
+const EX = [ // 예시 창(v5 예시 창과 같은 4곳). 한 줄 소개·좌표는 시안용
+  { at: "10:12", stay: 20, n: "난바 야사카 신사", theme: "sight", walk: 12, intro: "사자 머리 모양의 큰 무대가 있는 동네 신사", x: 70, y: 116 },
+  { at: "10:42", stay: 45, n: "센니치마에 도구야스지 상점가", theme: "sight", walk: 10, intro: "식당 도구와 모형 음식을 파는 짧은 상점가", x: 186, y: 110 },
+  { at: "11:33", stay: 60, n: "쿠로몬시장", theme: "food", walk: 6, intro: "해산물 꼬치와 과일을 서서 먹는 오래된 시장", x: 248, y: 90 },
+  { at: "12:43", stay: 60, n: "도톤보리", theme: "sight", walk: 10, intro: "운하를 따라 큰 간판과 먹거리 가게가 늘어선 거리", x: 162, y: 54 },
+];
+const EX_START = { n: "난바역", at: "10:00", x: 132, y: 130 };
+const THEME_KO = { sight: "관광지", food: "맛집" };
+const RES = [ // 결과 화면(v5 결과 시안과 같은 예시 값)
+  { n: "난바 야사카 신사", l: "難波八阪神社", theme: "sight", badges: ["덜 알려진 곳"], arrive: "10:12", depart: "10:42", stay: 30, x: 212, y: 522, intro: "사자 머리 모양의 큰 무대가 있는 동네 신사", leg: { est: false, min: 12, m: "850m" } },
+  { n: "쿠로몬시장", l: "黒門市場", theme: "food", badges: [], arrive: "10:53", depart: "11:53", stay: 60, x: 352, y: 438, intro: "해산물 꼬치와 과일을 서서 먹는 오래된 시장", leg: { est: false, min: 11, m: "800m" } },
+  { n: "오사카성 공원", l: "大阪城公園", theme: "sight", badges: [], arrive: "12:08", depart: "13:38", stay: 90, x: 478, y: 262, intro: "성을 둘러싼 넓은 해자와 공원", leg: { est: true, min: 15, m: "3.1km" } },
+  { n: "텐진바시스지 상점가", l: "天神橋筋商店街", theme: "sight", badges: [], arrive: "13:52", depart: "14:52", stay: 60, x: 318, y: 150, intro: "남북으로 길게 이어진 지붕 덮인 상점가", leg: { est: true, min: 14, m: "3.4km" } },
+  { n: "오사카 텐만구", l: "大阪天満宮", theme: "sight", badges: [], arrive: "15:01", depart: "15:31", stay: 30, x: 372, y: 178, intro: "학문의 신을 모시는 신사로 7월 축제가 크다", leg: { est: false, min: 9, m: "700m" } },
+];
+const RES_START = { n: "난바", at: "10:00", x: 300, y: 470 };
+
+/* ── 예시 동선 그림: 구글 이미지가 아니라 직접 그린 길·핀(시안용 배경) ── */
+function exMap(w = 320, h = 180) {
+  const pts = [EX_START, ...EX];
+  const streets = [[0,40,320,30],[0,86,320,80],[0,140,320,150],[60,0,80,180],[150,0,140,180],[230,0,250,180],[290,0,300,180]]
+    .map(([a,b,c,d]) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d}" stroke="var(--color-line)" stroke-width="6" stroke-linecap="round"/>`).join("");
+  const river = `<path d="M0 66 C80 60 160 70 320 58" fill="none" stroke="var(--color-route-soft)" stroke-width="10"/>`;
+  const line = `<polyline points="${pts.map(p => `${p.x},${p.y}`).join(" ")}" fill="none" stroke="var(--color-route)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const pins = EX.map((p, i) => `<circle cx="${p.x}" cy="${p.y}" r="10" fill="var(--color-bg)" stroke="var(--color-route)" stroke-width="3"/><text x="${p.x}" y="${p.y}" font-size="11" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="var(--color-route)">${i + 1}</text>`).join("");
+  const st = `<rect x="${EX_START.x - 15}" y="${EX_START.y - 10}" width="30" height="20" rx="4" fill="var(--color-ink)"/><text x="${EX_START.x}" y="${EX_START.y}" font-size="10" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="var(--color-on-dark)">출발</text>`;
+  return `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" aria-hidden="true" style="display:block;background:var(--color-map-bg)">${river}${streets}${line}${pins}${st}</svg>`;
+}
+
+/* ── 메인 첫 화면 ── o: { ph, head, ex: 'bottom'|'card'|'link'|'preview', overlay: 'rich'|null } */
+function mainPage(o) {
+  const conds = [["도시", CITY_VALUE], ["여행 날짜", "12월 10일 (목)"], ["기간", "하루"], ["출발", "난바"], ["테마", "관광지, 맛집"], ["더 보기", "출발 10:00 · 예산 보통"]]
+    .map(([k, v]) => `<button type="button" class="row"><span class="k">${k}</span><span class="v">${v}<span class="d"> · 기본</span></span><span class="chev" aria-hidden="true">›</span></button>`).join("");
+  const top = o.ex === "card"
+    ? `<button type="button" class="excard chg"><svg width="40" height="16" viewBox="0 0 40 16" aria-hidden="true"><line x1="5" y1="8" x2="35" y2="8" stroke="var(--color-route)" stroke-width="3"/><circle cx="5" cy="8" r="4" fill="var(--color-bg)" stroke="var(--color-route)" stroke-width="2.5"/><circle cx="20" cy="8" r="4" fill="var(--color-bg)" stroke="var(--color-route)" stroke-width="2.5"/><circle cx="35" cy="8" r="4" fill="var(--color-bg)" stroke="var(--color-route)" stroke-width="2.5"/></svg>예시 루트 보기<span class="go" aria-hidden="true">›</span></button>`
+    : o.ex === "link" ? `<button type="button" class="exlink up chg">예시 루트 보기</button>`
+    : o.ex === "preview" ? previewCard() : "";
+  const bottom = o.ex === "bottom" ? `<button type="button" class="exlink">예시 루트 보기</button>` : "";
+  return `<div class="pg"><header class="top"><a href="#">AI 여행 루트</a></header><div class="pmain"><div class="col">
+    <h1 class="title">어떤 하루를 보낼까요?</h1>
+    <div class="ask"><span class="ph">${o.ph ? "예: 부모님과 천천히 시장 구경" : ""}</span><span class="count num">0/80</span></div>
+    <div class="presets"><span class="preset">친구랑 먹방 위주로</span><span class="preset">아이와 함께 쉬엄쉬엄</span><span class="preset">사진 찍기 좋은 곳 많이</span></div>
+    ${top}
+    <div class="conds">${o.head ? '<p class="conds-h">조건</p>' : ""}<div class="list">${conds}</div></div>
+    <button type="button" class="primary">루트 만들기</button>${bottom}
+  </div></div><footer class="ft"><a href="#">출처·라이선스</a><a href="#">이용약관</a><a href="#">개인정보처리방침</a></footer></div>`
+  + (o.overlay ? `<div class="scrim">${exDialog()}</div>` : "");
+}
+function previewCard() {
+  const stops = [`<li><span class="no st">출발</span><span>난바역</span><span class="t num">10:00</span></li>`]
+    .concat(EX.map((p, i) => `<li><span class="no">${i + 1}</span><span>${p.n.replace("센니치마에 ", "")}</span><span class="t num">${p.at}</span></li>`)).join("");
+  return `<button type="button" class="pv chg"><span class="mini">${exMap()}</span><span class="info">
+    <span class="hd"><span class="tag t-ex">예시</span><b>반나절 · 4곳</b><span class="go">예시 루트 보기 ›</span></span>
+    <ol class="strip">${stops}</ol></span></button>`;
+}
+/* Q2 ① 보강한 예시 창: 조건 요약 한 줄 + 동선 그림 + 장소마다 한 줄 소개 */
+function exDialog() {
+  let tl = `<li class="stop"><span class="tm num">${EX_START.at}</span><span class="rail"><span class="stopno startno">출발</span></span><span class="body"><span class="pname">${EX_START.n}</span></span></li>`;
+  EX.forEach((p, i) => {
+    tl += `<li class="leg"><span></span><span class="line"></span><span class="what">도보 ${p.walk}분</span></li>
+      <li class="stop"><span class="tm num">${p.at}<small>${p.stay}분</small></span><span class="rail${i === EX.length - 1 ? " end" : ""}"><span class="stopno">${i + 1}</span></span>
+      <span class="body"><span class="pname">${p.n}</span> <span class="tag t-${p.theme}">${THEME_KO[p.theme]}</span><p class="intro chg">${p.intro}</p></span></li>`;
+  });
+  return `<div class="dlg" role="dialog" aria-label="예시 루트"><h2>예시 루트</h2>
+    <p class="sub chg">반나절 · 난바 출발 · 관광지, 맛집</p>
+    <div class="mapbox chg">${exMap()}</div><ol class="tl">${tl}</ol>
+    <div class="row2"><button class="btn-fill">이 조건으로 채우기</button><button class="btn-close">닫기</button></div></div>`;
+}
+
+/* ── 결과 화면 375×812 ── variant: 'hidden' | 'shown' */
+function resMap() {
+  const pts = [RES_START, ...RES];
+  const lines = RES.map((p, i) => `<polyline points="${pts[i].x},${pts[i].y} ${p.x},${p.y}" fill="none" stroke="${p.leg.est ? "var(--color-est)" : "var(--color-route)"}" stroke-width="5" ${p.leg.est ? 'stroke-dasharray="9 6"' : ""} stroke-linecap="round" opacity="0.9"/>`).join("");
+  const pins = RES.map((p, i) => `<circle cx="${p.x}" cy="${p.y}" r="12" fill="var(--color-bg)" stroke="var(--color-route)" stroke-width="3"/><text x="${p.x}" y="${p.y}" font-size="13" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="var(--color-route)">${i + 1}</text>`).join("");
+  const st = `<rect x="${RES_START.x - 17}" y="${RES_START.y - 12}" width="34" height="24" rx="5" fill="var(--color-ink)"/><text x="${RES_START.x}" y="${RES_START.y}" font-size="11" font-weight="800" text-anchor="middle" dominant-baseline="central" fill="var(--color-on-dark)">출발</text>`;
+  return `<svg viewBox="0 0 640 640" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${lines}${pins}${st}</svg>`;
+}
+function resultPage(variant) {
+  let tl = `<li class="stop"><span class="tm">${RES_START.at}</span><span class="rail"><span class="stopno startno">출발</span></span><span class="body"><span class="pname">${RES_START.n}</span></span></li>`;
+  RES.forEach((p, i) => {
+    const next = RES[i + 1], rail = !next ? "end" : next.leg.est ? "est" : "";
+    tl += `<li class="leg${p.leg.est ? " est" : ""}"><span></span><span class="line"></span><span class="what"><span>${p.leg.est ? `전철 약 ${p.leg.min}분` : `도보 ${p.leg.min}분`} · ${p.leg.m}</span>${p.leg.est ? '<span class="tag t-est">추정</span>' : ""}<a href="#">${p.leg.est ? "대중교통 길찾기" : "길찾기"}</a></span></li>
+      <li class="stop"><span class="tm">${p.arrive}<small>${p.stay}분</small></span><span class="rail ${rail}"><span class="stopno">${i + 1}</span></span>
+      <div class="body"><div class="pname">${p.n}<small lang="ja">${p.l}</small></div><div class="tags"><span class="tag t-${p.theme}">${THEME_KO[p.theme]}</span>${p.badges.map(b => `<span class="tag t-note">${b}</span>`).join("")}</div>
+      <p class="intro">${p.intro}</p><a class="src" href="#">출처 위키보이지(CC BY-SA 4.0, 변경함)</a>
+      <div class="meta num">${p.arrive}–${p.depart} · 영업시간 미확인</div>
+      <div class="acts"><a class="act" href="#">구글 지도</a><button type="button" class="act">다른 곳으로 바꾸기</button></div></div></li>`;
+  });
+  const shown = variant === "shown";
+  const check = shown ? `<div class="ts-box chg"><span class="spin" aria-hidden="true"></span>확인 중…<small>사람 확인 상자 자리<br>(실제 위젯 300×65)</small></div><p class="checking chg" role="status">사람 확인 중이에요</p>` : "";
+  return `<div class="res"><div class="map-wrap"><div class="map-img"><span>정적 지도 이미지 자리(구글 Static — D-044)</span></div>${resMap()}
+      <div class="zoom-ctl"><button type="button" aria-label="확대">+</button><button type="button" aria-label="축소">−</button></div>
+      <button type="button" class="map-btn live-btn">상세 지도 보기</button></div>
+    <section class="panel"><div class="panel-scroll"><a class="home" href="#">AI 여행 루트</a>
+      <h2 class="route-head">루트 · 5곳 <span class="num">· 10:00–15:31</span></h2>
+      <p class="route-cond">${CITY_VALUE} · 12월 10일 (목) · 하루 · 난바 출발 · 관광지, 맛집</p><ol class="tl">${tl}</ol></div>
+    <div class="actbar">${check}<div class="btns"><button type="button" class="btn1" ${shown ? "disabled" : ""}>다시 추천</button><button type="button" class="btn2">조건 바꾸기</button></div>
+      <p class="note">본 장소 5곳은 빼고 추천해요 · <button type="button" class="linklike">본 장소도 다시 추천받기</button></p></div></section></div>`;
+}
+const FB = `<section class="fb-prompt" aria-label="의견 묻기"><p class="fb-q">이 루트 어때요?</p><button type="button" class="vote-btn">좋아요</button><button type="button" class="vote-btn">아쉬워요</button><button type="button" class="fb-close" aria-label="의견 묻기 닫기">✕</button></section>`;
+
+/* ── 틀 목록: id → [폭, 고정 높이(없으면 내용 높이), 첫 화면 끝, html] ── */
+const FRAMES = {
+  "f-0a-1440": [1440, 0, 900, () => mainPage({ ph: true, head: true, ex: "bottom" })],
+  "f-0a-375": [375, 0, 812, () => mainPage({ ph: true, head: true, ex: "bottom" })],
+  "f-0b-1440": [1440, 0, 900, () => mainPage({ ph: false, head: false, ex: "bottom" })],
+  "f-0b-375": [375, 0, 812, () => mainPage({ ph: false, head: false, ex: "bottom" })],
+  "f-q2-1-1440": [1440, 0, 900, () => mainPage({ ph: true, head: true, ex: "card" })],
+  "f-q2-1-375": [375, 0, 812, () => mainPage({ ph: true, head: true, ex: "card" })],
+  "f-q2-1ex-1440": [1440, 900, 0, () => mainPage({ ph: true, head: true, ex: "card", overlay: "rich" })],
+  "f-q2-1ex-375": [375, 812, 0, () => mainPage({ ph: true, head: true, ex: "card", overlay: "rich" })],
+  "f-q2-2-1440": [1440, 0, 900, () => mainPage({ ph: true, head: true, ex: "preview" })],
+  "f-q2-2-375": [375, 0, 812, () => mainPage({ ph: true, head: true, ex: "preview" })],
+  "f-q2-3-1440": [1440, 0, 900, () => mainPage({ ph: true, head: true, ex: "link" })],
+  "f-q2-3-375": [375, 0, 812, () => mainPage({ ph: true, head: true, ex: "link" })],
+  "f-q3-1-375": [375, 812, 0, () => resultPage("hidden"), "q3"],
+  "f-q3-2-375": [375, 812, 0, () => resultPage("shown"), "q3"],
+};
+const SLOTS = { "slot-0a": ["f-0a-1440", "f-0a-375"], "slot-0b": ["f-0b-1440", "f-0b-375"], "slot-q2-1": ["f-q2-1-1440", "f-q2-1-375"],
+  "slot-q2-1ex": ["f-q2-1ex-1440", "f-q2-1ex-375"], "slot-q2-2": ["f-q2-2-1440", "f-q2-2-375"], "slot-q2-3": ["f-q2-3-1440", "f-q2-3-375"],
+  "slot-q3-1": ["f-q3-1-375"], "slot-q3-2": ["f-q3-2-375"] };
+const CAPTION = { "f-q2-1ex-1440": "예시 창을 연 모습 · 1440×900", "f-q2-1ex-375": "예시 창을 연 모습 · 375×812", "f-q3-1-375": "375×812", "f-q3-2-375": "375×812" };
+
+function makeFrame(id) {
+  const [w, h, fold, html] = FRAMES[id];
+  const fr = document.createElement("div"); fr.className = "fr"; fr.id = id; fr.style.width = w + "px";
+  if (h) fr.style.height = h + "px";
+  fr.innerHTML = html();
+  return fr;
+}
+function finishFrame(fr) {
+  const [w, h, fold, , kind] = FRAMES[fr.id];
+  if (fold && fr.offsetHeight > fold) fr.insertAdjacentHTML("beforeend", `<div class="fold" style="top:${fold}px"><span>${w}×${fold} 첫 화면 끝</span></div>`);
+  if (kind === "q3") return measure(fr);
+}
+/* Q3: 시간표 칸(.panel-scroll) 높이를 재서 괄호·숫자로 표시. 의견 묻기 창이 떴을 때도 잠깐 넣어 잼 */
+function measure(fr) {
+  const ps = fr.querySelector(".panel-scroll"), bar = fr.querySelector(".actbar"), H = fr.offsetHeight;
+  const base = ps.clientHeight;
+  bar.insertAdjacentHTML("afterbegin", FB); const withFb = ps.clientHeight; bar.querySelector(".fb-prompt").remove();
+  const top = ps.getBoundingClientRect().top - fr.getBoundingClientRect().top;
+  const pct = v => Math.round(v / H * 100);
+  fr.insertAdjacentHTML("beforeend", `<div class="ruler" style="top:${top}px;height:${base}px"></div><div class="ruler-lab" style="top:${top + base / 2 - 14}px">시간표 칸 ${base}px · ${pct(base)}%</div>`);
+  return { base, withFb, H, pct };
+}
+const RESULTS = {};
+function build() {
+  document.querySelectorAll(".sh-panel").forEach(p => p.hidden = false); // 숨은 탭은 높이를 못 재니 그리는 동안만 펼침
+  for (const [slot, ids] of Object.entries(SLOTS)) {
+    const host = document.getElementById(slot);
+    ids.forEach(id => {
+      const w = FRAMES[id][0], s = w > 600 ? 0.5 : 1;
+      const cell = document.createElement("div"); cell.className = "sh-cell";
+      cell.innerHTML = `<span class="sh-cap">${CAPTION[id] || (w + "px 폭" + (s < 1 ? " (절반 크기로 보임)" : ""))}</span>`;
+      const sc = document.createElement("div"); sc.className = "sh-scaler";
+      const fr = makeFrame(id); fr.style.transform = `scale(${s})`;
+      sc.append(fr); cell.append(sc); host.append(cell);
+      const r = finishFrame(fr);
+      sc.style.width = w * s + "px"; sc.style.height = fr.offsetHeight * s + "px";
+      if (r) RESULTS[id] = r;
+    });
+  }
+  const line = r => `<b>높이</b> 시간표 칸 <b>${r.base}px</b>(812의 ${r.pct(r.base)}%) · 의견 묻기 창이 떴을 때 <b>${r.withFb}px</b>(${r.pct(r.withFb)}%)`;
+  document.getElementById("m-q3-1").innerHTML = line(RESULTS["f-q3-1-375"]);
+  document.getElementById("m-q3-2").innerHTML = line(RESULTS["f-q3-2-375"]) + ` · ①보다 ${RESULTS["f-q3-1-375"].base - RESULTS["f-q3-2-375"].base}px 좁음`;
+}
+/* 캡처 모드: ?cap=<틀 id> → 그 틀 하나만 원래 크기로 */
+const cap = new URLSearchParams(location.search).get("cap");
+if (cap && FRAMES[cap]) {
+  document.body.classList.add("cap");
+  const fr = makeFrame(cap); document.getElementById("capHost").append(fr); finishFrame(fr);
+} else {
+  build();
+  document.querySelectorAll(".sh-tabs button").forEach(b => b.onclick = () => {
+    document.querySelectorAll(".sh-tabs button").forEach(x => x.setAttribute("aria-selected", x === b));
+    document.querySelectorAll(".sh-panel").forEach(p => p.hidden = p.id !== b.dataset.tab);
+    history.replaceState(null, "", "#" + b.dataset.tab);
+  });
+  document.querySelector(`.sh-tabs [data-tab="${location.hash.slice(1)}"]`)?.click() ?? document.querySelector(".sh-tabs button").click();
+}
+</script>
+</body>
+</html>
