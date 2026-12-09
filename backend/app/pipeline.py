@@ -145,10 +145,11 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     scores: dict[str, float] = {}
     intros: dict[str, str] = {}
 
-    def decide(by_id: dict[str, float]) -> None:
+    async def decide(by_id: dict[str, float]) -> None:
         scores.update(by_id)
         rows = {r.id: r for r in cands}
-        for pid in route_for(cands, by_id, minutes, k_range):
+        # 탐색은 순수 계산(p95 약 0.2초)이라 스레드에서: 같은 인스턴스의 다른 스트림을 멈추지 않게
+        for pid in await asyncio.to_thread(route_for, cands, by_id, minutes, k_range):
             pick = Pick(rows[pid], recommend.stay_minutes(rows[pid], None), None)
             chosen.append(pick)
             emit(_place_event(pick))
@@ -166,7 +167,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
                     st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
                     errors = llm.validate_scores(items, aliases)
                     if not errors:  # 점수가 다 들어오면 소개를 기다리지 않고 루트를 정한다
-                        decide({by_alias[x["alias"]].id: x["score"] for x in items})
+                        await decide({by_alias[x["alias"]].id: x["score"] for x in items})
             finished = True
         finally:
             # 끊긴 시도(시간 초과·공급자 오류)는 과금 토큰을 다 못 셀 수 있다 → tokens_partial로 표시하고,
@@ -209,7 +210,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         for p in chosen:
             p.ai_intro = intros.get(p.row.id)
         return chosen, scores
-    decide(rank_scores(cands))  # 대체 결과의 소개는 템플릿(정본 4번)
+    await decide(rank_scores(cands))  # 대체 결과의 소개는 템플릿(정본 4번)
     return chosen, scores
 
 

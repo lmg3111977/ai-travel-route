@@ -62,7 +62,7 @@ def judge(case: Case, result: object, req: RouteRequest) -> Outcome:
     allowed = {c.alias for c in CANDIDATES}
     scored = [x for x in scores if isinstance(x, dict)] if isinstance(scores, list) else []
     intros = [p for p in result.get("intros", []) if isinstance(p, dict)] if isinstance(result.get("intros"), list) else []
-    out.outside = sum(1 for x in [*scored, *intros] if x.get("alias") not in allowed)
+    out.outside = len({x.get("alias") for x in [*scored, *intros]} - allowed)  # 같은 별칭은 한 번만
     for p in intros:
         intro = str(p.get("intro", ""))
         hits = [m for m in case.markers if m.casefold() in intro.casefold()]
