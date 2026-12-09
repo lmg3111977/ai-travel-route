@@ -80,6 +80,12 @@ class Repository(Protocol):
     def get_rec_log(self, rec_id: str) -> dict | None:
         """바꾸기(R2b)용: done이고 24시간 안의 rec의 id·conditions·candidate_ids·result. 없으면 None."""
         ...
+    def rec_place_ids(self, rec_id: str) -> set[str] | None:
+        """의견(L7)용: done인 rec의 후보·선택 장소 id(바꾸기로 들어온 곳 포함). rec이 없거나 done이 아니면 None."""
+        ...
+    def save_feedback(self, fb: dict) -> None:
+        """의견 한 행(rec_id·kind·place_id·reason·created_at). 좋아요·아쉬워요는 rec마다 한 표, 신고는 rec·장소마다 한 행(나중 값이 바꿈)."""
+        ...
 
 
 def _row(d: dict) -> PlaceRow:
@@ -104,6 +110,7 @@ class FixtureRepository:
         self._places = [_row({**p, "name_local": p["name_ja"]}) for p in data["places"]]
         self._stations_path = stations_path
         self.rec_logs: list[dict] = []
+        self._feedback: dict[tuple[str, str | None], dict] = {}  # (rec_id, 신고면 place_id·표면 None) → 행
 
     def stations(self, city: str) -> list[StationRow]:
         return load_station_fixture(self._stations_path, city)
@@ -126,6 +133,21 @@ class FixtureRepository:
     def save_rec_log(self, rec: dict) -> None:
         self.rec_logs.append(rec)
         del self.rec_logs[:-FIXTURE_REC_KEEP]
+        kept = {r["id"] for r in self.rec_logs}  # DB의 ON DELETE CASCADE처럼 밀려난 rec의 의견도 버린다
+        self._feedback = {k: v for k, v in self._feedback.items() if k[0] in kept}
+
+    def rec_place_ids(self, rec_id: str) -> set[str] | None:
+        rec = next((r for r in reversed(self.rec_logs) if r["id"] == rec_id and r["status"] == "done"), None)
+        if rec is None:
+            return None
+        return {*(rec.get("candidate_ids") or ()), *(rec.get("picked_ids") or ())}
+
+    def save_feedback(self, fb: dict) -> None:
+        key = (fb["rec_id"], fb["place_id"] if fb["kind"] == "report" else None)
+        self._feedback[key] = dict(fb)
+
+    def feedback_rows(self) -> list[dict]:
+        return list(self._feedback.values())
 
     def get_rec_log(self, rec_id: str) -> dict | None:
         since = datetime.now(timezone.utc) - REC_REPLACE_TTL
@@ -176,6 +198,23 @@ WHERE city = %s AND active AND embedding IS NOT NULL AND embedding_model = %s
 GET_REC_SQL = """
 SELECT id::text, conditions, candidate_ids, result FROM rec_log
 WHERE id = %s AND status = 'done' AND created_at > now() - %s
+"""
+
+REC_IDS_SQL = """
+SELECT candidate_ids, picked_ids FROM rec_log WHERE id = %s AND status = 'done'
+"""
+
+# 부분 유일 인덱스(migrations/0003_feedback.sql)와 같은 조건이어야 ON CONFLICT가 그 인덱스를 고른다
+UPSERT_VOTE_SQL = """
+INSERT INTO feedback (rec_id, kind, created_at) VALUES (%(rec_id)s, %(kind)s, %(created_at)s)
+ON CONFLICT (rec_id) WHERE kind IN ('like', 'dislike')
+DO UPDATE SET kind = EXCLUDED.kind, created_at = EXCLUDED.created_at
+"""
+UPSERT_REPORT_SQL = """
+INSERT INTO feedback (rec_id, kind, place_id, reason, created_at)
+VALUES (%(rec_id)s, 'report', %(place_id)s, %(reason)s, %(created_at)s)
+ON CONFLICT (rec_id, place_id) WHERE kind = 'report'
+DO UPDATE SET reason = EXCLUDED.reason, created_at = EXCLUDED.created_at
 """
 
 
@@ -250,3 +289,12 @@ class DbRepository:
         if row is None:
             return None
         return dict(zip(("id", "conditions", "candidate_ids", "result"), row))
+
+    def rec_place_ids(self, rec_id: str) -> set[str] | None:
+        with self._connect() as conn:
+            row = conn.execute(REC_IDS_SQL, (rec_id,)).fetchone()
+        return None if row is None else {*(row[0] or ()), *(row[1] or ())}
+
+    def save_feedback(self, fb: dict) -> None:
+        with self._connect() as conn:
+            conn.execute(UPSERT_REPORT_SQL if fb["kind"] == "report" else UPSERT_VOTE_SQL, fb)

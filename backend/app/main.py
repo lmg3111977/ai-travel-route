@@ -14,11 +14,11 @@ from functools import lru_cache
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app import db, embed, guard, jobs, llm, logs, pipeline, replace, routing
-from app.contract import City, ErrorCode, ErrorEvent, ReplaceRequest, ReplaceResponse, RouteRequest
+from app.contract import City, ErrorCode, ErrorEvent, FeedbackRequest, ReplaceRequest, ReplaceResponse, RouteRequest
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import FakeStatusChecker, GooglePlaceStatus
 
@@ -120,7 +120,7 @@ FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간"
             "start_point": "출발 지점", "budget": "예산", "companion": "동행", "themes": "테마",
             "lesser_known": "덜 알려진 곳 비율", "seed": "seed", "turnstile_token": "확인 토큰",
             "exclude_ids": "이미 본 장소", "rec_id": "추천 번호", "replace_id": "바꿀 장소", "kept_ids": "지금 루트",
-            "note": "하고 싶은 것"}
+            "note": "하고 싶은 것", "kind": "의견 종류", "place_id": "신고할 장소", "reason": "신고 사유"}
 
 
 @app.exception_handler(RequestValidationError)
@@ -129,7 +129,8 @@ async def invalid_request(request: Request, exc: RequestValidationError) -> JSON
     names = []
     for e in exc.errors():
         loc = e["loc"][1:]
-        name = FIELD_KO.get(str(loc[0]), "요청 형식") if loc else "요청 형식"
+        # 모르는 필드(extra=forbid, 예: 의견 요청의 자유 글)는 같은 이름의 조건 화면 칸이 아니라 '요청 형식'
+        name = FIELD_KO.get(str(loc[0]), "요청 형식") if loc and e["type"] != "extra_forbidden" else "요청 형식"
         if name not in names:
             names.append(name)
     return error_response(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: " + ", ".join(names))
@@ -390,6 +391,44 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
     finally:
         for k, n in taken.items():
             await asyncio.to_thread(_give_back_one, g, f"google:{k}", day, n - usage[k])
+
+
+@app.post("/api/feedback", status_code=204, responses={404: {}, 422: {}, 429: {}, 503: {}})
+async def feedback(request: Request, req: FeedbackRequest, svc: pipeline.Services = Depends(get_services),
+                   g: guard.Guard = Depends(get_guard)) -> Response:
+    """L7: 결과 화면 의견. IP 속도 제한(별도 키 feedback:ip:…, 시간당 feedback_ip_cap) → rec 확인(없거나 done이 아니면 404,
+    신고 장소가 그 rec의 후보가 아니면 422) → 저장. Turnstile은 건너뛴다(바꾸기와 같음: 서버가 만든 rec_id가 있어야 하고
+    Claude·구글을 부르지 않는다). DB가 없으면 메모리(FixtureRepository)에 둔다."""
+    with logs.request_scope(str(req.rec_id)):
+        now = datetime.now(timezone.utc)
+        ip = guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
+        key = "feedback:" + guard.ip_key(ip, g.ip_hash_key)
+        try:
+            allowed = await asyncio.to_thread(g.limiter.take, key, guard.hour_start(now), 1, g.feedback_ip_cap)
+        except Exception:  # 카운터를 못 세면 받지 않는다(닫힌 쪽)
+            log.exception("카운터 실패(%s)", "feedback:ip")
+            raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+        if not allowed:
+            raise Refused(429, ErrorCode.RATE_LIMITED, "의견을 너무 자주 보냈습니다. 한 시간쯤 뒤에 다시 보내 주세요")
+        rec_id = str(req.rec_id)
+        try:
+            ids = await asyncio.to_thread(svc.repo.rec_place_ids, rec_id)
+        except Exception:
+            log.exception("의견: rec_log 읽기 실패")
+            raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+        if ids is None:  # rec_log 저장이 실패·지연된 경우와 구분하려고 남긴다(rec_id는 request_scope가 붙임)
+            log.warning("의견: rec 없음 또는 done 아님")
+            raise Refused(404, ErrorCode.REC_NOT_FOUND, "이 추천에는 의견을 남길 수 없습니다(기록이 없거나 지워짐)")
+        if req.place_id is not None and req.place_id not in ids:
+            raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 신고할 장소")
+        row = {"rec_id": rec_id, "kind": req.kind, "place_id": req.place_id, "reason": req.reason, "created_at": now}
+        try:
+            await asyncio.to_thread(svc.repo.save_feedback, row)
+        except Exception:
+            log.exception("의견 저장 실패")
+            raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+        log.info("의견 저장 %s", req.kind)
+        return Response(status_code=204)
 
 
 CERTS_DEFAULT_TTL_S = 300   # Cache-Control이 없을 때

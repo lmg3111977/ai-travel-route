@@ -1,5 +1,5 @@
 import { createApp } from "vue";
-import { CRASH_NOTICE, color, font, isOwnRejection, isOwnScriptError } from "@ai-travel/core";
+import { CRASH_NOTICE, addCfBeacon, color, font, isOwnRejection, isOwnScriptError } from "@ai-travel/core";
 import "./tokens.css";
 import App from "./App.vue";
 
@@ -30,6 +30,9 @@ window.addEventListener("error", (e) => {
 window.addEventListener("unhandledrejection", (e) => {
   if (isOwnRejection(e.reason, location.origin)) showCrash(e.reason);
 });
+
+// L7 방문 분석(D-061): 토큰(공개 값)이 있을 때만 Cloudflare Web Analytics 비콘을 넣는다(쿠키 없음, CSP는 public/_headers)
+addCfBeacon(document, import.meta.env.VITE_CF_ANALYTICS_TOKEN);
 
 const app = createApp(App);
 app.config.errorHandler = (err, _instance, info) => showCrash({ err, info });

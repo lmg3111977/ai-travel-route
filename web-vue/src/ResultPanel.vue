@@ -5,8 +5,14 @@ import { DISCLAIMER, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapF
 const props = defineProps<{
   state: RouteState; startTime: string; startLabel: string; conditions: string; changedId: string | null;
   replacing: string | null; replaceError: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
+  // L7 의견: 이 추천에 저장된 표·안내 한 줄·보내는 중, 첫 결과 뒤 묻기 창(ask = 묻는 중, thanks = 답한 뒤 잠깐)
+  vote: Vote | null; voteMsg: string; voting: boolean; prompt: "ask" | "thanks" | null;
 }>();
-const emit = defineEmits<{ back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus] }>();
+type Vote = "like" | "dislike";
+const emit = defineEmits<{
+  back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus];
+  vote: [kind: Vote]; report: [p: { id: string; name_ko: string }]; closePrompt: [];
+}>();
 /** 카드를 누르면 지도 강조. 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다. */
 function pick(e: Event, f: MapFocus) {
   if (!(e.target as Element).closest("a, button")) emit("focus", f);
@@ -98,6 +104,8 @@ function legText(l: Leg) {
               <a class="act" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener">구글 지도에서 열기</a>
               <button type="button" class="act" data-testid="replace" :disabled="!!replacing || !state.recId"
                       @click="$emit('replace', r.place.id)">{{ replacing === r.place.id ? "바꾸는 중…" : "다른 곳으로 바꾸기" }}</button>
+              <button type="button" class="act" data-testid="report" :disabled="!state.recId"
+                      @click="$emit('report', { id: r.place.id, name_ko: r.place.name_ko })">정보가 틀렸어요</button>
             </div>
           </div>
         </li>
@@ -111,6 +119,18 @@ function legText(l: Leg) {
       </div>
     </div>
 
+    <!-- L7 의견(D-061 좋아요 비율): rec마다 한 표, 다시 누르면 나중 표로 바뀐다 -->
+    <section class="vote" aria-labelledby="vote-h" data-testid="vote">
+      <h3 id="vote-h" class="vote-h">이 루트 어때요?</h3>
+      <div class="vote-btns">
+        <button type="button" class="vote-btn" data-testid="vote-like" :aria-pressed="vote === 'like'"
+                :disabled="voting || !state.recId" @click="$emit('vote', 'like')">좋아요</button>
+        <button type="button" class="vote-btn" data-testid="vote-dislike" :aria-pressed="vote === 'dislike'"
+                :disabled="voting || !state.recId" @click="$emit('vote', 'dislike')">아쉬워요</button>
+      </div>
+      <p class="note" role="status" data-testid="vote-msg">{{ voteMsg }}</p>
+    </section>
+
     <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>
     <p class="sources" data-testid="sources">
       장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
@@ -120,6 +140,19 @@ function legText(l: Leg) {
    </div>
    <!-- 아래 고정 띠(D-059 ④): 타임라인이 길어도 [다시 추천]·[조건 바꾸기]가 보인다. 사람 확인 위젯은 주 버튼 바로 위(D-048 ⑯) -->
    <div class="actbar" data-testid="actbar">
+    <!-- 첫 결과 뒤 한 번 묻기(L7): 띠 안에 들어가 결과를 가리지 않고, 초점을 빼앗지 않는다 -->
+    <section v-if="prompt" class="fb-prompt" aria-label="의견 묻기" data-testid="fb-prompt">
+      <template v-if="prompt === 'ask'">
+        <p class="fb-q">이 루트 어때요?</p>
+        <div class="vote-btns">
+          <button type="button" class="vote-btn" data-testid="fb-like" :disabled="voting" @click="$emit('vote', 'like')">좋아요</button>
+          <button type="button" class="vote-btn" data-testid="fb-dislike" :disabled="voting" @click="$emit('vote', 'dislike')">아쉬워요</button>
+        </div>
+        <p v-if="voteMsg && !vote" class="fb-err" role="alert">{{ voteMsg }}</p>
+      </template>
+      <p v-else class="fb-q" role="status">{{ voteMsg }}</p>
+      <button type="button" class="fb-close" aria-label="의견 묻기 닫기" data-testid="fb-close" @click="$emit('closePrompt')">✕</button>
+    </section>
     <slot name="check" />
     <div class="btns">
       <button type="button" class="btn1" data-testid="again" :disabled="againDisabled" @click="$emit('again')">다시 추천</button>

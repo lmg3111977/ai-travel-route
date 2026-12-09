@@ -7,7 +7,7 @@
       → 생성 Claude(Haiku 5.5)·심사 Claude(기본 Opus 5.5). 구글은 늘 가짜(A-1). rec_log에 쓰지 않는다
   AI 없는 대체만:             python -X utf8 scripts/eval_quality.py --no-ai --out noai
   블라인드 비교 시트:          python -X utf8 scripts/eval_quality.py --blind eval_out/A.json eval_out/B.json
-  운영 지표(DB 읽기 전용):     python -X utf8 scripts/eval_quality.py --ops --days 7
+  운영 지표(DB 읽기 전용):     python -X utf8 scripts/eval_quality.py --ops --days 7   (L7: 완료율·좋아요 비율 포함)
 
 결정적 검사(사례마다): done · 지어낸 장소 0(후보 밖 id·지어낸 별칭) · 개수(half 3~4·full 5~7, 시간으로 뺀 곳은 order에서만 빠짐)
 · 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경 · 시간창 · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
@@ -746,6 +746,12 @@ OPS_SQL = """
 SELECT first_place_ms, latency_ms, fallback_reason, status, COALESCE((meta->>'invalid_aliases')::int, 0)
 FROM rec_log WHERE is_test = false AND created_at > now() - make_interval(days => %s)
 """
+# L7(D-061) 좋아요 비율: 같은 기간·시험 제외 rec에 달린 표(rec마다 한 표). 표가 없으면(0003 적용 전) 건너뛴다
+VOTES_SQL = """
+SELECT f.kind, count(*) FROM feedback f JOIN rec_log r ON r.id = f.rec_id
+WHERE r.is_test = false AND r.created_at > now() - make_interval(days => %s) AND f.kind IN ('like', 'dislike')
+GROUP BY f.kind
+"""
 
 
 def _pct(vals: list[int], q: float) -> int | None:
@@ -761,10 +767,17 @@ def ops_summary(rows: list[dict]) -> dict:
     lat = [r["latency_ms"] for r in rows if r["latency_ms"] is not None]
     done = [r for r in rows if r["status"] == "done"]
     return {"n": len(rows), "done": len(done),
+            "completion_ratio": len(done) / len(rows) if rows else None,  # D-061 완료율: 요청 중 결과(done)까지 나온 비율
             "first_place_p50": _pct(firsts, 0.5), "first_place_p95": _pct(firsts, 0.95),
             "latency_p50": _pct(lat, 0.5), "latency_p95": _pct(lat, 0.95),
             "fallback_ratio": sum(r["fallback_reason"] is not None for r in done) / len(done) if done else None,
             "invalid_aliases": sum(r["invalid_aliases"] for r in rows)}
+
+
+def vote_summary(counts: dict[str, int]) -> dict:
+    """D-061 좋아요 비율 = 좋아요 / (좋아요 + 아쉬워요). 표가 없으면 None."""
+    like, dislike = counts.get("like", 0), counts.get("dislike", 0)
+    return {"likes": like, "dislikes": dislike, "like_ratio": like / (like + dislike) if like + dislike else None}
 
 
 def run_ops(args) -> int:
@@ -774,12 +787,20 @@ def run_ops(args) -> int:
         print("DATABASE_URL이 없어 운영 지표를 읽지 못했습니다(환경변수 또는 backend/.env에 넣은 뒤 다시 실행).")
         return 2
     try:
+        import psycopg
         conn = db.connect(url)
         conn.read_only = True  # 읽기 전용 트랜잭션
         try:
             cur = conn.execute(OPS_SQL, (args.days,))
             rows = [dict(zip(("first_place_ms", "latency_ms", "fallback_reason", "status", "invalid_aliases"), r))
                     for r in cur.fetchall()]
+            try:
+                with conn.transaction():  # 저장점: 표가 없어 실패해도 앞 결과는 그대로
+                    votes = dict(conn.execute(VOTES_SQL, (args.days,)).fetchall())
+            except psycopg.errors.UndefinedTable:
+                votes = None
+            except psycopg.Error as e:  # 권한·시간 초과 등: 앞 지표는 그대로 내고 좋아요 비율만 실패로 알린다
+                votes = type(e).__name__
         finally:
             conn.close()
     except Exception as e:  # 연결·쿼리 실패는 종류만(주소·비밀번호가 메시지에 섞일 수 있음)
@@ -790,6 +811,14 @@ def run_ops(args) -> int:
     print(f"첫 place ms p50 {s['first_place_p50'] or '—'} · p95 {s['first_place_p95'] or '—'} / "
           f"전체 ms p50 {s['latency_p50'] or '—'} · p95 {s['latency_p95'] or '—'}")
     print(f"AI 대체 비율(done 중) {fmt(s['fallback_ratio'])} · 지어낸 별칭 {s['invalid_aliases']}개")
+    print(f"완료율(요청 중 done) {fmt(s['completion_ratio'])}")
+    if votes is None:
+        print("좋아요 비율: 의견 표(feedback)가 없습니다(migrations/0003 적용 전)")
+    elif isinstance(votes, str):
+        print(f"좋아요 비율 읽기 실패({votes})")
+    else:
+        v = vote_summary(votes)
+        print(f"좋아요 비율 {fmt(v['like_ratio'])} (좋아요 {v['likes']} · 아쉬워요 {v['dislikes']})")
     return 0
 
 
