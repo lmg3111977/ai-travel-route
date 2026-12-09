@@ -2,7 +2,7 @@
 
 모두 스트림을 열기 전에 검사한다(429·403, 본문은 ErrorEvent). 카운터는 rate_limit 표 한 곳에 키 이름공간으로 센다:
 - `replace:ip:<HMAC>` 한 시간 창. R2b 바꾸기(Claude 안 부름)만 따로 센다.
-- `feedback:ip:<HMAC>` 한 시간 창. L7 의견(좋아요·아쉬워요·신고)만 따로 센다.
+- `feedback:ip:<HMAC>` 한 시간 창. L7 의견(별점·신고)만 따로 센다.
 - `ip:<HMAC>`      한 시간 창. IP는 X-Forwarded-For의 맨 오른쪽 값(Cloud Run 앞단이 붙인 값), IPv6는 /64로 자른 뒤
                    HMAC-SHA256(키는 JOB_SECRET에서 파생). 키 없는 해시는 IPv4 전수 대입으로 되돌려져 IP 저장과 같다.
 - `global:rec`     JST 자정 하루. 실제 Claude를 부른 서비스 요청 수(DAILY_REC_CAP). 시험(is_test)은 엔드포인트를 거치지 않는다.

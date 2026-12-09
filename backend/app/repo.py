@@ -84,7 +84,8 @@ class Repository(Protocol):
         """의견(L7)용: done인 rec의 후보·선택 장소 id(바꾸기로 들어온 곳 포함). rec이 없거나 done이 아니면 None."""
         ...
     def save_feedback(self, fb: dict) -> None:
-        """의견 한 행(rec_id·kind·place_id·reason·created_at). 좋아요·아쉬워요는 rec마다 한 표, 신고는 rec·장소마다 한 행(나중 값이 바꿈)."""
+        """의견 한 행(rec_id·kind·stars·place_id·reason·created_at). 별점은 rec마다 하나(첫 값 유지),
+        신고는 rec·장소마다 한 행(나중 사유가 바꿈)."""
         ...
 
 
@@ -110,7 +111,7 @@ class FixtureRepository:
         self._places = [_row({**p, "name_local": p["name_ja"]}) for p in data["places"]]
         self._stations_path = stations_path
         self.rec_logs: list[dict] = []
-        self._feedback: dict[tuple[str, str | None], dict] = {}  # (rec_id, 신고면 place_id·표면 None) → 행
+        self._feedback: dict[tuple[str, str | None], dict] = {}  # (rec_id, 신고면 place_id·별점이면 None) → 행
 
     def stations(self, city: str) -> list[StationRow]:
         return load_station_fixture(self._stations_path, city)
@@ -144,6 +145,8 @@ class FixtureRepository:
 
     def save_feedback(self, fb: dict) -> None:
         key = (fb["rec_id"], fb["place_id"] if fb["kind"] == "report" else None)
+        if fb["kind"] == "rating" and key in self._feedback:
+            return  # 별점은 첫 값 유지(INSERT_RATING_SQL의 DO NOTHING과 같음)
         self._feedback[key] = dict(fb)
 
     def feedback_rows(self) -> list[dict]:
@@ -204,11 +207,11 @@ REC_IDS_SQL = """
 SELECT candidate_ids, picked_ids FROM rec_log WHERE id = %s AND status = 'done'
 """
 
-# 부분 유일 인덱스(migrations/0003_feedback.sql)와 같은 조건이어야 ON CONFLICT가 그 인덱스를 고른다
-UPSERT_VOTE_SQL = """
-INSERT INTO feedback (rec_id, kind, created_at) VALUES (%(rec_id)s, %(kind)s, %(created_at)s)
-ON CONFLICT (rec_id) WHERE kind IN ('like', 'dislike')
-DO UPDATE SET kind = EXCLUDED.kind, created_at = EXCLUDED.created_at
+# 부분 유일 인덱스(migrations/0003·0004)와 같은 조건이어야 ON CONFLICT가 그 인덱스를 고른다
+INSERT_RATING_SQL = """
+INSERT INTO feedback (rec_id, kind, stars, created_at) VALUES (%(rec_id)s, 'rating', %(stars)s, %(created_at)s)
+ON CONFLICT (rec_id) WHERE kind = 'rating'
+DO NOTHING
 """
 UPSERT_REPORT_SQL = """
 INSERT INTO feedback (rec_id, kind, place_id, reason, created_at)
@@ -297,4 +300,4 @@ class DbRepository:
 
     def save_feedback(self, fb: dict) -> None:
         with self._connect() as conn:
-            conn.execute(UPSERT_REPORT_SQL if fb["kind"] == "report" else UPSERT_VOTE_SQL, fb)
+            conn.execute(UPSERT_REPORT_SQL if fb["kind"] == "report" else INSERT_RATING_SQL, fb)

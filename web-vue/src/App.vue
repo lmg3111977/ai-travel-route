@@ -4,7 +4,7 @@ import {
   addSeen, applyReplace, clampStartTime, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, LEGAL_DOCS, type LegalPath,
-  FEEDBACK_PROMPT_DELAY_MS, feedbackErrorText, markFeedbackAsked, sendFeedback, wasFeedbackAsked,
+  FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, feedbackErrorText, markFeedbackAsked, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -102,21 +102,22 @@ function onLayoutClick(e: MouseEvent) {
 }
 watch(focus, (f) => { if (liveMap.value) renderer?.focus(f); });
 
-// L7 의견(D-061): 결과 화면 좋아요·아쉬워요(rec마다 한 표)와 첫 결과 뒤 한 번 묻는 창(탭당 한 번, sessionStorage)
-const vote = ref<"like" | "dislike" | null>(null);
+// L7 의견(D-061): 결과 화면 별점(rec마다 한 번, 제출 뒤 못 바꿈)과 첫 결과 뒤 한 번 묻는 창(탭당 한 번, sessionStorage)
+const stars = ref(0);
+const fb = ref<"idle" | "sending" | "thanks" | "leaving" | "done">("idle");
 const voteMsg = ref("");
-const voting = ref(false);
-const prompt = ref<"ask" | "thanks" | null>(null);
+const prompt = ref(false);
 const report = ref<InstanceType<typeof ReportDialog>>();
-const THANKS = "고마워요. 더 나은 추천을 만드는 데 참고할게요.";
-const THANKS_MS = 2500; // 묻기 창에서 답한 뒤 고마움을 보이고 닫기까지
+const LEAVE_MS = 300; // 감사 문구가 내려가는 시간(App.vue .thanks.leaving 애니메이션과 같게)
 let feedbackAsked = wasFeedbackAsked(sessionStore); // 저장이 막혀도 이 화면에서는 한 번만
 let promptTimer: ReturnType<typeof setTimeout> | undefined;
+let thanksTimer: ReturnType<typeof setTimeout> | undefined;
 function closePrompt() {
   clearTimeout(promptTimer);
-  prompt.value = null;
+  prompt.value = false;
 }
-onBeforeUnmount(() => clearTimeout(promptTimer)); // 화면이 내려간 뒤 타이머가 남아 저장값을 쓰지 않게(테스트에서 앞 화면의 타이머가 뒤 테스트를 깨뜨렸음)
+// 화면이 내려간 뒤 타이머가 남아 저장값을 쓰지 않게(테스트에서 앞 화면의 타이머가 뒤 테스트를 깨뜨렸음)
+onBeforeUnmount(() => { clearTimeout(promptTimer); clearTimeout(thanksTimer); });
 // 결과가 다 그려지고 몇 초 뒤에 묻는다. 그 전에 결과 화면을 떠나면(다시 추천·조건 바꾸기) 묻지 않고 다음 결과로 미룬다
 watch(showMap, (on) => {
   closePrompt();
@@ -124,29 +125,29 @@ watch(showMap, (on) => {
   promptTimer = setTimeout(() => {
     feedbackAsked = true;
     markFeedbackAsked(sessionStore);
-    if (!vote.value) prompt.value = "ask"; // 이미 결과 화면에서 답했으면 묻지 않는다
+    if (fb.value === "idle") prompt.value = true; // 이미 결과 화면에서 별점을 냈으면 묻지 않는다
   }, FEEDBACK_PROMPT_DELAY_MS);
 });
 
-async function castVote(kind: "like" | "dislike") {
+// 제출 → 감사 문구가 올라와 THANKS_HOLD_MS(2초) 머문 뒤 내려가고(LEAVE_MS) 평가 칸·묻기 창이 사라진다
+async function rate() {
   const recId = state.value.recId;
-  if (!recId || voting.value || vote.value === kind) return;
-  voting.value = true;
+  if (!recId || fb.value !== "idle" || !stars.value) return;
+  fb.value = "sending";
   voteMsg.value = "";
   try {
-    await sendFeedback(apiBase, { rec_id: recId, kind });
-    if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다
-    vote.value = kind;
-    voteMsg.value = THANKS;
-    if (prompt.value === "ask") {
-      prompt.value = "thanks";
-      promptTimer = setTimeout(() => { prompt.value = null; }, THANKS_MS);
-    }
+    await sendFeedback(apiBase, { rec_id: recId, kind: "rating", stars: stars.value });
+    if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다(run이 단계를 되돌림)
+    fb.value = "thanks";
+    thanksTimer = setTimeout(() => {
+      fb.value = "leaving";
+      thanksTimer = setTimeout(() => { fb.value = "done"; prompt.value = false; }, LEAVE_MS);
+    }, THANKS_HOLD_MS);
   } catch (e) {
     if (!(e instanceof HttpError)) console.error("의견 보내기 실패", e);
-    if (state.value.recId === recId) voteMsg.value = feedbackErrorText(e);
-  } finally {
-    voting.value = false;
+    if (state.value.recId !== recId) return;
+    fb.value = "idle";
+    voteMsg.value = feedbackErrorText(e);
   }
 }
 
@@ -352,7 +353,9 @@ async function run(excludeIds: string[] = []) {
   replaceErrorId.value = null;
   replaceMsg.value = "";
   changedId.value = null;
-  vote.value = null;
+  clearTimeout(thanksTimer);
+  stars.value = 0;
+  fb.value = "idle";
   voteMsg.value = "";
   lastExcluded.value = excludeIds.length;
   focus.value = null;
@@ -424,8 +427,8 @@ async function run(excludeIds: string[] = []) {
                    :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
-                   :vote="vote" :vote-msg="voteMsg" :voting="voting" :prompt="prompt"
-                   @vote="castVote" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
+                   :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt"
+                   @stars="(v) => (stars = v)" @rate="rate" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
                    @back="toForm" @again="again()" @reset-seen="resetSeen" @replace="replacePlace">
         <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
                                        :failed="botFail" action="[다시 추천]을" /></template>
@@ -639,23 +642,28 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .tl [data-focus]:hover { background: var(--color-surface); }
 .tl .changed, .tl .changed:hover { background: var(--color-route-soft); }
 .tl .selected { box-shadow: inset 0 0 0 2px var(--color-route); }
-/* L7 의견: 좋아요·아쉬워요(보조 버튼 모양, 눌린 표 = 파란 테두리·옅은 파랑 + ✓, 색만으로 구분하지 않음) */
+/* L7 의견: 별점(StarRating) + [제출하기](보조 버튼 모양). 제출 뒤 감사 문구가 아래에서 올라와 2초 머물고 내려간다 */
 .vote { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--color-line); }
 .vote-h { font-size: var(--font-size-md); font-weight: 700; margin: 0 0 var(--space-xs); }
-.vote-btns { display: flex; gap: var(--space-sm); }
+.rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
 .vote-btn { min-height: var(--size-touch); padding: 0 var(--space-lg); border: 1px solid var(--color-line-input); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-ink); font: inherit; font-size: var(--font-size-md); cursor: pointer; }
 .vote-btn:hover:not(:disabled) { background: var(--color-surface); }
-.vote-btn[aria-pressed="true"] { border-color: var(--color-route); box-shadow: inset 0 0 0 1px var(--color-route); background: var(--color-route-soft); color: var(--color-route-ink); font-weight: 700; }
-.vote-btn[aria-pressed="true"]::before { content: "✓ "; }
 .vote-btn:disabled, .vote-btn[aria-disabled="true"] { color: var(--color-muted); cursor: default; }
 .vote .note:empty { display: none; }
-/* 첫 결과 뒤 묻기 창: 아래 고정 띠 맨 위에 들어가 결과를 가리지 않는다(띠가 한 줄 커지고 위 스크롤 칸이 그만큼 줄어든다).
-   한 줄(질문 · 좋아요 · 아쉬워요 · 닫기)로 둬 375px에서도 한 줄만 커진다. 좁으면 버튼이 다음 줄로 */
+.vote:has(.thanks), .fb-prompt:has(.thanks) { overflow: hidden; }
+.thanks { margin: 0; font-size: var(--font-size-md); font-weight: 700; color: var(--color-route-ink); animation: thanks-up 300ms ease-out both; }
+.thanks.leaving { animation: thanks-down 300ms ease-in both; }
+@keyframes thanks-up { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes thanks-down { from { transform: none; opacity: 1; } to { transform: translateY(100%); opacity: 0; } }
+/* 첫 결과 뒤 묻기 창: 아래 고정 띠 맨 위에 들어가 결과를 가리지 않는다(띠가 커지고 위 스크롤 칸이 그만큼 줄어든다).
+   첫 줄 질문 · 닫기, 둘째 줄 별 5개(240px) · [제출하기]. 제출하면 감사 문구 한 줄이 됐다가 사라진다 */
 .fb-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); margin: 0 0 var(--space-sm); padding: var(--space-xs) 0 var(--space-xs) var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); }
 .fb-q { flex: 1 1 auto; margin: 0; font-size: var(--font-size-md); font-weight: 700; }
 .fb-prompt .vote-btn { padding: 0 var(--space-md); }
-.fb-err { order: 2; flex-basis: 100%; margin: 0; font-size: var(--font-size-sm); color: var(--color-err); font-weight: 600; }
-.fb-close { order: 1; width: var(--size-touch); height: var(--size-touch); border: 0; background: none; color: var(--color-muted); font-size: var(--font-size-lg); cursor: pointer; border-radius: var(--radius-md); }
+.fb-prompt .rate-row { flex-basis: 100%; column-gap: var(--space-xs); } /* 375px: 별 240 + 버튼이 한 줄에 들어가게 */
+.fb-prompt .thanks { padding: var(--space-sm) 0; }
+.fb-err { flex-basis: 100%; margin: 0; font-size: var(--font-size-sm); color: var(--color-err); font-weight: 600; }
+.fb-close { width: var(--size-touch); height: var(--size-touch); border: 0; background: none; color: var(--color-muted); font-size: var(--font-size-lg); cursor: pointer; border-radius: var(--radius-md); }
 .fb-close:hover { color: var(--color-ink); }
 .stop.selected .stopno { background: var(--color-route); color: var(--color-on-dark); }
 .leg.selected .line { width: calc(var(--size-line) * 2); }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  FEEDBACK_ASKED_KEY, REPORT_REASONS, feedbackErrorText, markFeedbackAsked, sendFeedback, wasFeedbackAsked,
+  FEEDBACK_ASKED_KEY, REPORT_REASONS, THANKS_HOLD_MS, THANKS_TEXT, feedbackErrorText, markFeedbackAsked, sendFeedback,
+  starFill, starsLabel, starsPicked, stepStars, wasFeedbackAsked,
 } from "../src/feedback";
 import { HttpError } from "../src/sse-client";
 
@@ -13,15 +14,15 @@ describe("sendFeedback (L7 POST /api/feedback)", () => {
       calls.push([url, init]);
       return new Response(null, { status: 204 });
     }) as unknown as typeof fetch;
-    await sendFeedback("http://api.test/", { rec_id: "r1", kind: "like" }, { fetch: fake });
+    await sendFeedback("http://api.test/", { rec_id: "r1", kind: "rating", stars: 4.5 }, { fetch: fake });
     expect(calls[0][0]).toBe("http://api.test/api/feedback");
     expect(calls[0][1].method).toBe("POST");
-    expect(JSON.parse(String(calls[0][1].body))).toEqual({ rec_id: "r1", kind: "like" });
+    expect(JSON.parse(String(calls[0][1].body))).toEqual({ rec_id: "r1", kind: "rating", stars: 4.5 });
   });
 
   it("throws HttpError with the body on refusal", async () => {
     const fake = (async () => new Response('{"type":"error","code":"RATE_LIMITED","hint":"h"}', { status: 429 })) as unknown as typeof fetch;
-    await expect(sendFeedback("http://api.test", { rec_id: "r1", kind: "dislike" }, { fetch: fake }))
+    await expect(sendFeedback("http://api.test", { rec_id: "r1", kind: "rating", stars: 1 }, { fetch: fake }))
       .rejects.toMatchObject({ status: 429 });
   });
 });
@@ -33,6 +34,40 @@ describe("feedbackErrorText", () => {
     expect(feedbackErrorText(err(503, "INTERNAL"))).toBe("보내지 못했어요. 잠시 뒤 다시 보내 주세요.");
     expect(feedbackErrorText(new TypeError("Failed to fetch"))).toBe("보내지 못했어요. 잠시 뒤 다시 보내 주세요.");
     expect(feedbackErrorText(new HttpError(500, "not json"))).toBe("보내지 못했어요. 잠시 뒤 다시 보내 주세요.");
+  });
+});
+
+describe("star rating (0.5~5, half steps)", () => {
+  it("picks a half star on the left half of a star and a full star on the right half", () => {
+    expect(starsPicked(0, true)).toBe(0.5);
+    expect(starsPicked(0, false)).toBe(1);
+    expect(starsPicked(3, true)).toBe(3.5);
+    expect(starsPicked(4, false)).toBe(5);
+  });
+
+  it("fills each of the 5 stars full, half or empty", () => {
+    expect([0, 1, 2, 3, 4].map((i) => starFill(3.5, i))).toEqual(["full", "full", "full", "half", "empty"]);
+    expect([0, 1, 2, 3, 4].map((i) => starFill(0, i))).toEqual(["empty", "empty", "empty", "empty", "empty"]);
+    expect(starFill(5, 4)).toBe("full");
+  });
+
+  it("moves by half a star with the keyboard and stays within 0.5~5", () => {
+    expect(stepStars(0, 1)).toBe(0.5);
+    expect(stepStars(3, 1)).toBe(3.5);
+    expect(stepStars(3, -1)).toBe(2.5);
+    expect(stepStars(5, 1)).toBe(5);
+    expect(stepStars(0.5, -1)).toBe(0.5);
+  });
+
+  it("reads the value in Korean for screen readers", () => {
+    expect(starsLabel(4.5)).toBe("5점 중 4.5점");
+    expect(starsLabel(3)).toBe("5점 중 3점");
+    expect(starsLabel(0)).toBe("아직 고르지 않음");
+  });
+
+  it("thanks for 2 seconds after submitting", () => {
+    expect(THANKS_TEXT).toBe("제출해주셔서 감사합니다!");
+    expect(THANKS_HOLD_MS).toBe(2000);
   });
 });
 

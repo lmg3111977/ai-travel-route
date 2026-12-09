@@ -101,10 +101,11 @@ export interface ReplaceRequest {
 /** L7 신고 사유: 문 닫음·없어짐 / 위치가 다름 / 소개가 틀림 / 그 밖. */
 export type ReportReason = "closed" | "location" | "intro" | "other";
 
-/** L7 POST /api/feedback(성공 204, 본문 없음). 좋아요·아쉬워요는 rec마다 한 표(나중 표가 바꿈), 신고는 place_id·reason이 꼭 있음.
+/** L7 POST /api/feedback(성공 204, 본문 없음). 별점(stars 0.5~5, 반 개 단위)은 rec마다 하나(첫 값 유지, 다시 보내도 204),
+ * 신고는 place_id·reason이 꼭 있음.
  * 자유 글·그 밖의 필드는 서버가 422로 거절한다. 오류는 ErrorBody(404 REC_NOT_FOUND·422·429 RATE_LIMITED·503). */
 export type FeedbackRequest =
-  | { rec_id: string; kind: "like" | "dislike" }
+  | { rec_id: string; kind: "rating"; stars: number }
   | { rec_id: string; kind: "report"; place_id: string; reason: ReportReason };
 
 /** 바꾼 장소 + 소개(템플릿) + 다시 계산한 루트 전체. 오류는 ErrorBody(404·409·422·429). */

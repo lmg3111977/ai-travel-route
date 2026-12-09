@@ -256,22 +256,25 @@ ReportReason = Literal["closed", "location", "intro", "other"]  # 문 닫음·�
 
 
 class FeedbackRequest(BaseModel):
-    """L7 POST /api/feedback(응답 204, 본문 없음). 좋아요·아쉬워요는 rec마다 한 표(나중 표가 앞 표를 바꿈),
-    신고는 rec·장소마다 한 행(나중 사유가 바꿈). place_id는 그 rec의 후보여야 한다(아니면 422).
+    """L7 POST /api/feedback(응답 204, 본문 없음). 별점(stars 0.5~5, 반 개 단위)은 rec마다 하나(첫 별점 유지,
+    다시 보내도 204), 신고는 rec·장소마다 한 행(나중 사유가 바꿈). place_id는 그 rec의 후보여야 한다(아니면 422).
     자유 글·모르는 필드는 받지 않는다(extra=forbid)."""
     model_config = ConfigDict(extra="forbid")
 
     rec_id: uuid.UUID
-    kind: Literal["like", "dislike", "report"]
+    kind: Literal["rating", "report"]
+    stars: float | None = Field(default=None, ge=0.5, le=5, multiple_of=0.5, strict=True)
     place_id: PlaceId | None = None
     reason: ReportReason | None = None
 
     @model_validator(mode="after")
-    def _report_fields(self) -> "FeedbackRequest":
-        has = self.place_id is not None, self.reason is not None
-        if self.kind == "report" and not all(has):
+    def _fields_of_kind(self) -> "FeedbackRequest":
+        report = self.place_id is not None, self.reason is not None
+        if (self.kind == "rating") != (self.stars is not None):
+            raise ValueError("stars is required for rating and only for rating")
+        if self.kind == "report" and not all(report):
             raise ValueError("report needs place_id and reason")
-        if self.kind != "report" and any(has):
+        if self.kind != "report" and any(report):
             raise ValueError("place_id and reason are only for report")
         return self
 

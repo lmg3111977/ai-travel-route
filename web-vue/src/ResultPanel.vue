@@ -1,18 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { DISCLAIMER, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
+import { DISCLAIMER, THANKS_TEXT, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
+import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
   state: RouteState; startTime: string; startLabel: string; conditions: string; changedId: string | null;
   replacing: string | null; replaceError: string; replaceErrorId: string | null; replaceMsg: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
-  // L7 의견: 이 추천에 저장된 표·안내 한 줄·보내는 중, 첫 결과 뒤 묻기 창(ask = 묻는 중, thanks = 답한 뒤 잠깐)
-  vote: Vote | null; voteMsg: string; voting: boolean; prompt: "ask" | "thanks" | null;
+  // L7 별점: 고른 별(0 = 아직)·단계(idle 고르는 중 → sending → thanks 감사 문구 → leaving 내려감 → done 사라짐)·
+  // 오류 안내 한 줄, 첫 결과 뒤 묻기 창을 띄웠는지
+  stars: number; fb: FbPhase; voteMsg: string; prompt: boolean;
 }>();
-type Vote = "like" | "dislike";
+type FbPhase = "idle" | "sending" | "thanks" | "leaving" | "done";
 const emit = defineEmits<{
   back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus];
-  vote: [kind: Vote]; report: [p: { id: string; name_ko: string }]; closePrompt: [];
+  stars: [v: number]; rate: []; report: [p: { id: string; name_ko: string }]; closePrompt: [];
 }>();
+const asking = computed(() => props.fb === "idle" || props.fb === "sending");
 /** 카드 아무 곳이나 누르면 지도 강조(마우스·터치). 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다.
  * 키보드·화면 읽기는 카드 안 고르기 버튼(data-testid="pick", aria-pressed)으로 같은 일을 한다(감사 A9). */
 function pick(e: Event, f: MapFocus) {
@@ -21,20 +24,13 @@ function pick(e: Event, f: MapFocus) {
 
 // 감사 A7: 결과로 바뀌면 누른 버튼·대기 제목이 사라져 초점이 BODY로 떨어진다 → 결과 머리로
 const head = ref<HTMLElement>();
-const promptBox = ref<HTMLElement>();
-const promptClose = ref<HTMLButtonElement>();
 const againBtn = ref<HTMLButtonElement>();
-const lost = (box?: HTMLElement) => {
-  const a = document.activeElement;
-  return !a || a === document.body || !!box?.contains(a);
-};
+const lost = () => !document.activeElement || document.activeElement === document.body;
 onMounted(() => { if (lost()) head.value?.focus(); });
-// 의견 묻기 창: 답하면 버튼이 사라지니 창의 [닫기]로, 창이 닫히면 띠의 [다시 추천]으로(창 안에 있던 초점만)
-watch(() => props.prompt, async (now, before) => {
-  if (!lost(promptBox.value)) return;
+// 별점을 제출하면 별·[제출하기]가 사라지고, 묻기 창을 [닫기]로 닫아도 사라진다 → 띠의 [다시 추천]으로(초점을 잃은 경우만)
+watch([asking, () => props.prompt], async ([ask, open]) => {
   await nextTick();
-  if (now === "thanks") promptClose.value?.focus();
-  else if (!now && before) againBtn.value?.focus();
+  if (lost() && (!ask || !open)) againBtn.value?.focus();
 });
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
@@ -142,18 +138,22 @@ function legText(l: Leg) {
       </div>
     </div>
 
-    <!-- L7 의견(D-061 좋아요 비율): rec마다 한 표, 다시 누르면 나중 표로 바뀐다 -->
-    <section class="vote" aria-labelledby="vote-h" data-testid="vote">
+    <!-- L7 의견(D-061 평균 별점): rec마다 한 번. 제출하면 감사 문구가 올라왔다 2초 뒤 내려가고 칸이 사라진다(바꿀 수 없음) -->
+    <section v-if="fb !== 'done'" class="vote" aria-labelledby="vote-h" data-testid="vote">
       <h3 id="vote-h" class="vote-h">이 루트 어때요?</h3>
-      <div class="vote-btns">
-        <!-- 보내는 동안은 aria-disabled(disabled면 누른 버튼에서 초점이 BODY로 떨어짐, 감사 A7). 겹친 요청은 App castVote가 막음 -->
-        <button type="button" class="vote-btn" data-testid="vote-like" :aria-pressed="vote === 'like'" :aria-disabled="voting"
-                :disabled="!state.recId" @click="$emit('vote', 'like')">좋아요</button>
-        <button type="button" class="vote-btn" data-testid="vote-dislike" :aria-pressed="vote === 'dislike'" :aria-disabled="voting"
-                :disabled="!state.recId" @click="$emit('vote', 'dislike')">아쉬워요</button>
-      </div>
-      <p class="note" role="status" data-testid="vote-msg">{{ voteMsg }}</p>
+      <template v-if="asking">
+        <div class="rate-row">
+          <StarRating :model-value="stars" label="이 루트 별점" :disabled="fb === 'sending'" @update:model-value="$emit('stars', $event)" />
+          <!-- 보내는 동안은 aria-disabled(disabled면 누른 버튼에서 초점이 BODY로 떨어짐, 감사 A7). 겹친 요청은 App rate가 막음 -->
+          <button type="button" class="vote-btn" data-testid="vote-submit" :disabled="!stars || !state.recId"
+                  :aria-disabled="fb === 'sending'" @click="$emit('rate')">제출하기</button>
+        </div>
+        <p class="note" role="status" data-testid="vote-msg">{{ voteMsg }}</p>
+      </template>
+      <p v-else class="thanks" :class="{ leaving: fb === 'leaving' }" aria-hidden="true" data-testid="vote-thanks">{{ THANKS_TEXT }}</p>
     </section>
+    <!-- 감사 문구 읽어 주기는 여기 한 곳(두 칸의 문구는 보이기만, 늘 있는 상태 칸이라야 화면 읽기가 바뀐 글을 읽음) -->
+    <p class="sr" role="status">{{ fb === "thanks" ? THANKS_TEXT : "" }}</p>
 
     <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>
     <p class="sources" data-testid="sources">
@@ -165,17 +165,18 @@ function legText(l: Leg) {
    <!-- 아래 고정 띠(D-059 ④): 타임라인이 길어도 [다시 추천]·[조건 바꾸기]가 보인다. 사람 확인 위젯은 주 버튼 바로 위(D-048 ⑯) -->
    <div class="actbar" data-testid="actbar">
     <!-- 첫 결과 뒤 한 번 묻기(L7): 띠 안에 들어가 결과를 가리지 않고, 초점을 빼앗지 않는다 -->
-    <section v-if="prompt" ref="promptBox" class="fb-prompt" aria-label="의견 묻기" data-testid="fb-prompt">
-      <template v-if="prompt === 'ask'">
+    <section v-if="prompt && fb !== 'done'" class="fb-prompt" aria-label="의견 묻기" data-testid="fb-prompt">
+      <template v-if="asking">
         <p class="fb-q">이 루트 어때요?</p>
-        <div class="vote-btns">
-          <button type="button" class="vote-btn" data-testid="fb-like" :aria-disabled="voting" @click="$emit('vote', 'like')">좋아요</button>
-          <button type="button" class="vote-btn" data-testid="fb-dislike" :aria-disabled="voting" @click="$emit('vote', 'dislike')">아쉬워요</button>
+        <button type="button" class="fb-close" aria-label="의견 묻기 닫기" data-testid="fb-close" @click="$emit('closePrompt')">✕</button>
+        <div class="rate-row">
+          <StarRating :model-value="stars" label="이 루트 별점" :disabled="fb === 'sending'" @update:model-value="$emit('stars', $event)" />
+          <button type="button" class="vote-btn" data-testid="fb-submit" :disabled="!stars"
+                  :aria-disabled="fb === 'sending'" @click="$emit('rate')">제출하기</button>
         </div>
-        <p v-if="voteMsg && !vote" class="fb-err" role="alert">{{ voteMsg }}</p>
+        <p v-if="voteMsg" class="fb-err" role="alert">{{ voteMsg }}</p>
       </template>
-      <p v-else class="fb-q" role="status">{{ voteMsg }}</p>
-      <button ref="promptClose" type="button" class="fb-close" aria-label="의견 묻기 닫기" data-testid="fb-close" @click="$emit('closePrompt')">✕</button>
+      <p v-else class="thanks" :class="{ leaving: fb === 'leaving' }" aria-hidden="true" data-testid="fb-thanks">{{ THANKS_TEXT }}</p>
     </section>
     <slot name="check" />
     <div class="btns">

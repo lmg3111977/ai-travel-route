@@ -317,20 +317,19 @@ def test_ops_summary_percentiles():
     assert eq.ops_summary([])["n"] == 0
 
 
-def test_ops_completion_and_like_ratio():
-    """D-061 지표: 완료율 = done / 전체 요청, 좋아요 비율 = 좋아요 / (좋아요 + 아쉬워요)."""
+def test_ops_completion_and_star_average():
+    """D-061 지표: 완료율 = done / 전체 요청, 평균 별점 = 별점(rec마다 하나)의 평균."""
     rows = [dict(first_place_ms=None, latency_ms=None, fallback_reason=None, status=s, invalid_aliases=0)
             for s in ("done", "done", "done", "error")]
     assert eq.ops_summary(rows)["completion_ratio"] == pytest.approx(0.75)
     assert eq.ops_summary([])["completion_ratio"] is None
-    assert eq.vote_summary({"like": 3, "dislike": 1}) == {"likes": 3, "dislikes": 1, "like_ratio": 0.75}
-    assert eq.vote_summary({})["like_ratio"] is None
-    assert "f.kind IN ('like', 'dislike')" in eq.VOTES_SQL and "r.is_test = false" in eq.VOTES_SQL
+    assert "f.kind = 'rating'" in eq.STARS_SQL and "r.is_test = false" in eq.STARS_SQL
 
 
-@pytest.mark.parametrize("has_table", [True, False, "denied"])
+@pytest.mark.parametrize("has_table", [True, False, "no_stars", "denied"])
 def test_run_ops_prints_l7_metrics_and_survives_missing_feedback_table(monkeypatch, capsys, has_table):
     import contextlib
+    from decimal import Decimal
 
     import psycopg
 
@@ -348,9 +347,11 @@ def test_run_ops_prints_l7_metrics_and_survives_missing_feedback_table(monkeypat
             if "FROM feedback" in sql:
                 if has_table == "denied":
                     raise psycopg.errors.InsufficientPrivilege("feedback")
+                if has_table == "no_stars":  # 0003만 적용(0004 전)
+                    raise psycopg.errors.UndefinedColumn("stars")
                 if not has_table:
                     raise psycopg.errors.UndefinedTable("feedback")
-                return Cur([("like", 3), ("dislike", 1)])
+                return Cur([(4, Decimal("3.625"))])
             return Cur([(100, 200, None, "done", 0), (None, None, None, "error", 0)])
 
         def transaction(self):
@@ -364,8 +365,8 @@ def test_run_ops_prints_l7_metrics_and_survives_missing_feedback_table(monkeypat
     assert eq.main(["--ops"]) == 0
     out = capsys.readouterr().out
     assert "완료율(요청 중 done) 0.50" in out
-    want = {True: "좋아요 비율 0.75 (좋아요 3 · 아쉬워요 1)", False: "0003 적용 전",
-            "denied": "좋아요 비율 읽기 실패(InsufficientPrivilege)"}[has_table]
+    want = {True: "평균 별점 3.6 / 5 (4건)", False: "0003·0004 적용 전", "no_stars": "0003·0004 적용 전",
+            "denied": "평균 별점 읽기 실패(InsufficientPrivilege)"}[has_table]
     assert want in out
 
 

@@ -31,6 +31,29 @@ export function markFeedbackAsked(storage: SetStore | undefined): void {
   } catch { /* 저장이 막혀도 이번 화면에서는 메모리 값으로 한 번만 띄운다 */ }
 }
 
+/** 별점 제출 뒤 의견 자리에 잠깐 올라왔다 내려가는 문구와 머무는 시간. */
+export const THANKS_TEXT = "제출해주셔서 감사합니다!";
+export const THANKS_HOLD_MS = 2000;
+
+/** i번째 별(0부터)의 왼쪽 반을 누르면 반 개, 오른쪽 반이면 한 개까지. */
+export function starsPicked(i: number, leftHalf: boolean): number {
+  return i + (leftHalf ? 0.5 : 1);
+}
+
+/** 별점 value일 때 i번째 별의 모양. */
+export function starFill(value: number, i: number): "full" | "half" | "empty" {
+  return value >= i + 1 ? "full" : value >= i + 0.5 ? "half" : "empty";
+}
+
+/** 화살표 키 한 번 = 반 개. 0.5~5 밖으로 나가지 않는다. */
+export function stepStars(value: number, dir: 1 | -1): number {
+  return Math.min(5, Math.max(0.5, value + dir * 0.5));
+}
+
+export function starsLabel(value: number): string {
+  return value > 0 ? `5점 중 ${value}점` : "아직 고르지 않음";
+}
+
 /** POST /api/feedback. 성공은 204. 거절(4xx·5xx)은 HttpError(본문 = ErrorBody). */
 export async function sendFeedback(baseUrl: string, req: FeedbackRequest,
   opts: { fetch?: typeof fetch; signal?: AbortSignal } = {}): Promise<void> {
