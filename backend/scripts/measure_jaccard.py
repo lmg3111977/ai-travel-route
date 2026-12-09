@@ -65,6 +65,7 @@ class CountingLLM:
         self.last_usage_partial = False
 
     async def stream(self, model, system, user):
+        self.last_usage, self.last_usage_partial = None, False  # 상한에 걸려도 앞 시도 사용량이 다시 더해지지 않게
         if self.calls >= self.max_calls:
             raise BudgetExceeded
         self.calls += 1

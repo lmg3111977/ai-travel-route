@@ -237,7 +237,7 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
             # LLM이 끊긴 데까지의 사용량을 남겼으면(partial) 그만큼은 더한다
             if not finished:
                 st.tokens_partial = True
-            usage, partial = ((sink["usage"], sink["partial"]) if sink else  # 가짜 LLM은 인스턴스 속성만
+            usage, partial = ((sink["usage"], sink["partial"]) if sink else  # sink를 안 쓰는 가짜 LLM은 인스턴스 속성
                               (getattr(svc.llm, "last_usage", None), getattr(svc.llm, "last_usage_partial", False)))
             if finished or partial:
                 usage = usage or {}
@@ -274,6 +274,8 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
             try:  # 끊긴 스트림을 여기서 닫아야 끊긴 데까지의 사용량이 sink에 남는다
                 if stream is not None:
                     await stream.aclose()
+            except Exception:  # 닫기 오류가 원래 오류·취소(시간 초과)를 가리지 않게 로그만
+                log.exception("LLM 스트림 닫기 실패")
             finally:  # 닫다가 오류·두 번째 취소가 나도 집계·소개는 한다
                 llm.USAGE_SINK.reset(sink_token)
                 settle()

@@ -237,67 +237,71 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     stations = {c: await asyncio.to_thread(svc.repo.stations, c) for c in cities}
 
     def prepare(d: Day, code: str, source: str) -> None:
-        """그 출발점으로 그날 후보를 고른다(반경·휴무·하루 후보 수)."""
+        """그 출발점으로 그날 후보를 고른다(반경·휴무·하루 후보 수). 날마다 seed에서 만든 난수라 몇 번 다시 골라도 같은 결과."""
         d.start, d.relaxed = recommend.start_point(code, d.city, source), []
         day_req = req.model_copy(update={"trip_date": d.trip_date})
         try:
-            d.cands = recommend.select_candidates(day_pool(d, day_req, eff_range, rank), day_req, rng,
+            d.cands = recommend.select_candidates(day_pool(d, day_req, eff_range, rank), day_req,
+                                                  random.Random(f"{st.seed}-{d.day}"),
                                                   preordered=True, must=d.must, count=CANDIDATES_PER_DAY,
                                                   min_count=DAY_MIN_CANDIDATES)
         except recommend.NotEnoughCandidates:
             raise pipeline._Abort(ErrorCode.NOT_ENOUGH_CANDIDATES,
                                   "여행 일수를 줄이거나 테마를 하나 더 골라 보세요") from None
 
-    def prepare_all() -> None:
-        """날마다 출발점·후보. 문장 출발점(숙소·출발지)에서 상한 안 루트가 없는 날(꼭 갈 곳 없음)은 그날만 자동 출발점.
-        걷기 설정은 아래 rechoose처럼 모든 날 하나: 지금 설정으로 문장 출발점 날이 모두 되면 그대로, 아니면 컨트롤 설정으로
-        모두 되면 그대로(rechoose가 컨트롤 값으로 되돌림), 둘 다 아니면 지금 설정으로 안 되는 날만 자동."""
-        noted_days = []
+    def choices_for(less_walking: bool) -> dict[int, routing.Choices] | None:
+        """지금 출발점·후보로 모든 날의 구간 수단. 꼭 갈 곳 없는 날 하나라도 상한 안 루트가 없으면 None
+        (꼭 갈 곳 있는 날은 route_for가 상한 없이 고른다, D-065)."""
+        out: dict[int, routing.Choices] = {}
         for d in days:
-            if noted and d.city.code == NOTE_CITY:
-                prepare(d, noted[0], noted[1])
-                if not d.must:
-                    noted_days.append(d)
-            else:
-                prepare(d, auto_day_start(d.city, d.pool + d.must), "auto")
+            out[d.day] = routing.choice_table(d.pts, stations[d.city.code], *routing.walking(less_walking))
+            if not d.must and not pipeline.routable(d.cands, out[d.day], stage):
+                return None
+        return out
 
-        def ok(d: Day, lw: bool) -> bool:
-            ch = routing.choice_table(d.pts, stations[d.city.code], *routing.walking(lw))
-            return pipeline.routable(d.cands, ch, stage)
-        if any(all(ok(d, lw) for d in noted_days) for lw in dict.fromkeys((st.less_walking, control.less_walking))):
-            return
-        for d in noted_days:
-            if not ok(d, st.less_walking):
-                prepare(d, auto_day_start(d.city, d.pool + d.must), "auto")
+    def plan(less_walking: bool, keep_noted: bool) -> dict[int, routing.Choices] | None:
+        """그 걷기 설정으로 날마다 출발점·후보를 정한다. 문장 출발점(숙소·출발지)에서 상한 안 루트가 없는 날(꼭 갈 곳 없음)은
+        keep_noted면 실패, 아니면 그날만 자동 출발점."""
+        for d in days:
+            auto = auto_day_start(d.city, d.pool + d.must)
+            if not (noted and d.city.code == NOTE_CITY):
+                prepare(d, auto, "auto")
+                continue
+            prepare(d, noted[0], noted[1])
+            if d.must or pipeline.routable(d.cands, routing.choice_table(
+                    d.pts, stations[d.city.code], *routing.walking(less_walking)), stage):
+                continue
+            if keep_noted:
+                return None
+            prepare(d, auto, "auto")
+        return choices_for(less_walking)
 
-    await asyncio.to_thread(prepare_all)
+    # 걷기 설정과 출발점은 함께 정한다(모든 날 같은 설정). 단일 루트처럼 문장 출발점을 걷기 적게(문장)보다 먼저 지키고
+    # (지금 설정 → 컨트롤 설정), 그래도 안 되면 안 되는 날만 자동 출발점(같은 순서)
+    walk_opts = list(dict.fromkeys((st.less_walking, control.less_walking)))
+    tables: dict[bool, dict[int, routing.Choices] | None] = {}
+    for keep_noted in (True, False) if noted else (False,):
+        for lw in walk_opts:
+            if (got := await asyncio.to_thread(plan, lw, keep_noted)) is not None:
+                tables[lw] = got
+                break
+        if tables:
+            break
+    else:
+        raise pipeline._Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이동 범위를 넓히거나 테마를 하나 더 골라 보세요")
+    if lw != st.less_walking:
+        st.less_walking = lw
+        req = req.model_copy(update={"less_walking": lw})
+    choices = tables[lw]
     st.candidate_ids = [c.id for d in days for c in d.cands]
     st.relaxed = list(dict.fromkeys(x for d in days for x in d.relaxed))
-
     emit(StageEvent(name="selecting"))
-    tables: dict[bool, dict[int, routing.Choices] | None] = {}
 
     def rechoose(less_walking: bool) -> dict[int, routing.Choices] | None:
-        """모든 날의 구간 수단(설정마다 한 번만 계산). 꼭 갈 곳 없는 날 하나라도 상한 안 루트가 없으면 None
-        (꼭 갈 곳 있는 날은 route_for가 상한 없이 고른다, D-065)."""
+        """정한 출발점·후보로 다른 걷기 설정의 구간 수단(PS hints로 바꿀 때, 설정마다 한 번만 계산)."""
         if less_walking not in tables:
-            out: dict[int, routing.Choices] | None = {}
-            for d in days:
-                ch = routing.choice_table(d.pts, stations[d.city.code], *routing.walking(less_walking))
-                if not d.must and not pipeline.routable(d.cands, ch, stage, d.must_ids):
-                    out = None
-                    break
-                out[d.day] = ch
-            tables[less_walking] = out
+            tables[less_walking] = choices_for(less_walking)
         return tables[less_walking]
-
-    choices = await asyncio.to_thread(rechoose, st.less_walking)
-    if choices is None and st.less_walking != control.less_walking:
-        st.less_walking = control.less_walking
-        req = req.model_copy(update={"less_walking": st.less_walking})
-        choices = await asyncio.to_thread(rechoose, st.less_walking)
-    if choices is None:
-        raise pipeline._Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이동 범위를 넓히거나 테마를 하나 더 골라 보세요")
 
     rows = {c.id: c for d in days for c in d.cands}
     scores: dict[str, float] = {}

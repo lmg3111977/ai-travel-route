@@ -345,18 +345,55 @@ def test_a_failing_day_sends_no_half_of_that_scoring_call(monkeypatch):
 
 def test_lodging_far_from_a_days_cluster_falls_back_to_auto_start_for_that_day(monkeypatch):
     """문장 숙소에서 상한 안 루트가 없는 날(꼭 갈 곳 없음)은 그날만 자동 출발점."""
-    real, bad = pipeline.routable, []
+    real_table, real, bad = routing.choice_table, pipeline.routable, []
 
-    def day1_fails(cands, *a, **kw):  # 첫 호출 = 1일째 숙소 출발점의 후보 목록 → 그 목록은 어느 걷기 설정으로도 안 됨
+    class Tagged(dict):
+        start = None
+
+    def table(pts, *a, **kw):  # 어느 출발점의 표인지 남긴다
+        t = Tagged(real_table(pts, *a, **kw))
+        t.start = pts["start"]
+        return t
+
+    def day1_fails(cands, ch, *a, **kw):  # 첫 호출 = 1일째 숙소 출발점 → 그 출발점·후보는 어느 걷기 설정으로도 안 됨
+        key = ({c.id for c in cands}, ch.start)
         if not bad:
-            bad.append(cands)
-        return False if cands is bad[0] else real(cands, *a, **kw)
+            bad.append(key)
+        return False if key == bad[0] else real(cands, ch, *a, **kw)
+    monkeypatch.setattr(routing, "choice_table", table)
     monkeypatch.setattr(pipeline, "routable", day1_fails)
     svc = services()
     req = multi_req(seed=5, note="숙소는 난바")
     events = run(req, svc)
     check_days(events, svc, req)
     assert svc.repo.rec_logs[-1]["meta"]["multi"]["start_sources"] == ["auto", "note_lodging", "note_lodging"]
+
+
+def test_lodging_start_is_kept_over_walk_less_keyword_like_single_route(monkeypatch):
+    """문장 숙소 + 걷기 싫어(문장): 걷기 적게로는 숙소에서 루트가 없고 컨트롤 설정(끔)으로는 되면, 단일 루트처럼 걷기 설정을
+    되돌리고 모든 날 숙소 출발점을 지킨다(걷기 설정은 모든 날 하나)."""
+    real_table, real = routing.choice_table, pipeline.routable
+    less = tuple(routing.walking(True))
+
+    class Tagged(dict):
+        walk = None
+
+    def table(pts, stations, *walk, **kw):
+        t = Tagged(real_table(pts, stations, *walk, **kw))
+        t.walk = tuple(walk)
+        return t
+
+    def no_walk_less(cands, ch, *a, **kw):
+        return False if ch.walk == less else real(cands, ch, *a, **kw)
+    monkeypatch.setattr(routing, "choice_table", table)
+    monkeypatch.setattr(pipeline, "routable", no_walk_less)
+    svc = services()
+    req = multi_req(seed=5, note="숙소는 난바, 걷기 싫어")
+    events = run(req, svc)
+    check_days(events, svc, req)
+    rec = svc.repo.rec_logs[-1]
+    assert rec["meta"]["multi"]["start_sources"] == ["note_lodging"] * 3
+    assert all("less_walking" not in d["limits"] for d in rec["result"]["days"])  # 컨트롤 값(끔) 그대로
 
 
 # ---------- 바꾸기 ----------
