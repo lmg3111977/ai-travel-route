@@ -1,20 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, companionFor, formatTripDate } from "../src/conditions";
-
-describe("동행 충돌(D-055, 메인페이지 구현)", () => {
-  it("입력 문장이 있고 동행을 고르지 않았으면 비워 보낸다", () => {
-    expect(companionFor("가족과 천천히", null)).toBeUndefined();
-  });
-  it("사용자가 직접 고른 동행은 문장이 있어도 그대로 보낸다", () => {
-    expect(companionFor("가족과 천천히", "family")).toBe("family");
-    expect(companionFor("가족과 천천히", "solo")).toBe("solo");
-  });
-  it("문장이 없으면(공백뿐 포함) 고르지 않은 동행은 기존 기본값 혼자", () => {
-    expect(companionFor("", null)).toBe("solo");
-    expect(companionFor("   ", null)).toBe("solo");
-    expect(companionFor(null, "couple")).toBe("couple");
-  });
-});
+import { addDays, formatTripDate } from "../src/conditions";
 
 describe("여행 날짜 표시", () => {
   it("YYYY-MM-DD를 'M월 D일 (요일)'로", () => {

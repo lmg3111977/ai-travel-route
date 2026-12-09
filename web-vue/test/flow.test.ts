@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // L4 화면 테스트 최소: 조건 화면 → (가짜 서버 응답) → 결과 화면 한 흐름. 브라우저 없이 happy-dom으로 App 전체를 띄운다.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { mount, type VueWrapper } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import App from "../src/App.vue";
 import StaticMap from "../src/StaticMap.vue";
 
@@ -179,10 +179,10 @@ it("입력 예시 칩은 입력칸만 채운다", async () => {
 });
 
 it.each([
-  ["입력 문장 있고 동행 기본값 그대로 → companion 비움", "가족과 천천히", null, undefined],
+  ["입력 문장 있고 동행을 안 고름 → null", "가족과 천천히", null, null],
   ["직접 고른 동행은 그대로", "가족과 천천히", "family", "family"],
-  ["입력 문장이 없으면 기존 기본값 혼자", "", null, "solo"],
-])("동행 충돌: %s", async (_name, note, pick, expected) => {
+  ["입력 문장도 동행도 없음 → null(D-062, '혼자'로 채우지 않음)", "", null, null],
+])("동행: %s", async (_name, note, pick, expected) => {
   const w = await ready();
   await w.get('[data-testid="note"]').setValue(note);
   if (pick) {
@@ -190,9 +190,24 @@ it.each([
     await w.get(`[data-testid="companion-${pick}"]`).trigger("click");
   }
   await submitAndWait(w);
-  const body = routeBodies[0] as Record<string, unknown>;
-  expect(body.companion).toBe(expected);
-  expect("companion" in body).toBe(expected !== undefined);
+  expect((routeBodies[0] as Record<string, unknown>).companion).toBe(expected);
+});
+
+it("동행: 처음엔 아무 버튼도 안 눌리고 요약에 없으며, 고르면 요약 끝에 붙고 다시 누르면 풀린다", async () => {
+  const w = await ready();
+  expect(row(w, "더 보기").text()).not.toMatch(/혼자|친구|연인|가족/);
+  await row(w, "더 보기").trigger("click");
+  const pressed = () => ["solo", "friends", "couple", "family"]
+    .filter((v) => w.get(`[data-testid="companion-${v}"]`).attributes("aria-pressed") === "true");
+  expect(pressed()).toEqual([]);
+  await w.get('[data-testid="companion-friends"]').trigger("click");
+  expect(pressed()).toEqual(["friends"]);
+  expect(row(w, "더 보기").get(".v").text()).toBe("출발 10:00 · 예산 보통 · 친구");
+  await w.get('[data-testid="companion-friends"]').trigger("click"); // 다시 누르면 풀림
+  expect(pressed()).toEqual([]);
+  expect(row(w, "더 보기").get(".v").text()).toBe("출발 10:00 · 예산 보통 · 기본");
+  await submitAndWait(w);
+  expect((routeBodies[0] as Record<string, unknown>).companion).toBeNull();
 });
 
 /** 오늘(일본 시간) + n일의 YYYY-MM-DD. */
@@ -404,4 +419,140 @@ it("결과가 나오고 묻기 창이 뜨기 전에 [조건 바꾸기]로 나가
   await w.get('[data-testid="back"]').trigger("click");
   await vi.advanceTimersByTimeAsync(5000);
   expect(sessionStorage.getItem("ai-travel:feedback-asked")).toBeNull(); // 아직 묻지 않음 → 다음 결과에서 묻는다
+});
+
+// ── 제출 때 날짜 검사(설계/디자인/screens/메인.md 3절 "제출 때 검사" 수용 기준 ①~⑧) ──
+
+async function openDate(w: VueWrapper) {
+  await row(w, "여행 날짜").trigger("click");
+  return w.findAll('[data-testid="date-seg"] input');
+}
+const invalid = (segs: ReturnType<VueWrapper["findAll"]>) => segs.map((x) => x.attributes("aria-invalid") === "true");
+/** 오늘+n일 중 일이 1~3인 첫 날(한 자리 일 "1"을 쳐도 다음 숫자를 기다리는 날). */
+function singleDigitDay() {
+  for (let n = 2; n < 60; n++) { const d = jstPlus(n); if (+d.slice(8) <= 3) return d; }
+  throw new Error("unreachable");
+}
+
+it("① 연도만 쓰고 [루트 만들기] → 요청·사람 확인 없음, 월·일 안내, 초점 월 칸, 월·일 aria-invalid", async () => {
+  vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+  const execute = vi.fn();
+  vi.stubGlobal("turnstile", { render: () => "w1", remove: () => {}, reset: () => {}, execute });
+  const w = await ready();
+  const segs = await openDate(w);
+  await segs[0].setValue(jstPlus(20).slice(0, 4));
+  await w.get('[data-testid="submit"]').trigger("click");
+  await flushPromises();
+  expect(routeBodies).toHaveLength(0);
+  expect(execute).not.toHaveBeenCalled();
+  expect(w.get('[data-testid="date-error"]').text()).toBe("월·일을 입력해 주세요.");
+  expect(document.activeElement).toBe(segs[1].element);
+  expect(invalid(segs)).toEqual([false, true, true]);
+});
+
+it("⑤ ①에서 월·일을 맞게 채우면 안내·aria-invalid가 사라지고 그 날짜로 골라진다", async () => {
+  const w = await ready();
+  const segs = await openDate(w);
+  const t = jstPlus(20);
+  await segs[0].setValue(t.slice(0, 4));
+  await w.get('[data-testid="submit"]').trigger("click");
+  await segs[1].setValue(t.slice(5, 7));
+  expect(w.get('[data-testid="date-error"]').text()).toBe(""); // 아직 덜 참: 안내를 지운다
+  expect(invalid(segs)).toEqual([false, false, false]);
+  await segs[2].setValue(t.slice(8, 10));
+  expect(w.find('[data-testid="date-seg"]').exists()).toBe(false); // 골라져 다음 질문으로
+  expect(row(w, "여행 날짜").text()).not.toContain("· 기본");
+  await submitAndWait(w);
+  expect((routeBodies[0] as { trip_date: string }).trip_date).toBe(t);
+});
+
+it("② 없는 날짜 → 요청 없음, 안내, 초점 일 칸", async () => {
+  const w = await ready();
+  const segs = await openDate(w);
+  await segs[0].setValue("2027");
+  await segs[1].setValue("02");
+  await segs[2].setValue("30");
+  segs[0].element.focus();
+  await w.get('[data-testid="submit"]').trigger("click");
+  await flushPromises();
+  expect(routeBodies).toHaveLength(0);
+  expect(w.get('[data-testid="date-error"]').text()).toBe("없는 날짜예요. 월과 일을 확인해 주세요.");
+  expect(document.activeElement).toBe(segs[2].element);
+  expect(invalid(segs)).toEqual([false, false, true]);
+});
+
+it("③ 범위 밖 → 요청 없음, 범위 안내, 초점 연도 칸", async () => {
+  const w = await ready();
+  const segs = await openDate(w);
+  await segs[0].setValue("2000");
+  await segs[1].setValue("01");
+  await segs[2].setValue("05");
+  await w.get('[data-testid="submit"]').trigger("click");
+  await flushPromises();
+  expect(routeBodies).toHaveLength(0);
+  expect(w.get('[data-testid="date-error"]').text()).toContain("까지 고를 수 있어요.");
+  expect(document.activeElement).toBe(segs[0].element);
+  expect(invalid(segs)).toEqual([true, false, false]);
+});
+
+it("④ 세 칸 모두 비우고 [루트 만들기] → 그 전에 고른 날짜로 요청", async () => {
+  const w = await ready();
+  await openDate(w);
+  await w.findAll('[data-testid="question"] .opt')[1].trigger("click"); // 모레
+  const dayAfter = jstPlus(2);
+  await openDate(w);
+  await submitAndWait(w);
+  expect((routeBodies[0] as { trip_date: string }).trip_date).toBe(dayAfter);
+});
+
+it("⑦ 일 한 자리에서 [루트 만들기] → 0을 붙여 그 날짜로 요청, 다음 질문은 열지 않음", async () => {
+  vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+  let opts: Record<string, () => void> = {};
+  vi.stubGlobal("turnstile", { render: (_e: unknown, o: typeof opts) => { opts = o; return "w1"; },
+    remove: () => {}, reset: () => {}, execute: () => setTimeout(() => opts["error-callback"](), 0) });
+  const w = await ready();
+  const segs = await openDate(w);
+  const t = singleDigitDay();
+  await segs[0].setValue(t.slice(0, 4));
+  await segs[1].setValue(t.slice(5, 7));
+  await segs[2].setValue(String(+t.slice(8)));
+  await w.get('[data-testid="submit"]').trigger("click");
+  await vi.waitFor(() => expect(w.find('[data-testid="bot-fail"]').exists()).toBe(true)); // 사람 확인까지 갔다(막지 않음)
+  expect((segs[2].element as HTMLInputElement).value).toBe(t.slice(8));
+  expect(w.get('[data-testid="question"] h2').text()).toBe("언제 가나요?"); // 다음 질문을 열지 않음
+  expect(row(w, "기간").text()).toContain("· 기본");
+  expect(w.get('[data-testid="date-error"]').text()).toBe("");
+});
+
+it("⑦ 사람 확인 없이 보내면 0을 붙인 날짜가 요청에 실린다", async () => {
+  const w = await ready();
+  const segs = await openDate(w);
+  const t = singleDigitDay();
+  await segs[0].setValue(t.slice(0, 4));
+  await segs[1].setValue(t.slice(5, 7));
+  await segs[2].setValue(String(+t.slice(8)));
+  await submitAndWait(w);
+  expect((routeBodies[0] as { trip_date: string }).trip_date).toBe(t);
+});
+
+it("⑧ 연도 3자리만 → 요청 없음, 연도 4자리 안내, 초점 연도 칸, 세 칸 모두 aria-invalid", async () => {
+  const w = await ready();
+  const segs = await openDate(w);
+  await segs[0].setValue("202");
+  await w.get('[data-testid="submit"]').trigger("click");
+  await flushPromises();
+  expect(routeBodies).toHaveLength(0);
+  expect(w.get('[data-testid="date-error"]').text()).toBe("연도는 4자리로 입력해 주세요.");
+  expect(document.activeElement).toBe(segs[0].element);
+  expect(invalid(segs)).toEqual([true, true, true]);
+});
+
+it("결과 카드 지도 링크: 보이는 글 '구글 지도', 읽기 이름 '구글 지도에서 열기(새 창)'", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  const link = w.findAll('[data-testid="place-card"]')[0].get('[data-testid="place-map"]');
+  expect(link.attributes("target")).toBe("_blank");
+  expect(link.text()).toBe("구글 지도에서 열기(새 창)"); // textContent = 화면 읽기 이름
+  expect(link.get(".sr").text()).toBe("에서 열기(새 창)");
+  expect(link.text().replace(link.get(".sr").text(), "")).toBe("구글 지도");
 });

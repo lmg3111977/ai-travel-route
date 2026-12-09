@@ -11,7 +11,7 @@ export interface RouteRequest {
   start_time?: string; // HH:MM, 기본 10:00
   start_point: "namba" | "umeda";
   budget: "low" | "mid" | "high";
-  // 메인페이지(D-055): 입력 문장이 있고 동행을 고르지 않았으면 비워 보낸다(conditions.ts companionFor). 비면 서버가 프롬프트 조건에서 뺀다
+  // 메인페이지(D-055·D-062): 동행을 고르지 않았으면 null로 보낸다(입력 문장 유무와 관계없이). 비면 서버가 프롬프트 조건에서 뺀다
   companion?: Companion | null;
   themes: Theme[];
   lesser_known: "low" | "mid" | "high";

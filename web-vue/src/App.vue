@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import {
-  addSeen, applyReplace, clampStartTime, companionFor, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
+  addSeen, applyReplace, clampStartTime, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, LEGAL_DOCS, type LegalPath,
   FEEDBACK_PROMPT_DELAY_MS, feedbackErrorText, markFeedbackAsked, sendFeedback, wasFeedbackAsked,
@@ -40,7 +40,7 @@ type Refusal = { code: ErrorCode; hint: string; cap?: CapKind | null };
 const refusal = ref<Refusal | null>(null); // 스트림 열기 전 거절(403·422·429)
 const token = ref<string | null>(null);
 const busy = ref(false);
-// companion null = 고르지 않음: 입력 문장이 있으면 비워 보내고 없으면 혼자(companionFor, D-055 동행 충돌)
+// companion null = 고르지 않음: 그대로 null로 보냄(D-062, 서버가 프롬프트에서 동행을 뺌)
 const form = ref<ConditionValues>({
   city: "osaka", trip_date: defaultTripDate(), duration: "full", start_time: "10:00", start_point: "namba",
   budget: "mid", companion: null, themes: ["sight", "food"], lesser_known: "mid", note: "",
@@ -302,7 +302,7 @@ async function run(excludeIds: string[] = []) {
   liveMap.value = false; // 새 추천은 늘 정적 지도로 시작하고, 대기 중에는 라이브 지도에 그리지 않는다
   staticFailed.value = false;
   renderer?.clear();
-  const req = { ...form.value, companion: companionFor(form.value.note, form.value.companion), themes: [...form.value.themes],
+  const req = { ...form.value, themes: [...form.value.themes],
     turnstile_token: turnstileToken, exclude_ids: excludeIds };
   const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
   lastStart.value = start;
@@ -549,7 +549,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .intro { margin: var(--space-xs) 0 0; font-size: var(--font-size-md); color: var(--color-muted); }
 .src { font-size: var(--font-size-xs); color: var(--color-muted); }
 .acts { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); margin-top: var(--space-xs); }
-.act { display: inline-flex; align-items: center; padding: var(--space-xxs) 0; border: 0; background: none; font: inherit; font-size: var(--font-size-sm); color: var(--color-route); text-decoration: underline; cursor: pointer; }
+.act { display: inline-flex; align-items: center; white-space: nowrap; padding: var(--space-xxs) 0; border: 0; background: none; font: inherit; font-size: var(--font-size-sm); color: var(--color-route); text-decoration: underline; cursor: pointer; }
 .act:disabled { color: var(--color-muted); cursor: default; }
 /* 카드 상태(D-052 넘겨받음): 호버 = 회색 바탕, 선택 = 파란 테두리 + 정거장 원 채움·선 굵게, 바꾼 곳 = 옅은 파랑 바탕 */
 [data-focus] { cursor: pointer; }
