@@ -14,6 +14,8 @@
 · rec_log에 구글 유래 값 없음. 합계 검사: 같은 조건 반복 Jaccard 평균 ≤0.5, 다른 조건 Jaccard 평균 ≤0.3(A-7: AI 대체가 없는 실행만),
 AI 대체 비율 ≤10%, AI 소개 비율(대체 아닌 실행에서 발췌 있는 장소 중 basis=wikivoyage) ≥50% — 이 셋은 --no-ai면 건너뜀,
 덜 알려진 곳 비율 평균 high ≥ low(둘 중 하나가 없으면 판정 불가 = 실패).
+루트 품질(P0, 판정 없음·기준값만): 장소당 우회 거리(실제 순서 − 같은 장소 최단 순서, 직선 m)·장소당 이동 거리·선 엇갈림·135° 넘게 되돌아간 횟수
+·총 추정 이동·구간 최대 이동(분)·테마 충족률 — 사례별은 cases[].metrics.route, 평균은 route_quality.
 종료 코드 0 = 모두 통과, 1 = 검사 하나라도 미달·호출 상한에 멈춤·심사 못 한 사례 있음·결과에 금지 필드,
 2 = 설정 문제(DB 주소·키 없음, DB 연결 실패, --judge-live를 --live 없이 씀, --live --db인데 --live-embed 없음, 블라인드 두 파일의 사례가 다름).
 LLM 심사(--judge 가짜 결정적 점수 / --judge-live 실제 Claude, --live와 함께만): AI 소개(basis=wikivoyage)마다 1~5점 —
@@ -373,6 +375,71 @@ def case_metrics(run: CaseRun, places: dict[str, PlaceRow]) -> dict:
             "llm_calls": rec["meta"]["llm_calls"], "tokens": rec["tokens"]}
 
 
+def _path_m(pts: list) -> float:
+    return sum(recommend.distance_m(a, b) for a, b in zip(pts, pts[1:]))
+
+
+def _crossings(pts: list) -> int:
+    """경로 선분끼리(이웃 선분 제외) 엇갈린 횟수. 위경도 평면 그대로 판정(아핀 변환이라 교차 여부는 같다)."""
+    def side(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    segs = list(zip(pts, pts[1:]))
+    n = 0
+    for i, j in itertools.combinations(range(len(segs)), 2):
+        if j == i + 1:
+            continue
+        (p, q), (r, s) = segs[i], segs[j]
+        if side(p, q, r) * side(p, q, s) < 0 and side(r, s, p) * side(r, s, q) < 0:
+            n += 1
+    return n
+
+
+def _reversals(pts: list) -> int:
+    """앞 구간에서 135° 넘게 꺾어 되돌아간 횟수(같은 길을 오갔다 오는 경우 — 선이 겹치기만 해 엇갈림으로는 안 잡힘)."""
+    k = math.cos(math.radians(pts[0][0])) if pts else 1.0
+    vec = [((b[1] - a[1]) * k, b[0] - a[0]) for a, b in zip(pts, pts[1:])]
+    n = 0
+    for (x1, y1), (x2, y2) in zip(vec, vec[1:]):
+        n1, n2 = math.hypot(x1, y1), math.hypot(x2, y2)
+        if n1 and n2 and (x1 * x2 + y1 * y2) / (n1 * n2) < math.cos(math.radians(135)):
+            n += 1
+    return n
+
+
+def route_metrics(run: CaseRun, places: dict, city) -> dict | None:
+    """P0 루트 품질(사례 하나). 거리는 직선(m), 이동은 route 이벤트 구간의 추정 분. done이 아니면 None.
+
+    detour_per_place_m = (실제 순서 거리 − 같은 장소의 최단 순서 거리) / 장소 수(ItiNera AM). 최단은 직선 m 기준이고 routing은
+    추정 분(도보·전철) 기준으로 순서를 고르므로, routing이 자기 기준으로 최적이어도 0보다 클 수 있다 · meters_per_place = 실제 거리 / 장소 수
+    · crossings = 경로 선 엇갈림, reversals = 135° 넘게 꺾어 되돌아감(둘이 되돌아감 지표) · travel_min·max_leg_min = 총·구간 최대 이동 · theme_coverage = 맞는 곳이 1곳 이상인 입력 테마 비율
+    """
+    route = _route(run)
+    order = list((run.rec.get("result") or {}).get("order") or [])
+    if run.rec["status"] != "done" or route is None or not order or any(p not in places for p in order):
+        return None
+    s = city.start_points[run.req.start_point]
+    start = (s["lat"], s["lng"])
+    pos = {p: (places[p].lat, places[p].lng) for p in order}
+    line = [start, *(pos[p] for p in order)]
+    path = _path_m(line)
+    best = min(_path_m([start, *(pos[p] for p in perm)]) for perm in itertools.permutations(order))
+    minutes = [leg.minutes for leg in route.legs]
+    themes = {places[p].theme for p in order}
+    return {"detour_per_place_m": round((path - best) / len(order), 1), "meters_per_place": round(path / len(order), 1),
+            "crossings": _crossings(line), "reversals": _reversals(line),
+            "travel_min": sum(minutes), "max_leg_min": max(minutes, default=0),
+            "theme_coverage": round(sum(t in themes for t in run.req.themes) / len(run.req.themes), 3)}
+
+
+ROUTE_KEYS = ("detour_per_place_m", "meters_per_place", "crossings", "reversals", "travel_min", "max_leg_min", "theme_coverage")
+
+
+def route_quality(rows: list[dict]) -> dict:
+    """사례별 루트 품질의 평균(판정 없음, P0 기준값). None인 사례는 뺀다."""
+    ms = [row["metrics"]["route"] for row in rows if row["metrics"].get("route")]
+    return {"cases": len(ms), **{k: round(statistics.mean(m[k] for m in ms), 3) if ms else None for k in ROUTE_KEYS}}
+
+
 def diversity(runs: list[CaseRun]) -> dict:
     """같은 조건(group) 연속 쌍과 조건이 다른 모든 쌍의 picked_ids Jaccard. AI 대체가 없는 done 실행만(A-7)."""
     ok = [r for r in runs if r.rec["status"] == "done" and r.rec["fallback_reason"] is None]
@@ -399,6 +466,7 @@ class Report:
     lesser_known_by_level: dict
     ai_intro_ratio: float | None
     passed: bool
+    route_quality: dict
 
 
 def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *, no_ai: bool) -> Report:
@@ -406,7 +474,7 @@ def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *
     for r in runs:
         checks = check_case(r, places, city)
         rows.append({"name": r.case["name"], "checks": checks, "failed": any(checks.values()),
-                     "metrics": case_metrics(r, places)})
+                     "metrics": {**case_metrics(r, places), "route": route_metrics(r, places, city)}})
     div = diversity(runs)
     agg: dict[str, list[str]] = {"diversity_same": [], "diversity_diff": [], "fallback": [], "ai_intro": [],
                                  "lesser_known": []}
@@ -432,7 +500,7 @@ def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *
     elif lk["high"] < lk["low"]:
         agg["lesser_known"].append(f"덜 알려진 곳 비율 high {lk['high']} < low {lk['low']}")
     passed = bool(runs) and not any(row["failed"] for row in rows) and not any(agg.values())
-    return Report(rows, agg, div, fb, lk, ai_intro, passed)
+    return Report(rows, agg, div, fb, lk, ai_intro, passed, route_quality(rows))
 
 
 def ai_intro_ratio(runs: list[CaseRun], places: dict[str, PlaceRow]) -> float | None:
@@ -618,6 +686,10 @@ def print_report(report: Report, runs: list[CaseRun], labels: dict, budget: Budg
           f"다른 조건 {fmt(d['diff_mean'])} ({d['diff_pairs']}쌍, 기준 ≤{DIFF_MAX})")
     print(f"덜 알려진 곳 비율(lesser_known별 평균): {report.lesser_known_by_level} · "
           f"AI 소개 비율(발췌 있는 곳): {fmt(report.ai_intro_ratio)}")
+    q = report.route_quality
+    print(f"루트 품질(P0, {q['cases']}사례 평균, 판정 없음): 장소당 우회 {fmt(q['detour_per_place_m'], 0)}m · "
+          f"장소당 이동 {fmt(q['meters_per_place'], 0)}m · 선 엇갈림 {fmt(q['crossings'])}회 · 되돌아감 {fmt(q['reversals'])}회 · "
+          f"총 이동 {fmt(q['travel_min'], 1)}분 · 구간 최대 {fmt(q['max_leg_min'], 1)}분 · 테마 충족 {fmt(q['theme_coverage'])}")
     for k, v in report.aggregate.items():
         if v:
             print(f"합계 검사 실패 {k}: {'; '.join(v)}")
@@ -666,7 +738,7 @@ def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Bu
             "max_calls": budget.max_calls, "stopped": stopped, "passed": report.passed and not stopped,
             "aggregate": report.aggregate, "diversity": report.diversity, "fallback_ratio": report.fallback_ratio,
             "lesser_known_by_level": report.lesser_known_by_level, "ai_intro_ratio": report.ai_intro_ratio,
-            "generation_tokens": gen_tokens(runs),
+            "route_quality": report.route_quality, "generation_tokens": gen_tokens(runs),
             **({"judge": {k: v for k, v in judge.items() if k != "scores"}} if judge else {}), "cases": cases}
 
 

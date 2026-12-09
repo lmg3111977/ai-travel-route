@@ -3,6 +3,7 @@
 네트워크·DB 없음(가짜 LLM·가짜 구글·fixture 장소).
 """
 import asyncio
+import itertools
 import json
 import sys
 from pathlib import Path
@@ -468,3 +469,78 @@ def test_no_ai_filter_hides_only_intended_failure():
     other = logging.LogRecord("app.pipeline", logging.ERROR, "", 0, "파이프라인 실패", None,
                               (KeyError, KeyError("k"), None))
     assert eq._hide_no_ai_failure(rec) is False and eq._hide_no_ai_failure(other) is True
+
+
+# ── P0 루트 품질 지표 ───────────────────────────────────────
+
+def _square_route_run(order_coords, themes_of_places, leg_minutes):
+    """시작점 S=(34.00,135.00)과 장소 좌표로 만든 손 계산용 실행 하나."""
+    from types import SimpleNamespace
+    from app.contract import Leg, RouteEvent
+    case = next(c for c in eq.load_cases() if len(c["themes"]) >= 2)
+    req = eq.make_request(case)
+    ids = [f"p{i}" for i in range(len(order_coords))]
+    places = {pid: SimpleNamespace(lat=lat, lng=lng, theme=t)
+              for pid, (lat, lng), t in zip(ids, order_coords, themes_of_places(req.themes))}
+    seq = ["start", *ids]
+    legs = [Leg(from_=a, to=b, mode="walk", minutes=m, meters=1, estimated=True)
+            for a, b, m in zip(seq, seq[1:], leg_minutes)]
+    run = eq.CaseRun(case=case, req=req, events=[RouteEvent(order=ids, legs=legs, timeline=[])],
+                     rec={"status": "done", "result": {"order": ids}})
+    city = SimpleNamespace(start_points={req.start_point: {"lat": 34.00, "lng": 135.00}})
+    return run, places, city
+
+
+def test_route_metrics_by_hand():
+    # S(0,0) → C(1,1) → B(1,0) → A(0,1): 대각선 두 개가 엇갈림 1회. 최단은 S→A→C→B 같은 ㄷ자(3칸)
+    S, A, B, C = (34.00, 135.00), (34.00, 135.01), (34.01, 135.00), (34.01, 135.01)
+    run, places, city = _square_route_run([C, B, A], lambda th: [th[0]] * 3, [5, 12, 7])
+    m = eq.route_metrics(run, places, city)
+    d = eq.recommend.distance_m
+    path = d(S, C) + d(C, B) + d(B, A)
+    opt = min(d(S, x) + d(x, y) + d(y, z) for x, y, z in itertools.permutations([A, B, C]))
+    assert m["crossings"] == 1
+    assert m["meters_per_place"] == pytest.approx(path / 3, abs=1)
+    assert m["detour_per_place_m"] == pytest.approx((path - opt) / 3, abs=1) and m["detour_per_place_m"] > 100
+    assert m["travel_min"] == 24 and m["max_leg_min"] == 12
+    assert m["theme_coverage"] == pytest.approx(1 / len(run.req.themes), abs=1e-3)
+
+
+def test_route_metrics_straight_line_has_no_detour_or_crossing():
+    pts = [(34.00, 135.01), (34.00, 135.02), (34.00, 135.03)]
+    run, places, city = _square_route_run(pts, lambda th: [th[0], th[1], th[0]], [3, 3, 3])
+    m = eq.route_metrics(run, places, city)
+    assert m["crossings"] == 0 and m["reversals"] == 0 and m["detour_per_place_m"] == pytest.approx(0, abs=1)
+    assert m["theme_coverage"] == pytest.approx(2 / len(run.req.themes), abs=1e-3)
+
+
+def test_route_metrics_counts_back_and_forth_on_one_street():
+    # 한 길 위 300m → 100m → 200m: 선이 겹치기만 해 엇갈림 0, 되돌아감 1
+    pts = [(34.00, 135.003), (34.00, 135.001), (34.00, 135.002)]
+    run, places, city = _square_route_run(pts, lambda th: [th[0]] * 3, [4, 3, 2])
+    m = eq.route_metrics(run, places, city)
+    assert m["crossings"] == 0 and m["reversals"] == 2 and m["detour_per_place_m"] > 50
+
+
+def test_route_metrics_none_when_not_done(fake_runs):
+    ctx, runs = fake_runs
+    r = copy_run(runs[0])
+    r.rec["status"] = "error"
+    assert eq.route_metrics(r, ctx.places, ctx.city) is None
+    r2 = copy_run(runs[0])  # 모르는 장소가 섞이면 거리·분이 다른 장소 묶음을 세게 되므로 None
+    r2.rec["result"]["order"] = [*r2.rec["result"]["order"], "pl_unknown"]
+    assert eq.route_metrics(r2, ctx.places, ctx.city) is None
+
+
+def test_route_quality_baseline_in_report_and_file(fake_runs, tmp_path, capsys):
+    ctx, runs = fake_runs
+    report = eq.evaluate(runs, ctx.places, ctx.city, no_ai=False)
+    q = report.route_quality
+    assert q["cases"] == 40
+    for k in eq.ROUTE_KEYS:
+        assert q[k] is not None, k
+    assert 0 < q["theme_coverage"] <= 1 and report.passed  # 지표는 판정에 넣지 않는다
+    assert eq.main(["--out-dir", str(tmp_path), "--out", "q"]) == 0
+    assert "루트 품질" in capsys.readouterr().out
+    data = json.loads((tmp_path / "q.json").read_text(encoding="utf-8"))
+    assert data["route_quality"]["cases"] == 40 and "route" in data["cases"][0]["metrics"]
