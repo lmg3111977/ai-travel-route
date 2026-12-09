@@ -6,8 +6,8 @@
 
 반영 모드는 매일 작업과 같은 app.jobs.run_daily를 그대로 부른다(구글 카운터 google:place·job:refresh 하루 --limit건,
   캐시 없는 활성 장소 먼저·추천에 쓰는 장소만 재조회·30일 넘은 행은 못 받으면 삭제·404는 캐시 삭제). 그래서 매일 작업처럼
-  내 지도 핀 30일 NULL·오래된 rate_limit 정리·30일 넘은 rec_log 삭제도 같이 한다. GOOGLE_MAPS_SERVER_KEY가 없으면
-  재조회 없이 stopped=no_locator.
+  내 지도 핀 30일 NULL·폐업 신고 장소 영업 확인(D-068)·오래된 rate_limit 정리·30일 넘은 rec_log 삭제도 같이 한다.
+  GOOGLE_MAPS_SERVER_KEY가 없으면 재조회·영업 확인 없이 stopped=no_locator·status_stopped=no_checker(실패로 끝남).
 mymaps_row: retrieved_at + 30일이 지나면 lat·lng를 NULL(검색 전이라도). KML 원본 삭제 기한도 출력한다(A-12, 파일은 지우지 않음).
 끝 기준 "핀 좌표가 DB에 남지 않음·재적재로 되살아나지 않음"을 PASS/FAIL로 출력한다.
 매일 도는 작업은 S5부터 app/jobs.py(POST /internal/jobs/daily)이고 이 스크립트는 손으로 돌리는 검사용이다.
@@ -21,6 +21,7 @@ from ingest_common import BACKEND, env_value, print_stats
 
 # 대상 계산·SQL·반영은 매일 작업(app/jobs.py, S5 Cloud Scheduler)과 같이 쓴다
 from app import guard, jobs
+from app.status import GooglePlaceStatus
 from app.jobs import JOB_CACHE_SQL, MAX_DAYS, MISSING_SQL, REFRESH_AFTER_DAYS, refresh_queue, refresh_targets  # noqa: F401
 DEFAULT_LIMIT = jobs.JOB_REFRESH_LIMIT
 SAMPLE = BACKEND / "tests" / "fixtures" / "s2b_sample.json"
@@ -52,9 +53,14 @@ def end_checks(s):
     ]
 
 
-def apply(store, locator, limiter, place_cap, limit=jobs.JOB_REFRESH_LIMIT) -> dict:
-    """반영 모드: 매일 작업(run_daily)을 한 번 돌리고 그 결과를 그대로 돌려준다."""
-    return asyncio.run(jobs.run_daily(store, locator, limiter, place_cap=place_cap, limit=limit))
+def apply(store, locator, limiter, place_cap, limit=jobs.JOB_REFRESH_LIMIT, checker=None) -> dict:
+    """반영 모드: 매일 작업(run_daily)을 한 번 돌리고 그 결과를 그대로 돌려준다(폐업 신고 영업 확인 포함, D-068)."""
+    return asyncio.run(jobs.run_daily(store, locator, limiter, place_cap=place_cap, limit=limit, checker=checker))
+
+
+def failed(result: dict) -> bool:
+    """키가 없어 재조회·영업 확인을 못 한 것도 실패다(확인 없이 rec_log만 정리되면 폐업 신고가 사라짐)."""
+    return jobs.needs_attention(result) or result["stopped"] == "no_locator" or result.get("status_stopped") == "no_checker"
 
 
 def _optional_env(name: str) -> str:
@@ -148,22 +154,22 @@ def main(argv=None):
         print_plan(t, missing, pin_expiry_targets(rows, now), args.limit)
         if kml_deadline:
             print(f"[expire] data/*.kml 원본 삭제 기한(A-12): {kml_deadline:%Y-%m-%d} (파일은 직접 지움)")
-        failed = False
+        bad = False
         if not args.dry_run:
             url, key = database_url(), _optional_env("GOOGLE_MAPS_SERVER_KEY")
             place_cap = guard._int_env({"GOOGLE_PLACE_DAILY_CAP": _optional_env("GOOGLE_PLACE_DAILY_CAP")},
                                        "GOOGLE_PLACE_DAILY_CAP", guard.DEFAULT_GOOGLE_PLACE_CAP)
             result = apply(jobs.DbJobStore(url), jobs.GoogleLocator(key) if key else None, guard.DbLimiter(url),
-                           place_cap, args.limit)
+                           place_cap, args.limit, checker=GooglePlaceStatus(key) if key else None)
             print_stats("expire 결과", result)
-            failed = jobs.needs_attention(result) or result["stopped"] == "no_locator"
+            bad = failed(result)
         with conn.cursor() as cur:
             stats = dict(zip(STAT_KEYS, cur.execute(STATS_SQL).fetchone()))
     lines = end_checks(stats)
     for line in lines:
         print(f"  {line}")
-    if any(line.startswith("FAIL") for line in lines) or failed:
-        raise SystemExit(1)  # 실패로 보이게(구글 오류·키 없음·재조회 못 해 지운 행·캐시 없는 활성 장소 포함)
+    if any(line.startswith("FAIL") for line in lines) or bad:
+        raise SystemExit(1)  # 실패로 보이게(구글 오류·키 없음·재조회 못 해 지운 행·캐시 없는 활성 장소·잃는 신고 포함)
 
 if __name__ == "__main__":
     main()

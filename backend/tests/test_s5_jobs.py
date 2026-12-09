@@ -455,8 +455,8 @@ class FakeChecker:
         return self.statuses.get(gid, "OPERATIONAL")
 
 
-def target(pid, gid, recheck=False):
-    return {"place_id": pid, "google_place_id": gid, "recheck": recheck}
+def target(pid, gid, recheck=False, rec_at=None):
+    return {"place_id": pid, "google_place_id": gid, "recheck": recheck, "rec_at": rec_at}
 
 
 def test_reported_places_are_checked_and_recorded_without_google_values():
@@ -601,3 +601,34 @@ def test_job_endpoint_logs_review_list_even_on_200(caplog, monkeypatch):
         main.app.dependency_overrides.pop(main.get_job_deps, None)
     assert r.status_code == 200
     assert any("daily_job_review" in m.getMessage() and "pl_gone" in m.getMessage() for m in caplog.records)
+
+
+def test_unchecked_report_that_purge_deletes_today_is_counted_lost_and_fails_job():
+    """확인 못 한 첫 신고 중 오늘 rec_log 정리로 지워질 것(추천 기록이 30일 넘음)은 status_lost로 세고 502."""
+    old = NOW - timedelta(days=jobs.REC_LOG_KEEP_DAYS, hours=1)
+    store = StatusStore([target("pl_a", "ga", rec_at=NOW - timedelta(days=2)), target("pl_old", "go", rec_at=old),
+                         target("pl_new", "gn", rec_at=NOW - timedelta(days=3)), target("pl_t", "gt", recheck=True)])
+    out = run(store, None, place_cap=150, checker=FakeChecker(), status_limit=1)
+    assert store.checks == [("pl_a", "kept", None)] and out["status_stopped"] == "job_limit"
+    assert out["status_lost"] == ["pl_old"]                 # pl_old만(pl_new는 내일 다시, 재확인은 신고와 무관)
+    assert jobs.needs_attention(out)
+
+
+def test_nothing_lost_when_all_checked():
+    store = StatusStore([target("pl_a", "ga", rec_at=NOW - timedelta(days=31))])
+    out = run(store, None, place_cap=150, checker=FakeChecker())
+    assert out["status_lost"] == [] and not jobs.needs_attention(out)
+
+
+def test_status_step_has_its_own_time_share(monkeypatch):
+    """영업 확인은 시간 몫(JOB_STATUS_BUDGET_S)만 쓰고 나머지는 위치 재조회에 남긴다."""
+    monkeypatch.setattr(jobs, "JOB_STATUS_BUDGET_S", 0)
+    store = StatusStore([target("pl_a", "ga")], cache_rows=cache(n_due=1, n_fresh=0))
+    out = run(store, FakeLocator(), place_cap=150, checker=FakeChecker())
+    assert out["status_stopped"] == "time_budget" and store.checks == []
+    assert out["refreshed"] == 1                            # 재조회는 전체 예산으로 돈다
+
+
+def test_recheck_only_for_hidden_places():
+    sql = " ".join(jobs.REPORT_TARGETS_SQL.split())
+    assert "COALESCE(c.outcome = 'hidden_temp' AND NOT p.active, false) AS recheck" in sql

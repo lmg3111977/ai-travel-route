@@ -136,3 +136,28 @@ def test_plan_counts_same_queue_as_daily_job(capsys):
     assert "Place Details Essentials 3(최대" in out
     ec.print_plan(t, ["M1", "M2"], [], limit=2)
     assert "Place Details Essentials 2(최대" in capsys.readouterr().out
+
+
+def test_apply_checks_reported_places_like_daily_job():
+    """반영 모드도 매일 작업처럼 신고 장소 영업 확인을 한다(확인 없이 rec_log만 정리하면 신고가 사라짐)."""
+    class Store(FakeStore):
+        checks = []
+
+        def report_targets(self):
+            return [{"place_id": "pl_a", "google_place_id": "ga", "recheck": False, "rec_at": None}]
+
+        def save_check(self, place_id, outcome, active):
+            self.checks.append((place_id, outcome, active))
+
+    class Checker:
+        async def check(self, gid):
+            return "CLOSED_PERMANENTLY"
+
+    store = Store([])
+    out = ec.apply(store, None, guard.MemoryLimiter(), place_cap=150, checker=Checker())
+    assert store.checks == [("pl_a", "deactivated", False)] and out["status_checked"] == 1
+
+
+def test_apply_without_checker_is_failure():
+    assert ec.failed({"stopped": None, "overdue_dropped": 0, "missing_left": 0, "status_stopped": "no_checker"})
+    assert not ec.failed({"stopped": None, "overdue_dropped": 0, "missing_left": 0, "status_stopped": None})

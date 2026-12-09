@@ -41,6 +41,7 @@ JOB_BUDGET_S = 90.0      # [제안] 재조회 전체 시간 예산(Scheduler att
 RATE_LIMIT_KEEP_DAYS = 2
 JOB_STATUS_LIMIT = 20    # [제안] D-068 하루 영업 확인 상한(신고 장소). 한 달 호출은 활성 장소 수 이하(30일 재확인 없음)
 JOB_STATUS_KEY = "job:status"
+JOB_STATUS_BUDGET_S = 30.0  # [제안] 영업 확인 시간 몫(JOB_BUDGET_S 안). 나머지는 위치 재조회에 남긴다
 CHECK_AGAIN_DAYS = 30    # [조정] D-068 확인 뒤 같은 장소를 다시 확인하지 않는 기간·임시 휴업 재확인 시점(SQL의 30 days와 같게)
 REC_LOG_KEEP_DAYS = 30   # D-057 민규 결정(최소 24시간 — 바꾸기 R2b — 이고 R4 집계 기간 이상)
 
@@ -85,7 +86,10 @@ WHERE NOT c.reported_again AND EXISTS (
 # 확인할 장소 — 활성이고 (확인한 적 없는데 폐업 신고 있음 | 확인 뒤 다시 신고됐고 30일 지남),
 # 그리고 임시 휴업으로 숨긴 지 30일 넘은 장소. 병합된 장소는 빼고, 오래 기다린 것부터.
 REPORT_TARGETS_SQL = """
-SELECT p.id, p.google_place_id, COALESCE(c.outcome = 'hidden_temp', false) AS recheck
+SELECT p.id, p.google_place_id, COALESCE(c.outcome = 'hidden_temp' AND NOT p.active, false) AS recheck,
+       CASE WHEN c.place_id IS NULL THEN (  -- 첫 신고: rec_log 정리로 신고가 지워지는 시점(가장 늦은 추천 기록)
+           SELECT max(l.created_at) FROM feedback f JOIN rec_log l ON l.id = f.rec_id
+           WHERE f.place_id = p.id AND f.kind = 'report' AND f.reason = 'closed') END AS rec_at
 FROM place p LEFT JOIN place_check c ON c.place_id = p.id
 WHERE p.merged_into IS NULL AND (
     (p.active AND c.place_id IS NULL AND EXISTS (
@@ -196,7 +200,8 @@ class DbJobStore:
     def report_targets(self) -> list[dict]:
         with self._connect() as conn:  # 표시를 먼저 남기고 대상을 읽는다(한 트랜잭션)
             conn.execute(MARK_REPORTED_SQL)
-            return [{"place_id": p, "google_place_id": g, "recheck": r} for p, g, r in conn.execute(REPORT_TARGETS_SQL)]
+            return [{"place_id": p, "google_place_id": g, "recheck": r, "rec_at": a}
+                    for p, g, r, a in conn.execute(REPORT_TARGETS_SQL)]
 
     def save_check(self, place_id, outcome, active) -> None:
         with self._connect() as conn:  # 기록과 활성 바꾸기를 한 트랜잭션으로
@@ -219,7 +224,7 @@ def refresh_queue(targets, missing):
 def needs_attention(result: dict) -> bool:
     """Cloud Scheduler가 실패로 봐야 하는 결과: 구글 오류(위치·영업 확인), 재조회 못 해 지운 30일 초과 행, 남은 캐시 없는 활성 장소."""
     return (result["stopped"] == "google_error" or result.get("status_stopped") == "google_error"
-            or result["overdue_dropped"] > 0 or result["missing_left"] > 0)
+            or result.get("status_lost") or result["overdue_dropped"] > 0 or result["missing_left"] > 0)
 
 
 def check_outcome(status: str, recheck: bool) -> tuple[str, bool | None, bool]:
@@ -238,19 +243,23 @@ def check_outcome(status: str, recheck: bool) -> tuple[str, bool | None, bool]:
 
 
 async def check_reported(store: JobStore, checker, limiter: guard.Limiter, day, *, place_cap: int, limit: int,
-                         deadline: float) -> dict:
-    """4번 단계(D-068). 대상을 읽고 한 곳씩 카운터를 잡아 확인·기록한다(건별 저장)."""
+                         deadline: float, purge_before: datetime) -> dict:
+    """4번 단계(D-068). 대상을 읽고 한 곳씩 카운터를 잡아 확인·기록한다(건별 저장).
+    다 못 본 첫 신고 중 오늘 rec_log 정리(purge_before)로 지워질 것은 status_lost로 센다(502, 신고가 사라지므로)."""
     t = asyncio.to_thread
     out = {"status_checked": 0, "status_changed": [], "status_review": [], "status_stopped": None,
-           "status_error_place": None}
+           "status_error_place": None, "status_lost": []}
     if checker is None:
         out["status_stopped"] = "no_checker"  # GOOGLE_MODE가 live가 아님
         return out
-    for tg in await t(store.report_targets):
+    targets = await t(store.report_targets)
+    done = 0
+    for tg in targets:
         pid, gid = tg["place_id"], tg["google_place_id"]
         if not gid:
             await t(store.save_check, pid, "no_google_id", None)
             out["status_review"].append(pid)
+            done += 1
             continue
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -275,12 +284,15 @@ async def check_reported(store: JobStore, checker, limiter: guard.Limiter, day, 
         out["status_checked"] += 1
         outcome, active, review = check_outcome(status, tg["recheck"])
         await t(store.save_check, pid, outcome, active)
+        done += 1
         if review:
             out["status_review"].append(pid)
         elif active is True:
             out["status_changed"].append({"place_id": pid, "outcome": "reactivated"})
         elif outcome == "deactivated" or (active is False and not tg["recheck"]):
             out["status_changed"].append({"place_id": pid, "outcome": outcome})
+    # 신고 행은 이번 정리로 지워져 자동 재확인이 안 되므로 장소 id를 남긴다(사람이 확인)
+    out["status_lost"] = [tg["place_id"] for tg in targets[done:] if tg.get("rec_at") and tg["rec_at"] < purge_before]
     if out["status_changed"]:
         log.info("영업 확인으로 바꾼 장소: %s", out["status_changed"])  # 되돌리기용 목록
     return out
@@ -300,7 +312,8 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     day = guard.la_day_start(now)
     # 영업 확인(하루 최대 20건)을 위치 재조회보다 먼저: 재조회가 시간 예산을 다 써도 신고 확인이 밀리지 않게
     status = await check_reported(store, checker, limiter, day, place_cap=place_cap, limit=status_limit,
-                                  deadline=deadline)
+                                  deadline=min(deadline, time.monotonic() + JOB_STATUS_BUDGET_S),
+                                  purge_before=now - timedelta(days=REC_LOG_KEEP_DAYS))
     refreshed, deletes = set(), []
     stopped = "no_locator" if queue and not locator else None  # GOOGLE_MODE가 live가 아님
     for gid in queue if locator else []:
