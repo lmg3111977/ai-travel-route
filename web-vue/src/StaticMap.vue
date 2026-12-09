@@ -81,7 +81,9 @@ function onDbl(e: MouseEvent) {
 function unscroll() { frame.value!.scrollTop = 0; frame.value!.scrollLeft = 0; }
 function onPinFocus(e: FocusEvent) {
   unscroll();
-  const f = frame.value!.getBoundingClientRect(), p = (e.currentTarget as Element).getBoundingClientRect();
+  const pin = e.currentTarget as Element;
+  if (!pin.matches(":focus-visible")) return; // 마우스로 누른 초점은 보던 확대·위치를 그대로 둔다
+  const f = frame.value!.getBoundingClientRect(), p = pin.getBoundingClientRect();
   if (p.left < f.left || p.right > f.right || p.top < f.top || p.bottom > f.bottom) setView({ ...INITIAL_VIEW }, true);
 }
 function step(factor: number) { // +/− 버튼: 틀 가운데 기준
