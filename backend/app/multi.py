@@ -254,8 +254,11 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
             prepare(d, auto, "auto")
             continue
         prepare(d, noted[0], noted[1])
-        ch = routing.choice_table(d.pts, stations[d.city.code], *routing.walking(st.less_walking))
-        if not d.must and not pipeline.routable(d.cands, ch, stage):  # 숙소·출발지에서 먼 무리: 그날만 자동 출발점
+        # 숙소·출발지에서 먼 무리: 그날만 자동 출발점. 걷기 적게(문장)로만 안 되면 아래 rechoose가 컨트롤 값으로 되돌리므로
+        # 두 설정 중 하나라도 되면 문장 출발점을 지킨다
+        if not d.must and not any(
+                pipeline.routable(d.cands, routing.choice_table(d.pts, stations[d.city.code], *routing.walking(lw)),
+                                  stage) for lw in dict.fromkeys((st.less_walking, control.less_walking))):
             prepare(d, auto, "auto")
     st.candidate_ids = [c.id for d in days for c in d.cands]
     st.relaxed = list(dict.fromkeys(x for d in days for x in d.relaxed))
@@ -323,6 +326,8 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
                 d.relaxed += [x for x in r.relaxed if x not in d.relaxed]
                 for pid in d.order:
                     emit(pipeline._place_event(pipeline.Pick(rows[pid], None), day=d.day))
+            if n == 0:  # 첫 호출의 소개 스트림을 기다리지 않고 둘째 호출이 정하게
+                first_decided.set()
 
         try:
             user = llm.build_user_prompt([pipeline._candidate(a, r) for a, r in zip(llm.MULTI_ALIASES, cands)],
@@ -335,7 +340,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
                     await set_less_walking(None)
                 await decide(pipeline.rank_scores(cands))  # 대체 결과의 소개는 템플릿(정본 4번)
             return s
-        finally:
+        finally:  # 첫 호출이 정하지 못하고 끝나도(오류·취소) 둘째가 영영 기다리지 않게
             if n == 0:
                 first_decided.set()
 

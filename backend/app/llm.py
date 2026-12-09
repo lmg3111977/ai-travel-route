@@ -10,6 +10,7 @@
   PS 전과 같다(형식 캐시 그대로).
 """
 import asyncio
+import contextvars
 import itertools
 import json
 import os
@@ -354,6 +355,11 @@ class PromptFakeLLM:
         self.last_stop_reason = "end_turn"
 
 
+# 지금 채점 시도의 사용량을 받을 dict(pipeline._score가 시도마다 넣는다, 태스크마다 따로). P5 여러 날 채점 호출 둘이 동시에
+# 돌면 인스턴스 속성 last_usage는 다른 호출 값으로 덮일 수 있다
+USAGE_SINK: contextvars.ContextVar[dict | None] = contextvars.ContextVar("llm_usage_sink", default=None)
+
+
 class AnthropicLLM:
     """실제 Claude 호출. 유료라 민규 승인 후에만 쓴다(LLM_MODE=live)."""
 
@@ -368,8 +374,14 @@ class AnthropicLLM:
         self.last_usage_partial = False  # True = 스트림이 중간에 끊겨 그때까지 받은 사용량만
         self.last_stop_reason: str | None = None
 
+    def _record(self, usage: dict | None, partial: bool) -> None:
+        self.last_usage, self.last_usage_partial = usage, partial
+        sink = USAGE_SINK.get()
+        if sink is not None:
+            sink.update(usage=usage, partial=partial)
+
     async def stream(self, model: ModelConfig, system: str, user: str) -> AsyncIterator[str]:
-        self.last_usage, self.last_usage_partial = None, False  # 스트림 전에 실패해도 앞 요청 값이 남지 않게
+        self._record(None, False)  # 스트림 전에 실패해도 앞 요청 값이 남지 않게
         kwargs = {}
         if model.thinking is not None:
             kwargs["thinking"] = model.thinking
@@ -390,13 +402,10 @@ class AnthropicLLM:
             except BaseException:  # 시간 초과·끊김(취소·aclose 포함): 받은 데까지의 사용량을 남긴다
                 snap = getattr(stream, "current_message_snapshot", None)
                 usage = getattr(snap, "usage", None)
-                self.last_usage = ({"input_tokens": usage.input_tokens or 0, "output_tokens": usage.output_tokens or 0}
-                                   if usage else None)
-                self.last_usage_partial = True
+                self._record({"input_tokens": usage.input_tokens or 0, "output_tokens": usage.output_tokens or 0}
+                             if usage else None, True)
                 raise
-        self.last_usage = {"input_tokens": final.usage.input_tokens,
-                           "output_tokens": final.usage.output_tokens}
-        self.last_usage_partial = False
+        self._record({"input_tokens": final.usage.input_tokens, "output_tokens": final.usage.output_tokens}, False)
         self.last_stop_reason = final.stop_reason
 
 

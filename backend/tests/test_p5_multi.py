@@ -219,6 +219,28 @@ def test_seven_days_with_many_candidates_takes_two_scoring_calls():
     assert all(len(llm.MULTI_ALIASES) >= u.count('{"alias"') for u in svc.llm.users)
 
 
+def test_concurrent_scoring_calls_count_each_calls_tokens_once():
+    """7일 두 채점 호출이 동시에 돌아도 호출마다 자기 사용량만 더한다(인스턴스 속성은 서로 덮어씀, USAGE_SINK는 따로)."""
+    class UsageLLM(CountingLLM):
+        def __init__(self) -> None:
+            super().__init__()
+            self.chunk_delay = 0.001
+
+        async def stream(self, model, system, user):
+            async for c in super().stream(model, system, user):
+                await asyncio.sleep(self.chunk_delay)  # 두 호출이 번갈아 돌게
+                yield c
+            usage = {"input_tokens": len(user), "output_tokens": 1}
+            self.last_usage = {"input_tokens": 10**6, "output_tokens": 10**6}  # 다른 호출 값으로 덮인 셈
+            llm.USAGE_SINK.get().update(usage=usage, partial=False)
+
+    svc = services(repo=BigRepo(), the_llm=UsageLLM())
+    req = multi_req(days=7, seed=3)
+    rec = check_days(run(req, svc), svc, req)
+    assert svc.llm.calls == 2
+    assert rec["tokens"] == {"input_tokens": sum(len(u) for u in svc.llm.users), "output_tokens": 2}
+
+
 def test_multi_schema_uses_fifty_aliases_and_single_keeps_twenty():
     single, multi_s = llm.output_schema(), llm.output_schema(multi=True)
     assert single["properties"]["scores"]["items"]["properties"]["alias"]["enum"] == llm.ALIASES

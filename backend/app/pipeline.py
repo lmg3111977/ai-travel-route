@@ -160,8 +160,8 @@ def route_for(cands: list[PlaceRow], scores: dict[str, float], choices: routing.
     """후보 점수(id → 0~10)로 묶음·순서를 고른다. 테마 = 장소의 카테고리(고른 카테고리마다 가장 맞는 곳을 센다).
     P2: 한 번 이동 상한 안에서. 상한 안 루트가 없으면 상한 × LEG_CAP_RELAX → 장소 수 하한 MIN_PLACES(축소 목록 →
     후보 전체 3곳) 순으로 푼다. 끝까지 없으면 NotEnoughCandidates(routable로 미리 막는다).
-    P4: 묶음은 꼭 갈 곳(must_ids)을 모두 포함한다. 위 완화로도 안 되면 꼭 갈 곳을 둔 채 상한 없이(방문 수는 그대로) 고르고
-    relaxed에 leg_cap을 남긴다(D-065: 이동 상한·방문 수를 넘쳐도 빼지 않음)."""
+    P4: 묶음은 꼭 갈 곳(must_ids)을 모두 포함한다. 위 완화로도 안 되면 꼭 갈 곳을 둔 채 상한 없이(방문 수 그대로 → 안 되면
+    하한 MIN_PLACES까지) 고르고 relaxed에 leg_cap(줄였으면 count도)을 남긴다(D-065: 이동 상한·방문 수를 넘쳐도 빼지 않음)."""
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in cands}
     ids = [r.id for r in cands]
     wide = stage.leg_cap * recommend.LEG_CAP_RELAX
@@ -230,8 +230,11 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
         errors: list[str] = ["json: 점수 배열이 닫히지 않음"]
         finished = False
         hints_seen = False
+        sink: dict = {}  # 이 시도의 사용량(여러 날 채점 호출이 동시에 돌아도 LLM 인스턴스 속성처럼 섞이지 않게)
+        sink_token = llm.USAGE_SINK.set(sink)
+        stream = svc.llm.stream(svc.model, system, user)
         try:
-            async for chunk in svc.llm.stream(svc.model, system, user):
+            async for chunk in stream:
                 items += parser.feed(chunk)
                 # PS: 루트를 정하기 전에 온 hints만 쓴다
                 if parser.obj is not None and on_hints is not None and not hints_seen and not decided:
@@ -247,11 +250,15 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
             finished = True
         finally:
             # 끊긴 시도(시간 초과·공급자 오류)는 과금 토큰을 다 못 셀 수 있다 → tokens_partial로 표시하고,
-            # LLM이 끊긴 데까지의 사용량을 남겼으면(last_usage_partial) 그만큼은 더한다
+            # LLM이 끊긴 데까지의 사용량을 남겼으면(partial) 그만큼은 더한다. 스트림을 여기서 닫아야 끊긴 데까지의 값이 남는다
+            await stream.aclose()
+            llm.USAGE_SINK.reset(sink_token)
             if not finished:
                 st.tokens_partial = True
-            if finished or getattr(svc.llm, "last_usage_partial", False):
-                usage = getattr(svc.llm, "last_usage", None) or {}
+            usage, partial = ((sink["usage"], sink["partial"]) if sink else  # 가짜 LLM은 인스턴스 속성만
+                              (getattr(svc.llm, "last_usage", None), getattr(svc.llm, "last_usage_partial", False)))
+            if finished or partial:
+                usage = usage or {}
                 for k in st.tokens:
                     st.tokens[k] += usage.get(k, 0)
             if decided:  # 끊겨도 받은 데까지의 소개는 쓴다
