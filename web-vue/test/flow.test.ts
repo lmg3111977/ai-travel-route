@@ -1225,3 +1225,20 @@ it("메인 화면 바닥 링크도 팝업으로 연다(대기 화면도 같은 �
   expect(dlg.attributes("aria-label")).toBe("이용약관");
   expect(w.find('[data-testid="submit"]').exists()).toBe(true); // 조건 화면 그대로
 });
+
+it("추천 범위 지도: 권역 목록의 포함 값을 바꾸면 칠한 곳과 글이 함께 바뀐다", async () => {
+  const { default: CoverageMap } = await import("../src/CoverageMap.vue");
+  const { COVERAGE_REGIONS } = await import("@ai-travel/core");
+  const painted = (w: VueWrapper) => w.findAll(".cov-region.on").map((p) => p.attributes("data-region"));
+  const all = mount(CoverageMap);
+  expect(all.findAll(".cov-region")).toHaveLength(8);
+  expect(all.findAll(".cov-region").every((p) => (p.attributes("d") ?? "").startsWith("M"))).toBe(true); // 모든 권역에 그림이 있음
+  expect(painted(all)).toHaveLength(8);
+  expect(all.find("summary").text()).toContain("추천 범위: 간사이 등 8개 권역");
+  const one = mount(CoverageMap, { props: { regions: COVERAGE_REGIONS.map((r) => ({ ...r, included: r.id === "kansai" })) } });
+  expect(painted(one)).toEqual(["kansai"]);
+  expect(one.find("summary").text()).toContain("추천 범위: 간사이");
+  expect(one.get("[data-testid=coverage-detail]").text()).toContain("범위 밖: 홋카이도");
+  expect(one.get("svg").attributes("aria-labelledby")).toBe("cov-detail"); // 그림은 글과 같은 내용으로 읽힘
+  all.unmount(); one.unmount();
+});

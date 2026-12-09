@@ -5,6 +5,7 @@ import {
   type City, type Companion, type ConditionValues, type Theme,
 } from "@ai-travel/core";
 import DateSegments from "./DateSegments.vue";
+import CoverageMap from "./CoverageMap.vue";
 
 // 메인(조건) 화면 — 시안 v5·설계/디자인/screens/메인.md. 맨 위 제목 + 자연어 입력칸(note, D-055), 조건 줄 6개는
 // 처음에 기본값으로 접혀 있고(D-055) 누른 줄만 그 자리에서 큰 질문으로 열린다(D-054). 고르면 아직 기본값인 다음 줄이 열린다.
@@ -231,5 +232,6 @@ function onFormEnter(e: KeyboardEvent) {
     <slot name="check" />
     <button ref="make" class="primary" type="submit" :disabled="!canSubmit" data-testid="submit">
       {{ submitting ? "루트 만드는 중…" : "루트 만들기" }}</button>
+    <CoverageMap />
   </form>
 </template>
