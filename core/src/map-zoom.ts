@@ -46,15 +46,17 @@ export function fitBox(b: { x0: number; y0: number; x1: number; y1: number }, w:
 }
 
 /**
- * 시점 from → to로 옮길 때 지나갈 보기들(M4). 두 보기가 비추는 곳이 겹치지 않을 만큼 멀면(확대한 A → 먼 B)
- * 둘 다 들어오는 보기를 가운데에 끼워 "물러났다 들어가기"로 현재 위치를 잃지 않게 한다. w·h = 틀 크기(px).
+ * 상세 지도의 장소 카드 동작(`panTo` + `setZoom(max(현재, 16))`)과 같은 보기: 이미지 좌표 pt를 틀 가운데에 두고,
+ * 구글 줌 minZoom(기본 16)에 해당하는 배율 이상으로(지금 더 크면 그대로, 1~4배로 묶음).
+ * 이미지는 구글 줌 imgZoom으로 받은 imgSize 한 변이 틀 짧은 변(side)에 맞춰 보이므로 배율 s = 구글 줌 imgZoom + log2(s × side / imgSize).
  */
-export function flyPath(from: ZoomView, to: ZoomView, w: number, h: number): ZoomView[] {
-  const area = (v: ZoomView) => ({ x0: -v.x / v.scale, y0: -v.y / v.scale, x1: (w - v.x) / v.scale, y1: (h - v.y) / v.scale });
-  const a = area(from), b = area(to);
-  const x0 = Math.min(a.x0, b.x0), y0 = Math.min(a.y0, b.y0), x1 = Math.max(a.x1, b.x1), y1 = Math.max(a.y1, b.y1);
-  const low = Math.min(from.scale, to.scale);
-  const scale = Math.max(MIN_ZOOM, Math.min(low, w / (x1 - x0), h / (y1 - y0)));
-  if (scale > low * 0.9) return [from, to]; // 거의 겹침: 곧장
-  return [from, { scale, x: w / 2 - scale * (x0 + x1) / 2, y: h / 2 - scale * (y0 + y1) / 2 }, to];
+export function zoomToward(pt: Point, cur: ZoomView, w: number, h: number, imgSize: number, imgZoom: number, minZoom = 16): ZoomView {
+  const side = Math.min(w, h), k = side / imgSize;
+  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, cur.scale, 2 ** (minZoom - imgZoom) / k));
+  const cx = (w - side) / 2 + k * pt.x, cy = (h - side) / 2 + k * pt.y;
+  return { scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy };
 }
+
+/** 배율 scale이 상세 지도(구글 지도)의 몇 줌에 해당하는지. */
+export const googleZoomOf = (scale: number, w: number, h: number, imgSize: number, imgZoom: number) =>
+  imgZoom + Math.log2((scale * Math.min(w, h)) / imgSize);

@@ -41,8 +41,8 @@ export const space = { xxs: "2px", xs: "4px", sm: "8px", md: "12px", lg: "16px",
 export const radius = { sm: "4px", md: "8px", lg: "12px", pill: "999px" } as const;
 /** 고정 크기: 터치 영역 44px, 데스크톱 시간표 칸 400px, 타임라인 시각 칸·노선 칸, 메인·대기 가운데 열 640px(D-059 ⑥). */
 export const size = { touch: "44px", panel: "400px", rail: "32px", line: "4px", col: "640px" } as const;
-/** 움직임(M4): 카드·지도 번호·위치 초기화로 정적 지도 시점이 바뀔 때. 손으로 끌기·휠·핀치는 즉시. 600ms는 [제안]. */
-export const motion = { focus: "600ms", easing: "ease-in-out" } as const;
+/** 움직임(M4): 카드·지도 번호·위치 초기화로 정적 지도 시점이 바뀔 때. 손으로 끌기·휠·핀치는 즉시. 800ms linear(상세 지도와 같은 일정 속도, 민규 2026-12-10)는 [제안]. */
+export const motion = { focus: "800ms", easing: "linear" } as const;
 
 const GROUPS = { color, font, "font-size": fontSize, space, radius, size, motion } as const;
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);

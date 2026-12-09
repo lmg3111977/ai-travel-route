@@ -3,8 +3,8 @@
 // 핀·선은 이미지 위 SVG로 그려(같은 transform), 카드를 누르면 다른 선을 연하게 하고 그 대상으로 확대한다.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  INITIAL_VIEW, MAX_ZOOM, MIN_ZOOM, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, color, fitBox, flyPath, focusBox, isInitialView, motion, panBy,
-  pinchStep, wheelFactor, zoomAt, type MapFocus, type Point, type StaticOverlay, type ZoomView,
+  INITIAL_VIEW, MAX_ZOOM, MIN_ZOOM, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, color, fitBox, focusBox, motion, panBy, routeBox,
+  pinchStep, wheelFactor, zoomAt, zoomToward, type MapFocus, type Point, type StaticOverlay, type ZoomView,
 } from "@ai-travel/core";
 
 // names: 장소 id → 이름(번호 핀 버튼 이름 "{n}번 {이름}"용)
@@ -20,7 +20,7 @@ const view = ref({ ...INITIAL_VIEW });
 const layer = ref<HTMLElement>();
 const size = ref({ w: STATIC_SIZE, h: STATIC_SIZE });
 // M4: 카드·번호·초기화·[+][−]로 바뀔 때만 움직임(motion 토큰), 손으로 끌기·휠·핀치·더블클릭은 바로.
-// CSS transition 대신 Web Animations로 "지금 보이는 위치 → (멀면 둘 다 보이는 보기) → 새 목표"를 그린다.
+// 상세 지도처럼 "지금 보이는 위치 → 새 목표"로 곧장, 처음부터 끝까지 같은 속도(linear)로 움직인다(민규 2026-12-10).
 let run: Animation | undefined;
 /** 화면에 지금 보이는 보기(움직이는 중이면 그 중간 값). */
 function shown(): ZoomView {
@@ -36,7 +36,7 @@ function setView(v: ZoomView, animate = false) {
   view.value = v;
   const el = layer.value;
   if (!animate || !el?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-  const a = el.animate(flyPath(from, v, size.value.w, size.value.h).map((p) => ({ transform: css(p) })),
+  const a = el.animate([{ transform: css(from) }, { transform: css(v) }],
     { duration: parseFloat(motion.focus), easing: motion.easing });
   a.onfinish = () => { if (run === a) run = undefined; };
   run = a;
@@ -44,12 +44,24 @@ function setView(v: ZoomView, animate = false) {
 /** 손으로 움직이기 시작: 움직임을 멈추고 지금 보이는 곳에서 이어 간다. */
 function settle() { if (run) setView(shown()); }
 
-watch(() => props.src, () => setView({ ...INITIAL_VIEW })); // 새 결과 이미지는 원래 크기로
-watch(() => props.focus, (f) => {
-  const box = focusBox(props.overlay, f);
-  setView(box ? fitBox(box, size.value.w, size.value.h, STATIC_SIZE, 64) : { ...INITIAL_VIEW }, true);
+// 처음 보기 = 상세 지도 fitBounds(전체, 48)처럼 루트 전체가 틀에 여백 48px로 꽉 차는 보기(1배 아래로는 줄이지 않음)
+const home = computed(() => {
+  const b = routeBox(props.overlay);
+  return b ? fitBox(b, size.value.w, size.value.h, STATIC_SIZE, 48) : { ...INITIAL_VIEW };
 });
-const moved = computed(() => !isInitialView(view.value));
+const same = (a: ZoomView, b: ZoomView) => Math.abs(a.scale - b.scale) < 1e-6 && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
+watch(() => props.src, () => setView(home.value)); // 새 결과 이미지는 전체 보기로
+watch(home, (n, o) => { if (same(view.value, o)) setView(n); }); // 틀 크기가 바뀌면 전체 보기도 따라감
+onMounted(() => setView(home.value));
+// 상세 지도와 같게: 장소 = 그 핀을 가운데로 + 구글 줌 max(현재, 16), 구간 = 그 선을 여백 80px로 맞춤, 해제 = 전체 보기
+watch(() => props.focus, (f) => {
+  const { w, h } = size.value;
+  const pin = f?.kind === "place" ? props.overlay.pins.find((p) => p.id === f.id) : undefined;
+  const box = f?.kind === "leg" ? focusBox(props.overlay, f) : null;
+  setView(pin ? zoomToward(pin, view.value, w, h, STATIC_SIZE, props.overlay.zoom ?? 0)
+    : box ? fitBox(box, w, h, STATIC_SIZE, 80) : home.value, true);
+});
+const moved = computed(() => !same(view.value, home.value));
 // 확대 끝에 닿으면 그 버튼은 더 할 일이 없으니 비활성(감사 A24). zoomAt이 1~4배로 묶는다
 const atMax = computed(() => view.value.scale >= MAX_ZOOM);
 const atMin = computed(() => view.value.scale <= MIN_ZOOM);
@@ -115,7 +127,7 @@ function onPinFocus(e: FocusEvent) {
   const pin = e.currentTarget as Element;
   if (!pin.matches(":focus-visible")) return; // 마우스로 누른 초점은 보던 확대·위치를 그대로 둔다
   const f = frame.value!.getBoundingClientRect(), p = pin.getBoundingClientRect();
-  if (p.left < f.left || p.right > f.right || p.top < f.top || p.bottom > f.bottom) setView({ ...INITIAL_VIEW }, true);
+  if (p.left < f.left || p.right > f.right || p.top < f.top || p.bottom > f.bottom) setView(home.value, true);
 }
 function step(factor: number) { // +/− 버튼: 틀 가운데 기준
   const r = frame.value!.getBoundingClientRect();
@@ -134,7 +146,7 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
                     :points="l.points.map((p) => `${p.x},${p.y}`).join(' ')" fill="none"
                     :stroke="l.dashed ? TRANSIT_COLOR : WALK_COLOR" :stroke-width="(focus?.kind === 'leg' && lit(l.to) ? 7 : 5) * u"
                     :stroke-dasharray="l.dashed ? `${9 * u} ${6 * u}` : undefined" stroke-linecap="round" stroke-linejoin="round"
-                    :opacity="lit(l.to) ? 0.9 : 0.2" />
+                    :opacity="lit(l.to) ? 0.85 : 0.2" />
         </g>
         <!-- 노선도형(V6): 정거장 = 흰 원 + 파란 테두리·파란 번호(고른 장소는 채움), 출발 = 검은 사각 "출발".
              장소 번호는 버튼: 누르거나 Enter·Space면 그 카드를 고른 것과 같다(44px 투명 누름 영역, 초점은 검은 고리) -->
@@ -149,7 +161,7 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
              @focus="onPinFocus" @click="emit('pick', p.id)" @keydown.enter.prevent="emit('pick', p.id)" @keydown.space.prevent="emit('pick', p.id)">
             <circle class="pin-hit" :cx="p.x" :cy="p.y" :r="22 * u" fill="transparent" />
             <circle class="pin-ring" :cx="p.x" :cy="p.y" :r="17 * u" fill="none" :stroke="color.ink" :stroke-width="3 * u" />
-            <circle :cx="p.x" :cy="p.y" :r="(picked(p.id) ? 13 : 12) * u" :fill="color.bg" :stroke="picked(p.id) ? color.pick : WALK_COLOR" :stroke-width="3 * u" />
+            <circle :cx="p.x" :cy="p.y" :r="(picked(p.id) ? 13.5 : 12.5) * u" :fill="color.bg" :stroke="picked(p.id) ? color.pick : WALK_COLOR" :stroke-width="3 * u" />
             <text :x="p.x" :y="p.y" :font-size="13 * u" :fill="WALK_COLOR"
                   font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
           </g>
@@ -161,5 +173,5 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
     <button type="button" aria-label="확대" data-testid="zoom-in" :disabled="atMax" @click="step(1.5)">+</button>
     <button type="button" aria-label="축소" data-testid="zoom-out" :disabled="atMin" @click="step(1 / 1.5)">−</button>
   </div>
-  <button v-if="moved" type="button" class="map-btn zoom-reset" data-testid="zoom-reset" @click="setView({ ...INITIAL_VIEW }, true)">위치 초기화</button>
+  <button v-if="moved" type="button" class="map-btn zoom-reset" data-testid="zoom-reset" @click="setView(home, true)">위치 초기화</button>
 </template>
