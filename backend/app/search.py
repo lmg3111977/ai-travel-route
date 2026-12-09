@@ -1,0 +1,97 @@
+"""P1 장소 묶음과 방문 순서를 함께 고르는 정확 탐색(D-070·D-071, 5_구현계획 P1).
+
+목적식(클수록 좋음) = Σ_테마 max_{i∈묶음} 점수[i][테마] + α·Σ_{i∈묶음} 적합도[i] − λ·이동 분(출발점 → 순서대로, 끝 자유)
+- 적합도[i] = 그 장소의 테마 점수 중 최고값. 첫 항은 테마마다 가장 잘 맞는 한 곳만 세어, 한 테마가 묶음을 다 차지하지 않게 한다.
+- 방법: 점수로 후보를 top_n곳으로 줄인 뒤(테마마다 최고 점수 곳은 반드시 남김), 출발점 고정·끝 자유의 부분집합 DP(Held-Karp)로
+  묶음마다 최단 순서를 구하고 목적식이 가장 큰 묶음·순서를 고른다. 축소 목록 안에서는 정확하다.
+- 같은 값이면 먼저 나온 묶음(축소 목록 순서 기준)을 고른다 → 같은 입력이면 같은 답.
+"""
+from collections.abc import Sequence
+
+ALPHA = 0.5   # [조정] 적합도 비중 — P1 평가로 정함(D-071 ⑥ 균형으로 시작)
+LAMBDA = 0.1  # [조정] 이동 1분 = 0.1점(10분 = 점수 1) — 같은 이유
+TOP_N = 14    # [조정] 축소 목록 크기. 로컬 측정(후보 20·하루 5~7곳, 2026-12-09): 12곳 p95 67ms · 14곳 168ms · 16곳 581ms → 14
+
+Minutes = dict[tuple[str, str], float]
+Scores = dict[str, dict[str, float]]
+
+
+def fit(s: dict[str, float]) -> float:
+    return max(s.values(), default=0.0)
+
+
+def objective(order: Sequence[str], scores: Scores, minutes: Minutes, alpha: float = ALPHA,
+              lam: float = LAMBDA) -> float:
+    themes = {t for i in order for t in scores[i]}
+    cover = sum(max(scores[i].get(t, 0.0) for i in order) for t in themes)
+    seq = ["start", *order]
+    travel = sum(minutes[(a, b)] for a, b in zip(seq, seq[1:]))
+    return cover + alpha * sum(fit(scores[i]) for i in order) - lam * travel
+
+
+def shortlist(ids: Sequence[str], scores: Scores, top_n: int = TOP_N, alpha: float = ALPHA) -> list[str]:
+    """테마마다 최고 점수 곳을 먼저 넣고, 나머지는 (최고 점수 + α·적합도) 순으로 채운다. 원래 순서가 같은 값의 순위를 정한다."""
+    rank = {i: n for n, i in enumerate(ids)}
+    themes = sorted({t for i in ids for t in scores[i]})
+    keep: list[str] = []
+    for t in themes:
+        best = max(ids, key=lambda i: (scores[i].get(t, 0.0), -rank[i]))
+        if best not in keep:
+            keep.append(best)
+    rest = sorted((i for i in ids if i not in keep), key=lambda i: (-(1 + alpha) * fit(scores[i]), rank[i]))
+    return (keep + rest)[:top_n]
+
+
+def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range: tuple[int, int],
+               alpha: float = ALPHA, lam: float = LAMBDA, top_n: int = TOP_N) -> tuple[float, list[str]]:
+    """(목적식 값, 방문 순서). 후보가 최소 개수보다 적으면 있는 곳을 모두 쓴다."""
+    nodes = shortlist(ids, scores, top_n, alpha)
+    n = len(nodes)
+    lo, hi = min(k_range[0], n), min(k_range[1], n)
+    themes = sorted({t for i in nodes for t in scores[i]})
+    sv = [[scores[i].get(t, 0.0) for t in themes] for i in nodes]
+    fits = [fit(scores[i]) for i in nodes]
+    d0 = [minutes[("start", i)] for i in nodes]
+    d = [[minutes[(a, b)] if a != b else 0.0 for b in nodes] for a in nodes]
+
+    # dp[mask] = {끝 j: (이동 분, 직전 끝)} — 묶음 크기 hi까지만
+    dp: dict[int, dict[int, tuple[float, int]]] = {1 << j: {j: (d0[j], -1)} for j in range(n)}
+    cover: dict[int, list[float]] = {1 << j: sv[j] for j in range(n)}
+    fsum: dict[int, float] = {1 << j: fits[j] for j in range(n)}
+    layer = sorted(dp)
+    best: tuple[float, int, int] | None = None  # (값, mask, 끝)
+    for size in range(1, hi + 1):
+        if size >= lo:
+            for mask in layer:
+                end, (travel, _) = min(dp[mask].items(), key=lambda kv: (kv[1][0], kv[0]))
+                v = sum(cover[mask]) + alpha * fsum[mask] - lam * travel
+                if best is None or v > best[0] + 1e-9:
+                    best = (v, mask, end)
+        if size == hi:
+            break
+        nxt: dict[int, dict[int, tuple[float, int]]] = {}
+        for mask in layer:
+            for j, (t, _) in dp[mask].items():
+                for k in range(n):
+                    if mask >> k & 1:
+                        continue
+                    m2 = mask | 1 << k
+                    cand = t + d[j][k]
+                    row = nxt.setdefault(m2, {})
+                    if k not in row or cand < row[k][0]:
+                        row[k] = (cand, j)
+                    if m2 not in cover:
+                        cover[m2] = [max(a, b) for a, b in zip(cover[mask], sv[k])]
+                        fsum[m2] = fsum[mask] + fits[k]
+        dp.update(nxt)
+        layer = sorted(nxt)
+    if best is None:
+        return 0.0, []
+    _, mask, end = best
+    order = []
+    while end != -1:
+        order.append(nodes[end])
+        _, prev = dp[mask][end]
+        mask &= ~(1 << end)
+        end = prev
+    return best[0], order[::-1]
