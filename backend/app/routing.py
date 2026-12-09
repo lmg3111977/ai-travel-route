@@ -1,8 +1,8 @@
-"""방문 순서·구간·타임라인(4_설계 정본 6·7번, S4).
+"""방문 순서·구간(4_설계 정본 6·7번, S4).
 
 - 순서: P1부터 app/search.py가 묶음과 함께 정한다(출발 지점에서 시작, 끝점 자유). 탐색은 정본 7번 식의 추정
   이동시간표(minutes_table)로 한다(모든 장소 쌍을 구글에 물으면 요청당 호출이 수십 번이라 쿼터를 넘는다).
-  시간창으로 장소를 빼지 않는다(D-071 ⑩). 타임라인은 옛 화면 호환으로만 계산한다(출발 시각·체류 기본값).
+  시간창으로 장소를 빼지 않는다(D-071 ⑩). 시각·체류는 없다(P1c).
 - 구간(수단은 아래 P3): 도보는 구글 Routes 도보(폴리라인·시간·거리), 실패·시간 초과면 직선×1.3 ÷ 80m/분.
   전철 추정(R5) = 장소→역 도보 + 타는 시간(개찰·대기) + 역간 전철 + 환승 가산 + 역→장소 도보,
   양 끝 가까운 역 후보 쌍 중 가장 짧은 값. 1km 안에 역이 없거나 서로 다른 역 쌍이 없거나 역 데이터가 없으면
@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from app.contract import Leg, TimelineItem
+from app.contract import Leg
 from app.recommend import distance_m
 from app.repo import PlaceRow, StationRow
 
@@ -136,7 +136,6 @@ class GoogleWalkRouter:
 class RoutePlan:
     order: list[str]
     legs: list[Leg]
-    timeline: list[TimelineItem]
     walk_calls: int = 0
     walk_failures: int = 0
 
@@ -236,11 +235,6 @@ def _estimated_leg(frm: str, to: str, a: tuple, b: tuple, c: LegChoice) -> Leg:
                   "maps_url": _maps_url(a, b, "walking" if walk else "transit")})
 
 
-def _clock(start: str, minutes: int) -> str:
-    total = int(start[:2]) * 60 + int(start[3:]) + minutes
-    return f"{total // 60 % 24:02d}:{total % 60:02d}"
-
-
 def choice_table(pts: dict[str, tuple], stations: Sequence[StationRow],
                  walk_weight: float = WALK_WEIGHT) -> dict[tuple[str, str], LegChoice]:
     """모든 지점 쌍의 구간 수단(가까운 역은 지점마다 한 번만 찾는다)."""
@@ -255,14 +249,13 @@ def minutes_table(pts: dict[str, tuple], stations: Sequence[StationRow],
     return {k: c.cost for k, c in choice_table(pts, stations, walk_weight).items()}
 
 
-async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: str, walker: WalkRouter, *,
+async def plan(start: dict, stops: Sequence[PlaceRow], walker: WalkRouter, *,
                walk_timeout_s: float = WALK_TIMEOUT_S, max_walk_calls: int = MAX_WALK_CALLS, on_walk_calls=None,
                stations: Sequence[StationRow] = (), walk_weight: float = WALK_WEIGHT) -> RoutePlan:
     """stops는 방문 순서대로(search가 정함). 구간 수단은 탐색과 같은 선택(P3), 도보로 고른 구간만 구글 도보로 바꾼다(병렬, 앞 구간부터 상한까지).
-    타임라인은 바뀐 시간으로 계산한다."""
-    pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r, _ in stops}
-    stay = {r.id: s for r, s in stops}
-    order = [r.id for r, _ in stops]
+    시각·체류는 없다(P1c, D-071 ⑩)."""
+    pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in stops}
+    order = [r.id for r in stops]
     seq = ["start", *order]
     near = {k: nearby_stations(p, stations) for k, p in pts.items()}
     legs = [_estimated_leg(a, b, pts[a], pts[b], leg_choice(distance_m(pts[a], pts[b]), near[a], near[b], walk_weight))
@@ -290,10 +283,5 @@ async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: s
         legs[i] = legs[i].model_copy(update={"minutes": res.minutes, "meters": res.meters,
                                              "polyline": res.polyline, "estimated": False})
 
-    timeline, t = [], 0
-    for leg in legs:
-        t += leg.minutes
-        timeline.append(TimelineItem(id=leg.to, arrive=_clock(start_time, t), depart=_clock(start_time, t + stay[leg.to])))
-        t += stay[leg.to]
-    return RoutePlan(order=order, legs=legs, timeline=timeline,
+    return RoutePlan(order=order, legs=legs,
                      walk_calls=len(walk_idx), walk_failures=failures)

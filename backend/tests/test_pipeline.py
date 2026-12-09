@@ -388,7 +388,7 @@ def test_no_closed_day_violation_on_any_weekday(offset):
 def test_route_legs_walk_with_polyline_or_transit_estimate_with_link():
     ev = run(req(), services())
     route = next(e for e in ev if e.type == "route")
-    assert route.legs and len(route.legs) == len(route.order) == len(route.timeline)
+    assert route.legs and len(route.legs) == len(route.order)
     for leg in route.legs:
         if leg.mode == "walk":
             assert leg.polyline and not leg.estimated  # 가짜 Routes가 성공
@@ -470,7 +470,7 @@ def test_routing_plan_reports_walk_calls_before_calling():
 
     reported = []
     rows = FixtureRepository(FIXTURE).places("osaka")[:3]
-    plan = asyncio.run(routing.plan({"lat": rows[0].lat, "lng": rows[0].lng}, [(r, 30) for r in rows], "10:00",
+    plan = asyncio.run(routing.plan({"lat": rows[0].lat, "lng": rows[0].lng}, rows,
                                     Walker(), on_walk_calls=reported.append))
     assert reported == [plan.walk_calls]
     assert all(r == [plan.walk_calls] for _, r in seen)  # 첫 호출보다 먼저 알렸다

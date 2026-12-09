@@ -16,12 +16,18 @@ VALID = {"duration": "full", "start_point": "namba", "budget": "mid",
          "companion": "solo", "themes": ["sight"], "lesser_known": "mid"}
 
 
-def test_defaults_fill_city_date_and_time():
+def test_defaults_fill_city_and_date():
     req = RouteRequest(**VALID)
     assert req.city == "osaka"
     assert req.trip_date == jst_today() + timedelta(days=1)
-    assert req.start_time == "10:00"
     assert req.seed is None and req.turnstile_token is None
+
+
+def test_old_start_time_is_accepted_and_ignored():
+    # P1c(D-071 ⑩): 출발 시각 입력 없음. 옛 화면(한 배포 동안)이 보내도 거절하지 않고 버린다
+    for v in ("10:00", "05:59", "아무 값"):
+        req = RouteRequest(**VALID, start_time=v)
+        assert "start_time" not in req.model_dump()
 
 
 @pytest.mark.parametrize("patch", [
@@ -29,9 +35,6 @@ def test_defaults_fill_city_date_and_time():
     {"themes": []},
     {"themes": ["sight", "sight"]},
     {"themes": ["shopping"]},
-    {"start_time": "05:59"},
-    {"start_time": "20:01"},
-    {"start_time": "9:00"},
     {"trip_date": "2000-01-01"},
     {"seed": -1},
     {"seed": 2**31},            # rec_log.seed는 int4 — 넘으면 추천은 되고 기록만 실패하던 문제(1차 독립 검토)
@@ -39,15 +42,6 @@ def test_defaults_fill_city_date_and_time():
 def test_invalid_requests_are_rejected(patch):
     with pytest.raises(ValidationError):
         RouteRequest(**{**VALID, **patch})
-
-
-@pytest.mark.parametrize("duration,ok,bad", [("full", "14:00", "14:10"), ("half", "18:00", "18:10")])
-def test_start_time_cap_depends_on_duration(duration, ok, bad):
-    # D-043: 일정이 자정을 넘지 않도록 시작 시각 상한(하루 14:00·반나절 18:00)
-    assert RouteRequest(**{**VALID, "duration": duration, "start_time": ok}).start_time == ok
-    with pytest.raises(ValidationError) as e:
-        RouteRequest(**{**VALID, "duration": duration, "start_time": bad})
-    assert e.value.errors()[0]["loc"] == ("start_time",)
 
 
 def test_seed_fits_int4():
@@ -74,9 +68,12 @@ def test_events_are_discriminated_by_type():
     ev = adapter.validate_python({
         "type": "place", "id": "pl_1", "name_ko": "a", "name_local": "b",
         "theme": "food", "lat": 34.6, "lng": 135.5,
-        "badges": ["community_pick"], "stay_min": 60, "price_band": None,
+        "badges": ["community_pick"], "price_band": None,
         "closed_unknown": False, "google_place_id": None})
     assert type(ev).__name__ == "PlaceEvent"
+    assert "stay_min" not in ev.model_dump()  # P1c: 체류 없음
+    with pytest.raises(ValidationError):  # P1c: 시간 때문에 빼는 일 없음 → reason 'time' 없음
+        adapter.validate_python({"type": "place_removed", "id": "pl_1", "reason": "time"})
     with pytest.raises(ValidationError):
         adapter.validate_python({"type": "place", "id": "x", "badges": ["일관갤"]})
     with pytest.raises(ValidationError):
@@ -101,8 +98,9 @@ def test_leg_serializes_with_contract_name_from():
     from app.contract import Leg, RouteEvent
     leg = Leg(**{"from": "start", "to": "pl_1", "mode": "walk", "minutes": 5,
                  "meters": 400, "estimated": False})
-    ev = RouteEvent(order=["pl_1"], legs=[leg], timeline=[])
+    ev = RouteEvent(order=["pl_1"], legs=[leg])
     assert '"from":"start"' in ev.model_dump_json()
+    assert "timeline" not in ev.model_dump_json()  # P1c: 시각 없는 순서표
     assert "from_" not in ev.model_dump_json()
 
 

@@ -32,9 +32,9 @@ CASES = {
     "full_umeda_start": dict(duration="full", themes=["sight", "food", "cafe"], budget="mid", lesser_known="mid",
                              start_point="umeda"),
     "full_family_morning": dict(duration="full", themes=["sight", "food"], budget="mid", lesser_known="low",
-                                companion="family", start_time="08:00"),
+                                companion="family"),
     "half_evening_couple": dict(duration="half", themes=["food", "cafe", "sight"], budget="high",
-                                lesser_known="mid", companion="couple", start_time="17:00"),
+                                lesser_known="mid", companion="couple"),
     "full_monday": dict(duration="full", themes=["sight", "food", "cafe"], budget="mid", lesser_known="mid",
                         weekday=1),
     "full_sunday": dict(duration="full", themes=["sight", "food", "cafe"], budget="high", lesser_known="mid",
@@ -57,10 +57,6 @@ def run(req: RouteRequest):
     async def go():
         return [e async for e in pipeline.run_route(req, svc, is_test=True)]
     return asyncio.run(go()), repo
-
-
-def minutes(hhmm: str) -> int:
-    return int(hhmm[:2]) * 60 + int(hhmm[3:])
 
 
 @pytest.mark.parametrize("name", list(CASES))
@@ -88,10 +84,8 @@ def test_eval_case_invariants(name):
         assert p.theme in req.themes
         assert p.price_band is None or p.price_band <= recommend.MAX_BAND[req.budget]
         assert p.closed_days is None or req.trip_date.isoweekday() not in p.closed_days
-    # 옛 화면 호환 타임라인·구간이 order와 같은 순서
-    tl = route.timeline
-    assert [t.id for t in tl] == order == [leg.to for leg in route.legs]
-    assert minutes(tl[0].arrive) >= minutes(req.start_time)
+    # 구간이 order와 같은 순서(P1c: 타임라인 없음)
+    assert [leg.to for leg in route.legs] == order
     # 소개는 루트의 장소마다 하나
     assert sorted(e.id for e in events if e.type == "intro") == sorted(order)
     # rec_log에 구글 유래 값 없음(4_설계 검토 11번)

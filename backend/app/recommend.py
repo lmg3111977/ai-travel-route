@@ -12,8 +12,6 @@ MAX_BAND = {"low": 1, "mid": 2, "high": 3}
 LESSER_KNOWN_QUOTA = {"low": 4, "mid": 10, "high": 14}
 CANDIDATE_COUNT = 20
 MIN_CANDIDATES = 12
-DEFAULT_STAY = {"sight": 60, "food": 60, "cafe": 40}
-STAY_RANGE = (15, 240)
 THEME_KO = {"sight": "관광지", "food": "맛집", "cafe": "카페"}
 INTRO_MAX = 120
 # A-5: AI 소개에 연도·가격·숫자 같은 사실 주장이 있으면 버리고 템플릿을 쓴다
@@ -154,9 +152,3 @@ def echoes_note(text: str, note: str | None) -> bool:
 def acceptable_intro(text: str, note: str | None = None) -> bool:
     text = text.strip()
     return 0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text) and not echoes_note(text, note)
-
-
-def stay_minutes(row: PlaceRow, ai_value: int | None) -> int:
-    if isinstance(ai_value, int) and STAY_RANGE[0] <= ai_value <= STAY_RANGE[1]:
-        return ai_value
-    return row.stay_min or DEFAULT_STAY[row.theme]

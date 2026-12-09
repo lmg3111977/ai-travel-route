@@ -8,7 +8,7 @@ filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 
   점수가 들어와 루트를 정한 뒤 소개를 쓰다 끊기면 루트는 그대로, 소개만 템플릿.
 - 서버 전체 마감 50초를 넘기면 error UPSTREAM_TIMEOUT. 그 밖의 예상 못 한 실패는 error INTERNAL(내부 문구는 숨김).
 - 생산자 작업이 이벤트를 큐에 넣고 run_route가 마감 시간 안에서 꺼내 보낸다(마감이 yield 사이를 끊지 않게).
-- rec_log에는 구글 유래 값(좌표·구간·타임라인)을 넣지 않는다.
+- rec_log에는 구글 유래 값(좌표·구간)을 넣지 않는다.
 - 실시간 영업 확인(checking·businessStatus)은 D-068로 없앴다. 폐업 신고 장소만 매일 작업(app/jobs.py)이 확인한다.
 """
 import asyncio
@@ -63,7 +63,6 @@ class Services:
 @dataclass
 class Pick:
     row: PlaceRow
-    stay: int
     ai_intro: str | None
 
 
@@ -102,7 +101,7 @@ def _badges(row: PlaceRow) -> list[str]:
 def _place_event(p: Pick) -> PlaceEvent:
     r = p.row
     return PlaceEvent(id=r.id, name_ko=r.name_ko, name_local=r.name_local, theme=r.theme, lat=r.lat, lng=r.lng,
-                      badges=_badges(r), stay_min=p.stay, price_band=r.price_band,
+                      badges=_badges(r), price_band=r.price_band,
                       closed_unknown=recommend.closed_unknown(r), google_place_id=r.google_place_id)
 
 
@@ -150,7 +149,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         rows = {r.id: r for r in cands}
         # 탐색은 순수 계산(p95 약 0.2초)이라 스레드에서: 같은 인스턴스의 다른 스트림을 멈추지 않게
         for pid in await asyncio.to_thread(route_for, cands, by_id, minutes, k_range):
-            pick = Pick(rows[pid], recommend.stay_minutes(rows[pid], None), None)
+            pick = Pick(rows[pid], None)
             chosen.append(pick)
             emit(_place_event(pick))
 
@@ -267,11 +266,11 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         if getattr(svc.walker, "real_calls", False):  # 가짜 Routes(A-1)는 구글 호출 수에 세지 않는다
             st.google_calls += n
 
-    plan = await routing.plan(start, [(p.row, p.stay) for p in chosen], req.start_time, svc.walker,
+    plan = await routing.plan(start, [p.row for p in chosen], svc.walker,
                               walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
                               stations=stations)
     st.walk_failures = plan.walk_failures
-    emit(RouteEvent(order=plan.order, legs=plan.legs, timeline=plan.timeline))
+    emit(RouteEvent(order=plan.order, legs=plan.legs))
 
     emit(StageEvent(name="writing"))
     by_id = {p.row.id: p for p in chosen}
@@ -280,7 +279,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         emit(i)
     # scores: R2b 바꾸기가 같은 목적식으로 고르게 남긴다(우리 장소 id → 점수, 구글 값 아님)
     st.result = {"order": plan.order, "picks": [
-        {"id": pid, "stay_min": by_id[pid].stay, "badges": _badges(by_id[pid].row),
+        {"id": pid, "badges": _badges(by_id[pid].row),
          "intro": i.model_dump(exclude={"type"})} for pid, i in zip(plan.order, intros)],
         "scores": {pid: round(v, 2) for pid, v in scores.items()}}
     if req.lesser_known == "high":

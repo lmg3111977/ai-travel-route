@@ -42,12 +42,6 @@ def test_note_max_matches():
     assert int(m.group(1)) == contract.NOTE_MAX
 
 
-def test_start_time_latest_matches():
-    m = _one(r"const START_TIME_LATEST = \{([^}]*)\}", _read("conditions.ts"))
-    core = dict(re.findall(r'(\w+):\s*"([0-9:]+)"', m.group(1)))
-    assert core == contract.START_TIME_LATEST
-
-
 def test_error_codes_match():
     m = _one(r"export type ErrorCode =([^;]*);", _read("contract.ts"))
     core = set(re.findall(r'"([A-Z_]+)"', m.group(1)))

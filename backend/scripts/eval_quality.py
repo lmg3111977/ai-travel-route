@@ -10,7 +10,7 @@
   운영 지표(DB 읽기 전용):     python -X utf8 scripts/eval_quality.py --ops --days 7   (L7: 완료율·평균 별점 포함)
 
 결정적 검사(사례마다): done · 지어낸 장소 0(후보 밖 id·지어낸 별칭) · 개수(half 3~4·full 5~7, order = 고른 곳)
-· 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경 · 루트(구간·타임라인이 order와 같음, P1부터 시간창 검사 없음 D-071 ⑩) · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
+· 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경 · 루트(구간이 order와 같음, P1부터 시간창 검사 없음 D-071 ⑩) · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
 · rec_log에 구글 유래 값 없음. 합계 검사: 같은 조건 반복 Jaccard 평균 ≤0.5, 다른 조건 Jaccard 평균 ≤0.3(A-7: AI 대체가 없는 실행만),
 AI 대체 비율 ≤10%, AI 소개 비율(대체 아닌 실행에서 발췌 있는 장소 중 basis=wikivoyage) ≥50% — 이 셋은 --no-ai면 건너뜀,
 덜 알려진 곳 비율 평균 high ≥ low(둘 중 하나가 없으면 판정 불가 = 실패).
@@ -51,7 +51,7 @@ from measure_jaccard import env_value, jaccard  # noqa: E402
 
 CASES_FILE = BACKEND / "tests" / "fixtures" / "eval_cases.json"
 OUT_DIR = BACKEND / "eval_out"
-CASE_DEFAULTS = {"start_point": "namba", "companion": "solo", "start_time": "10:00"}
+CASE_DEFAULTS = {"start_point": "namba", "companion": "solo"}  # 사례의 start_time은 P1c 뒤 무시됨(옛 결과와 사례 키를 맞추려고 남김)
 DEFAULT_WEEKDAY = 4
 CALLS_PER_RUN = 2           # 생성 1회 + 재시도 1회(파이프라인 정본 4번)
 SAME_MAX, DIFF_MAX = 0.5, 0.3
@@ -331,8 +331,8 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
             c["radius"].append(f"{pid} 반경 밖")
 
     route = _route(run)
-    if route is None or [t.id for t in route.timeline] != order or [leg.to for leg in route.legs] != order:
-        c["route"].append("구간·타임라인이 order와 다름")
+    if route is None or [leg.to for leg in route.legs] != order:
+        c["route"].append("구간이 order와 다름")
 
     intros = [e for e in run.events if e.type == "intro"]
     if sorted(i.id for i in intros) != sorted(order):
@@ -710,7 +710,6 @@ def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Bu
             "status": r.rec["status"], "error_code": r.rec["meta"].get("error_code"),
             "fallback_reason": r.rec["fallback_reason"], "candidate_ids": r.rec["candidate_ids"],
             "picked_ids": r.rec["picked_ids"], "order": result.get("order", []),
-            "stays": {p["id"]: p["stay_min"] for p in result.get("picks", [])},
             "scores": result.get("scores", {}),  # 후보 id → Claude 점수(α·λ를 다시 호출 없이 맞출 때 씀)
             # AI 소개 문장만 남긴다(템플릿은 이름·지역으로 다시 만들 수 있어 남기지 않음)
             "intros": [{"id": p["id"], "basis": p["intro"]["basis"],
@@ -762,7 +761,7 @@ def blind_sheet(a: dict, b: dict, label_a: str, label_b: str, places: dict[str, 
         rng.shuffle(pair)
         key[ca["name"]] = {"1": pair[0][0], "2": pair[1][0]}
         c = ca["conditions"]
-        cond = (f"{COND_KO[c['duration']]} · {c['start_time']} {COND_KO[c['start_point']]} 출발 · "
+        cond = (f"{COND_KO[c['duration']]} · {COND_KO[c['start_point']]} 출발 · "
                 f"{WEEKDAY_KO[ca['weekday'] - 1]}요일 · 예산 {COND_KO[c['budget']]} · {COND_KO[c['companion']]} · "
                 f"테마 {', '.join(THEME_KO[t] for t in c['themes'])} · 덜 알려진 곳 {COND_KO[c['lesser_known']]}")
         lines += [f"## {ca['name']}", "", f"조건: {cond}", ""]
@@ -775,8 +774,7 @@ def blind_sheet(a: dict, b: dict, label_a: str, label_b: str, places: dict[str, 
                 p = places.get(pid)
                 name = p.name_ko if p else pid
                 intro = texts.get(pid) or (recommend.template_intro(p) if p else "")
-                lines.append(f"{k}. {name} ({THEME_KO.get(p.theme, '') if p else ''}, "
-                             f"{run['stays'].get(pid, '?')}분) — {intro}")
+                lines.append(f"{k}. {name} ({THEME_KO.get(p.theme, '') if p else ''}) — {intro}")
             lines.append("")
         lines += ["더 나은 쪽: [ ] 루트 1  [ ] 루트 2  [ ] 비슷함 · 이유:", ""]
     return "\n".join(lines), {"seed": seed, "cases": key}

@@ -164,15 +164,6 @@ def test_ai_intro_rejects_fact_claims(text, ok):
     assert recommend.acceptable_intro(text) is ok
 
 
-def test_stay_minutes_default_and_clamp():
-    row = replace(ROWS[0], stay_min=None, theme="cafe")
-    assert recommend.stay_minutes(row, None) == 40
-    assert recommend.stay_minutes(replace(row, theme="sight"), None) == 60
-    assert recommend.stay_minutes(row, 75) == 75
-    assert recommend.stay_minutes(row, 2) == 40      # 말이 안 되는 AI 값은 버림
-    assert recommend.stay_minutes(row, 900) == 40
-
-
 # --- R2a 이미 본 장소(exclude_ids) ---
 
 def test_exclude_ids_are_filtered_out():

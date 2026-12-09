@@ -67,9 +67,10 @@ def test_replace_picks_same_theme_unused_candidate_and_reroutes_without_claude(c
     assert out["intro"]["id"] == new and out["intro"]["basis"] == "template"
     route = out["route"]
     assert sorted(route["order"]) == sorted([*(i for i in rec["result"]["order"] if i != old), new])
-    assert [leg["to"] for leg in route["legs"]] == route["order"] == [t["id"] for t in route["timeline"]]
+    assert [leg["to"] for leg in route["legs"]] == route["order"]
     assert route["legs"][0]["from"] == "start"
-    assert route["timeline"][0]["arrive"] >= BODY.get("start_time", "10:00")  # 옛 화면 호환 타임라인
+    for key in ("timeline", "arrive", "depart", "stay_min"):  # P1c(D-071 ⑩): 바꾸기 응답에도 시각·체류 없음
+        assert f'"{key}"' not in r.text
     assert svc.llm.calls == calls  # Claude(가짜 LLM)를 부르지 않는다
 
 

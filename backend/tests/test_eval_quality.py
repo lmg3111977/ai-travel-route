@@ -389,7 +389,7 @@ def test_route_not_matching_order_is_caught(fake_runs):
     ctx, runs = fake_runs
     bad = copy_run(runs[0])
     route = next(e for e in bad.events if e.type == "route")
-    bad.events = [route.model_copy(update={"timeline": list(route.timeline)[::-1]}) if e is route else e
+    bad.events = [route.model_copy(update={"legs": list(route.legs)[::-1]}) if e is route else e
                   for e in bad.events]
     assert "route" in failing(eq.evaluate([bad], ctx.places, ctx.city, no_ai=False))[bad.case["name"]]
 
@@ -473,6 +473,13 @@ def test_no_ai_filter_hides_only_intended_failure():
 
 # ── P0 루트 품질 지표 ───────────────────────────────────────
 
+def test_case_start_time_is_kept_in_file_but_ignored():
+    # P1c(D-071 ⑩): 사례 파일의 start_time은 옛 결과와 사례 키를 맞추려고 남기고, 요청에서는 버린다
+    case = next(c for c in eq.load_cases() if "start_time" in c)
+    assert "start_time" in eq.conditions_key(case)
+    assert "start_time" not in eq.make_request(case).model_dump()
+
+
 def _square_route_run(order_coords, themes_of_places, leg_minutes):
     """시작점 S=(34.00,135.00)과 장소 좌표로 만든 손 계산용 실행 하나."""
     from types import SimpleNamespace
@@ -485,7 +492,7 @@ def _square_route_run(order_coords, themes_of_places, leg_minutes):
     seq = ["start", *ids]
     legs = [Leg(from_=a, to=b, mode="walk", minutes=m, meters=1, estimated=True)
             for a, b, m in zip(seq, seq[1:], leg_minutes)]
-    run = eq.CaseRun(case=case, req=req, events=[RouteEvent(order=ids, legs=legs, timeline=[])],
+    run = eq.CaseRun(case=case, req=req, events=[RouteEvent(order=ids, legs=legs)],
                      rec={"status": "done", "result": {"order": ids}})
     city = SimpleNamespace(start_points={req.start_point: {"lat": 34.00, "lng": 135.00}})
     return run, places, city

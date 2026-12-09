@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 JST = timezone(timedelta(hours=9))  # 일본은 서머타임이 없다
 
@@ -57,15 +57,12 @@ def clean_note(v: str | None) -> str | None:
     return v or None
 
 
-# D-043: 일정이 자정을 넘지 않도록 길이별 시작 시각 상한(하루 8시간·반나절 4시간 + 여유)
-START_TIME_LATEST = {"full": "14:00", "half": "18:00"}
-
-
 class RouteRequest(BaseModel):
+    # 모르는 필드는 버린다(pydantic 기본 ignore). [임시·다음 배포에서 확인] P1c(D-071 ⑩)로 없앤 start_time을
+    # 옛 화면(한 배포 동안)이 보내도 거절하지 않게 이 기본값에 기댄다 — extra=forbid로 바꾸면 그 전에 옛 화면이 사라졌는지 볼 것
     city: Literal["osaka"] = "osaka"
     trip_date: date = Field(default_factory=lambda: jst_today() + timedelta(days=1))
     duration: Literal["half", "full"]
-    start_time: str = "10:00"
     start_point: Literal["namba", "umeda"]
     budget: Literal["low", "mid", "high"]
     # 메인페이지(D-055): 입력 문장이 있고 동행을 기본값 그대로 두면 화면이 비워 보낸다. 비면 프롬프트 조건에서 뺀다(문장의 선호를 따름)
@@ -87,14 +84,6 @@ class RouteRequest(BaseModel):
         today = jst_today()
         if not today <= v <= today + timedelta(days=90):
             raise ValueError("trip_date must be within today..today+90 (JST)")
-        return v
-
-    @field_validator("start_time")
-    @classmethod
-    def _time_window(cls, v: str, info: ValidationInfo) -> str:
-        latest = START_TIME_LATEST.get(info.data.get("duration"), "18:00")
-        if not re.fullmatch(r"\d{2}:\d{2}", v) or not "06:00" <= v <= latest or int(v[3:]) > 59:
-            raise ValueError(f"start_time must be HH:MM between 06:00 and {latest}")
         return v
 
     _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
@@ -150,7 +139,6 @@ class PlaceEvent(BaseModel):
     lat: float
     lng: float
     badges: list[Badge] = []
-    stay_min: int
     price_band: int | None = None
     closed_unknown: bool = False
     google_place_id: str | None = None
@@ -159,7 +147,7 @@ class PlaceEvent(BaseModel):
 class PlaceRemovedEvent(BaseModel):
     type: Literal["place_removed"] = "place_removed"
     id: str
-    reason: Literal["closed", "time"]
+    reason: Literal["closed"]  # P1c(D-071 ⑩): 시간 때문에 빼는 일 없음('time' 삭제). D-068 뒤로는 보내지 않음
 
 
 class Leg(BaseModel):
@@ -176,17 +164,10 @@ class Leg(BaseModel):
     maps_url: str | None = None
 
 
-class TimelineItem(BaseModel):
-    id: str
-    arrive: str
-    depart: str
-
-
 class RouteEvent(BaseModel):
     type: Literal["route"] = "route"
     order: list[str]
-    legs: list[Leg]
-    timeline: list[TimelineItem]
+    legs: list[Leg]  # P1c(D-071 ⑩): 시각 없는 순서표 — timeline(도착·출발 시각) 삭제
 
 
 class Attribution(BaseModel):
@@ -294,7 +275,7 @@ class FeedbackRequest(BaseModel):
 
 
 class ReplaceResponse(BaseModel):
-    """바꾼 장소 + 그 소개(템플릿) + 다시 계산한 루트(순서·구간·타임라인 전체)."""
+    """바꾼 장소 + 그 소개(템플릿) + 다시 계산한 루트(순서·구간 전체)."""
     rec_id: str
     replaced_id: str
     place: PlaceEvent

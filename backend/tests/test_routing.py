@@ -13,12 +13,11 @@ DEG_LAT_M = 111_195  # 위도 1도 ≈ 111.2km
 DEG_LNG_M = DEG_LAT_M * math.cos(math.radians(START["lat"]))
 
 
-def place(pid, north_m, stay=60, east_m=0.0):
-    row = PlaceRow(id=pid, name_ko=pid, name_local=pid, theme="sight", area=None, price_band=None,
-                   stay_min=stay, closed_days=(), is_community_pick=False, lesser_known=False,
+def place(pid, north_m, east_m=0.0):
+    return PlaceRow(id=pid, name_ko=pid, name_local=pid, theme="sight", area=None, price_band=None,
+                   stay_min=None, closed_days=(), is_community_pick=False, lesser_known=False,
                    google_place_id=None, lat=START["lat"] + north_m / DEG_LAT_M,
                    lng=START["lng"] + east_m / DEG_LNG_M)
-    return row, stay
 
 
 class CountingWalker:
@@ -42,8 +41,8 @@ class CountingWalker:
                                   polyline=routing.encode_polyline([a, b]))
 
 
-def plan(stops, start_time="10:00", walker=None, **kw):
-    return asyncio.run(routing.plan(START, stops, start_time, walker or CountingWalker(), **kw))
+def plan(stops, walker=None, **kw):
+    return asyncio.run(routing.plan(START, stops, walker or CountingWalker(), **kw))
 
 
 def test_plan_keeps_given_visit_order():
@@ -77,7 +76,7 @@ def test_leg_over_1200m_is_transit_estimate_with_link_and_no_google_call():
 
 def test_walk_failure_falls_back_to_straight_estimate():
     stops = [place("a", 1000)]
-    target = (stops[0][0].lat, stops[0][0].lng)
+    target = (stops[0].lat, stops[0].lng)
     p = plan(stops, walker=CountingWalker(fail_to={target}))
     (leg,) = p.legs
     assert leg.mode == "walk" and leg.estimated and leg.polyline is None
@@ -105,15 +104,11 @@ def test_default_cap_fits_daily_quota():
     assert routing.MAX_WALK_CALLS * 15 <= 300
 
 
-def test_timeline_uses_google_walk_minutes_and_stay():
-    p = plan([place("a", 1000, stay=30)], start_time="10:00", walker=CountingWalker(minutes=12))
-    assert p.timeline[0].arrive == "10:12" and p.timeline[0].depart == "10:42"
-
-
-def test_long_stays_are_never_removed():
-    """D-071 ⑩: 시간창으로 장소를 빼지 않는다 — 체류 합이 길어도 받은 곳 전부."""
-    p = plan([place("a", 400, stay=300), place("b", 800, stay=300)])
-    assert p.order == ["a", "b"] and len(p.timeline) == 2
+def test_plan_has_no_time_fields():
+    """D-071 ⑩·P1c: 시각 없는 순서표 — 받은 곳 전부, 타임라인 없음."""
+    p = plan([place("a", 400), place("b", 800)])
+    assert p.order == ["a", "b"] and len(p.legs) == 2
+    assert not hasattr(p, "timeline")
 
 
 @pytest.mark.parametrize("pts", [[(34.0, 135.0), (34.00001, 135.00002)],
@@ -199,7 +194,7 @@ def test_walk_chosen_leg_uses_google_walk():
 
 def test_minutes_table_uses_station_estimate():
     # 탐색(search)에 넘기는 이동시간 표도 역 경유 추정을 따른다(역이 멀면 옛 식보다 길다)
-    a = place("a", 6000)[0]
+    a = place("a", 6000)
     pts = {"start": (START["lat"], START["lng"]), "a": (a.lat, a.lng)}
     sts = [station("s0", -900), station("s1", 6900)]
     new = via(1800, 7800, routing.UNKNOWN_TRANSFER_MIN)
@@ -251,7 +246,7 @@ def test_tie_prefers_fewer_transfers_then_less_walking():
 def test_tie_cost_is_the_chosen_modes_cost():
     # 느린 쪽(도보 18분)을 골랐으면 탐색 비용도 18(전철 17이 아님) → 탐색과 화면 수단이 어긋나지 않음
     assert choice(1100, [], ["X線"]).cost == routing.walk_minutes(1100)
-    a = place("a", 1100)[0]
+    a = place("a", 1100)
     pts = {"start": (START["lat"], START["lng"]), "a": (a.lat, a.lng)}
     sts = [station("sa", 200), station("sb", 900, lines=["X線"])]
     assert routing.minutes_table(pts, sts)[("start", "a")] == routing.walk_minutes(1100)
@@ -264,7 +259,7 @@ def test_walk_weight_turns_boundary_leg_into_transit():
     assert choice(1100, *diff).mode == "walk"
     heavy = choice(1100, *diff, walk_weight=1.5)  # 도보 비용 27 → 전철
     assert heavy.mode == "transit_est" and heavy.cost == heavy.minutes == via(400, 700, routing.TRANSFER_MIN)
-    a = place("a", 1100)[0]
+    a = place("a", 1100)
     pts = {"start": (START["lat"], START["lng"]), "a": (a.lat, a.lng)}
     sts = [station("sa", 200, lines=["A線"]), station("sb", 900, lines=["B線"])]
     assert routing.minutes_table(pts, sts, walk_weight=1.5)[("start", "a")] == heavy.cost

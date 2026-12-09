@@ -82,13 +82,30 @@ def test_stream_route_event_has_walk_polylines_or_estimate_badge_link(client):
     events = parse_sse(client.post("/api/routes", json=BODY).text)
     (route,) = [d for e, d in events if e == "route"]
     assert route["legs"][0]["from"] == "start"
-    assert [leg["to"] for leg in route["legs"]] == route["order"] == [t["id"] for t in route["timeline"]]
+    assert [leg["to"] for leg in route["legs"]] == route["order"]
     for leg in route["legs"]:
         if leg["mode"] == "walk":
             assert leg["polyline"] and leg["estimated"] is False
         else:
             assert leg["estimated"] is True and "travelmode=transit" in leg["maps_url"]
     assert events[-1][0] == "done"
+
+
+TIME_KEYS = ("timeline", "arrive", "depart", "stay_min", "start_time")
+
+
+def test_old_request_with_start_time_streams_without_time_fields(client, svc):
+    """P1c(D-071 ⑩): 옛 화면이 start_time을 보내도 200, 응답 이벤트·rec_log 조건에 시각·체류가 없다."""
+    r = client.post("/api/routes", json={**BODY, "start_time": "10:00"})
+    assert r.status_code == 200
+    events = parse_sse(r.text)
+    assert events[-1][0] == "done"
+    for key in TIME_KEYS:
+        assert f'"{key}"' not in r.text
+    assert not [d for e, d in events if e == "place_removed" and d.get("reason") == "time"]
+    rec = svc.repo.rec_logs[-1]
+    assert "start_time" not in rec["conditions"]
+    assert "stay_min" not in json.dumps(rec["result"])
 
 
 def test_invalid_request_is_422_with_fixed_code(client):
@@ -219,7 +236,7 @@ def test_route_event_over_sse_uses_from():
     async def s():
         yield main.sse(RouteEvent(order=["a"], legs=[Leg(**{
             "from": "start", "to": "a", "mode": "walk", "minutes": 1,
-            "meters": 1, "estimated": False})], timeline=[]))
+            "meters": 1, "estimated": False})]))
 
     (_, data), = parse_sse(TestClient(probe).get("/s").text)
     assert data["legs"][0]["from"] == "start"
