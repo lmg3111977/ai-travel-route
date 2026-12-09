@@ -5,11 +5,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 
-from app import guard, llm, main, pipeline, routing
+from app import guard, llm, main, pipeline, routing, search
 from app.repo import FIXTURE_PATH, FixtureRepository
 from tests.test_routes import BODY, parse_sse
 
-REAL_FITS = routing.fits
 SEED = 1
 
 
@@ -27,13 +26,6 @@ class CountingLLM:
 def svc():
     return pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=CountingLLM(), model=llm.MODELS["haiku"],
                              walker=routing.FakeWalkRouter())
-
-
-@pytest.fixture(autouse=True)
-def all_candidates_fit(monkeypatch):
-    """추천 seed가 무작위라 남은 후보가 시간창에 드는지는 실행마다 다르다(전체 실행에서 가끔 409로 실패했던 원인).
-    후보 고르기 규칙을 보는 시험은 시간창을 고정하고, 시간창 건너뛰기는 아래 전용 시험이 본다."""
-    monkeypatch.setattr(routing, "fits", lambda *a, **k: True)
 
 
 @pytest.fixture
@@ -62,10 +54,7 @@ def same_theme_spares(rec, themes, replace_id, repo):
     return [c for c in rec["candidate_ids"] if by_id[c].theme == theme and c not in rec["result"]["order"]]
 
 
-def test_replace_picks_same_theme_unused_candidate_and_reroutes_without_claude(client, svc, monkeypatch):
-    # 빼는 곳 없는 재계산을 보므로 실제 시간창 검사를 쓴다(늘 True면 안 맞는 후보가 뽑혀 plan이 한 곳을 빼 간헐 실패).
-    # 맞는 후보가 있는지는 추천 seed에 달려 있어 seed를 고정한다(무작위면 가끔 409).
-    monkeypatch.setattr(routing, "fits", REAL_FITS)
+def test_replace_picks_same_theme_unused_candidate_and_reroutes_without_claude(client, svc):
     rec, themes = recommend(client, svc, seed=SEED)
     calls = svc.llm.calls
     old = rec["result"]["order"][0]
@@ -80,9 +69,7 @@ def test_replace_picks_same_theme_unused_candidate_and_reroutes_without_claude(c
     assert sorted(route["order"]) == sorted([*(i for i in rec["result"]["order"] if i != old), new])
     assert [leg["to"] for leg in route["legs"]] == route["order"] == [t["id"] for t in route["timeline"]]
     assert route["legs"][0]["from"] == "start"
-    # 시간창: 출발 10:00 + full 8시간(가짜 도보는 추정보다 빠를 수 있어 넘치지 않는다)
-    assert route["timeline"][0]["arrive"] >= BODY.get("start_time", "10:00")
-    assert route["timeline"][-1]["depart"] <= "18:00"
+    assert route["timeline"][0]["arrive"] >= BODY.get("start_time", "10:00")  # 옛 화면 호환 타임라인
     assert svc.llm.calls == calls  # Claude(가짜 LLM)를 부르지 않는다
 
 
@@ -95,14 +82,33 @@ def test_replace_respects_exclude_ids(client, svc):
     assert r.status_code == 200 and r.json()["place"]["id"] == spares[-1]
 
 
-def test_replace_skips_candidate_that_does_not_fit_time_window(client, svc, monkeypatch):
+def test_replace_uses_stored_scores_same_objective_as_recommend(client, svc):
+    # P1: 남은 곳 + 후보마다 목적식으로 고른다. rec에 남긴 점수가 크게 높은 후보가 이동이 조금 늘어도 뽑힌다
     rec, themes = recommend(client, svc)
     old = rec["result"]["order"][0]
     spares = same_theme_spares(rec, themes, old, svc.repo)
-    too_far, ok = spares[-2], spares[-1]
-    monkeypatch.setattr(routing, "fits", lambda start, stops, duration, stations=(): stops[-1][0].id != too_far)
-    r = client.post("/api/routes/replace", json=body(rec, old, exclude_ids=spares[:-2]))
-    assert r.status_code == 200 and r.json()["place"]["id"] == ok
+    assert set(rec["result"]["scores"]) == set(rec["candidate_ids"])
+    for want in (spares[0], spares[-1]):
+        rec["result"]["scores"] = {**{c: 0 for c in rec["candidate_ids"]}, want: 10}
+        r = client.post("/api/routes/replace", json=body(rec, old))
+        assert r.status_code == 200 and r.json()["place"]["id"] == want
+
+
+def test_replace_old_rec_without_scores_picks_least_travel(client, svc):
+    rec, themes = recommend(client, svc)
+    old = rec["result"]["order"][0]
+    del rec["result"]["scores"]  # P1 전 rec: 모두 기본 점수 → 이동이 가장 적은 후보
+    out = client.post("/api/routes/replace", json=body(rec, old)).json()
+    kept = [i for i in rec["result"]["order"] if i != old]
+    rows = {r.id: r for r in svc.repo.places("osaka")}
+    city = next(c for c in svc.repo.cities() if c.code == "osaka")
+    start = city.start_points[rec["conditions"]["start_point"]]
+    spares = same_theme_spares(rec, themes, old, svc.repo)
+    pts = {"start": (start["lat"], start["lng"])} | {i: (rows[i].lat, rows[i].lng) for i in [*kept, *spares]}
+    m = routing.minutes_table(pts, svc.repo.stations("osaka"))
+    flat = {i: {"x": 5.0} for i in pts}
+    best = max(spares, key=lambda c: search.best_route([*kept, c], flat, m, k_range=(len(kept) + 1,) * 2)[0])
+    assert out["place"]["id"] == best
 
 
 def test_replace_with_no_candidate_left_is_not_enough(client, svc):

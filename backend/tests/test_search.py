@@ -1,0 +1,81 @@
+"""P1 묶음·순서 정확 탐색(app/search.py): 손 계산 정답 · 전수 탐색과 같은 답 · 시간."""
+import itertools
+import random
+import time
+
+import pytest
+
+from app import search
+
+
+def brute(ids, scores, minutes, lo, hi, alpha, lam):
+    """정답 확인용: 모든 묶음·모든 순서."""
+    best = None
+    for k in range(lo, hi + 1):
+        for combo in itertools.combinations(ids, k):
+            for perm in itertools.permutations(combo):
+                v = search.objective(perm, scores, minutes, alpha, lam)
+                if best is None or v > best[0] + 1e-9:
+                    best = (v, list(perm))
+    return best
+
+
+def test_objective_counts_each_theme_once():
+    scores = {"a": {"야경": 9, "디저트": 0}, "b": {"야경": 8, "디저트": 1}, "c": {"야경": 0, "디저트": 7}}
+    m = {("start", "a"): 10, ("a", "b"): 10, ("a", "c"): 10, ("b", "c"): 10, ("start", "c"): 10, ("c", "a"): 10}
+    # 야경 최고 9(a) + 디저트 최고 7(c) + α·(9 + 7) − λ·20
+    assert search.objective(["a", "c"], scores, m, alpha=0.5, lam=0.1) == pytest.approx(16 + 8 - 2)
+
+
+def test_picks_close_set_over_slightly_better_far_place():
+    # 야경 a(9, 먼 곳)·b(8, 가까운 곳), 디저트 c(8, 가까움). 2곳이면 b·c가 이동이 적어 이긴다
+    scores = {"a": {"야경": 9, "디저트": 0}, "b": {"야경": 8, "디저트": 0}, "c": {"야경": 0, "디저트": 8}}
+    m = {}
+    far = {"a"}
+    for x, y in itertools.permutations(["start", "a", "b", "c"], 2):
+        m[(x, y)] = 60 if far & {x, y} else 5
+    value, order = search.best_route(["a", "b", "c"], scores, m, k_range=(2, 2), alpha=0.5, lam=0.1)
+    assert sorted(order) == ["b", "c"]
+    assert order[0] in {"b", "c"} and value == pytest.approx(16 + 8 - 1)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_matches_brute_force_on_small_random_cases(seed):
+    rng = random.Random(seed)
+    ids = [f"p{i}" for i in range(8)]
+    themes = ["야경", "디저트", "사진"]
+    scores = {i: {t: rng.randint(0, 10) for t in themes} for i in ids}
+    pts = {"start": (0, 0)} | {i: (rng.random(), rng.random()) for i in ids}
+    m = {(a, b): round(60 * ((pts[a][0] - pts[b][0]) ** 2 + (pts[a][1] - pts[b][1]) ** 2) ** 0.5) + 3
+         for a in pts for b in pts if a != b}
+    lo, hi = (3, 4) if seed % 2 else (5, 6)
+    got = search.best_route(ids, scores, m, k_range=(lo, hi), alpha=0.5, lam=0.1, top_n=8)
+    want = brute(ids, scores, m, lo, hi, 0.5, 0.1)
+    assert got[0] == pytest.approx(want[0])
+
+
+def test_fewer_candidates_than_minimum_takes_all():
+    scores = {"a": {"x": 5}, "b": {"x": 4}}
+    m = {(x, y): 5 for x, y in itertools.permutations(["start", "a", "b"], 2)}
+    _, order = search.best_route(["a", "b"], scores, m, k_range=(3, 4), alpha=0.5, lam=0.1)
+    assert sorted(order) == ["a", "b"]
+
+
+def test_shortlist_keeps_best_place_of_each_theme():
+    # 사진 점수는 한 곳만 높고 나머지 테마 합은 낮아도, 축소 목록에 들어가야 한다
+    scores = {f"p{i}": {"야경": 9, "사진": 0} for i in range(15)} | {"photo": {"야경": 0, "사진": 10}}
+    short = search.shortlist(list(scores), scores, top_n=12, alpha=0.5)
+    assert "photo" in short and len(short) == 12
+
+
+def test_twenty_candidates_full_day_under_one_second():
+    rng = random.Random(1)
+    ids = [f"p{i}" for i in range(20)]
+    scores = {i: {t: rng.randint(0, 10) for t in ("a", "b", "c")} for i in ids}
+    m = {(a, b): rng.randint(3, 40) for a in ["start", *ids] for b in ["start", *ids] if a != b}
+    times = []
+    for _ in range(5):
+        t0 = time.perf_counter()
+        search.best_route(ids, scores, m, k_range=(5, 7), alpha=0.5, lam=0.1)
+        times.append(time.perf_counter() - t0)
+    assert max(times) < 1.0, times

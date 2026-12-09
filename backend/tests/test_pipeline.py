@@ -12,7 +12,6 @@ from app.contract import ErrorCode, RouteRequest, jst_today
 from app.repo import FixtureRepository
 
 FIXTURE = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "osaka_places.json"
-RECORDED = sorted((Path(__file__).resolve().parent / "fixtures" / "llm").glob("haiku-*.json"))
 
 
 def thursday():
@@ -30,7 +29,7 @@ def req(**kw) -> RouteRequest:
 
 
 class ScriptLLM:
-    """응답 문자열(또는 예외)을 차례로 돌려주는 시험용 LLM. 호출 수를 센다."""
+    """응답 문자열·함수(프롬프트 → 문자열)·예외를 차례로 돌려주는 시험용 LLM. 호출 수를 센다."""
 
     def __init__(self, responses, delay_s=0.0):
         self.responses = list(responses)
@@ -43,6 +42,8 @@ class ScriptLLM:
         r = self.responses[min(self.calls, len(self.responses)) - 1]
         if isinstance(r, Exception):
             raise r
+        if callable(r):
+            r = r(user)
         for i in range(0, len(r), 7):
             if self.delay_s:
                 await asyncio.sleep(self.delay_s)
@@ -50,9 +51,18 @@ class ScriptLLM:
         self.last_usage = {"input_tokens": 10, "output_tokens": 5}
 
 
-def answer(picks, spares, stay=50, intro="조용히 둘러보기 좋은 곳이에요."):
-    return json.dumps({"picks": [{"alias": a, "stay_min": stay, "intro": intro} for a in picks],
-                       "spares": spares}, ensure_ascii=False)
+def prompt_aliases(user):
+    return [json.loads(line)["alias"] for line in user.splitlines() if line.startswith('{"alias"')]
+
+
+def answer(top, intro="조용히 둘러보기 좋은 곳이에요.", extra=()):
+    """프롬프트의 후보 전부에 점수(top이면 10, 아니면 0) + top의 소개. extra = 후보 밖 별칭(지어낸 것)."""
+    def make(user):
+        aliases = prompt_aliases(user)
+        scores = [{"alias": a, "score": 10 if a in top else 0} for a in [*aliases, *extra]]
+        return json.dumps({"scores": scores, "intros": [{"alias": a, "intro": intro} for a in top]},
+                          ensure_ascii=False)
+    return make
 
 
 def services(llm_obj=None, repo=None, walker=None, **settings):
@@ -96,15 +106,31 @@ def test_stream_order_with_prompt_fake_llm():
     assert stages == ["filtering", "selecting", "routing", "writing"]  # D-068: checking 없음
     first_place, route_i = t.index("place"), t.index("route")
     assert first_place < t.index("route") < t.index("intro")
-    assert all(x in ("place", "place_removed", "stage") for x in t[first_place:route_i])
+    assert all(x in ("place", "stage") for x in t[first_place:route_i])  # 시간창으로 빼지 않는다(D-071 ⑩)
     assert t.count("intro") == len(final_ids(ev))
     assert ev[-1].rec_id == ev[0].rec_id and ev[-1].fallback is False
 
 
-def test_recorded_haiku_fixture_runs_without_fallback():
-    ev = run(req(), services(llm.FakeLLM(RECORDED[:1])))
+def test_recorded_sample_fixture_runs_without_fallback():
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(llm.FakeLLM([llm.SAMPLE_FIXTURE]), repo=repo))
+    assert len(repo.rec_logs[-1]["candidate_ids"]) == 20  # 녹화 예시는 별칭 20개
     assert ev[-1].type == "done" and ev[-1].fallback is False
     assert 5 <= len(places(ev)) <= 7
+
+
+def test_pins_come_all_at_once_when_scores_close_and_route_matches():
+    """P1: 점수 배열이 닫히면 루트를 정하고 핀을 한꺼번에 보낸다. rec_log에 점수를 남기고 picked = order."""
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(repo=repo))
+    t = types(ev)
+    first = t.index("place")
+    n = len(places(ev))
+    assert t[first:first + n] == ["place"] * n and 5 <= n <= 7
+    rec = repo.rec_logs[-1]
+    assert rec["picked_ids"] == rec["result"]["order"] == final_ids(ev) == [p.id for p in places(ev)]
+    assert set(rec["result"]["scores"]) == set(rec["candidate_ids"])
+    assert rec["prompt_version"] == llm.PROMPT_VERSION
 
 
 # --- 검증기: 지어낸 ID ---
@@ -118,7 +144,7 @@ def test_fabricated_alias_is_never_sent_and_counted():
     n = len(cands)
     assert n < 20, "이 시험은 후보가 20곳 미만인 조건이 필요하다"
     fake = f"c{n + 1:02d}"
-    script = ScriptLLM([answer([fake, "c01", "c02", "c03"], ["c04", "c05"])] * 2)
+    script = ScriptLLM([answer(["c01", "c02", "c03"], extra=[fake])] * 2)
     ev = run(r, services(script, repo=repo))
     sent = {e.id for e in places(ev)}
     assert sent <= {c.id for c in cands}
@@ -148,21 +174,26 @@ def test_condition_compliance(seed, themes, budget):
 
 def test_retry_once_then_fallback_to_allocation_order():
     repo = FixtureRepository(FIXTURE)
-    bad = ScriptLLM(['{"picks": [{"alias": "c01", "stay_min": 50, "intro": "x"}], "spares": []}'])
+    bad = ScriptLLM(['{"scores": [{"alias": "c01", "score": 5}], "intros": []}'])  # 점수 빠짐
     ev = run(req(), services(bad, repo=repo))
     assert bad.calls == 2
     assert ev[-1].type == "done" and ev[-1].fallback is True
     rec = repo.rec_logs[-1]
     assert rec["fallback_reason"] == "invalid_output"
-    cand_ids = rec["candidate_ids"]
-    assert rec["picked_ids"] == cand_ids[:recommend.FALLBACK_COUNT["full"]]
+    # 대체 = 후보 순서로 매긴 점수(앞일수록 높음)로 같은 탐색
+    by_id = {r.id: r for r in repo.places("osaka")}
+    cands = [by_id[i] for i in rec["candidate_ids"]]
+    start = repo.cities()[0].start_points["namba"]
+    minutes = routing.minutes_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
+                                    repo.stations("osaka"))
+    assert rec["picked_ids"] == pipeline.route_for(cands, pipeline.rank_scores(cands), minutes, (5, 7))
     intros = [e for e in ev if e.type == "intro"]
     assert intros and all(i.basis == "template" for i in intros)
 
 
 def test_second_attempt_success_is_not_fallback():
-    good = answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])
-    script = ScriptLLM(['{"picks": [', good])
+    good = answer(["c01", "c02", "c03", "c04", "c05"])
+    script = ScriptLLM(['{"scores": [', good])
     ev = run(req(), services(script))
     assert script.calls == 2 and ev[-1].fallback is False
 
@@ -174,28 +205,50 @@ def test_llm_exception_falls_back():
     assert repo.rec_logs[-1]["fallback_reason"] == "llm_error"
 
 
-def test_pins_sent_before_failure_are_kept():
-    script = ScriptLLM([answer(["c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"], ["c11", "c12"])] * 2)
-    ev = run(req(), services(script))
+def test_route_kept_when_intros_are_cut_off():
+    """점수가 다 들어와 루트를 정한 뒤 소개가 끊기면 대체가 아니다: 핀·루트는 그대로, 받은 소개만 AI."""
+    full = answer(["c01", "c02", "c03", "c04", "c05"])
+    script = ScriptLLM([lambda user: full(user)[:-40]])  # 소개 배열 중간에서 끊김
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(script, repo=repo))
     sent = [e.id for e in places(ev)]
-    assert ev[-1].fallback is True
-    assert len(sent) == len(set(sent))      # 같은 핀을 두 번 보내지 않는다
-    assert len(sent) >= 7
+    assert ev[-1].type == "done" and ev[-1].fallback is False and script.calls == 1
+    assert len(sent) == len(set(sent)) and 5 <= len(sent) <= 7
+    assert repo.rec_logs[-1]["fallback_reason"] is None
 
 
 # --- 시간 제한 ---
 
 def test_claude_over_timeout_gives_ai_less_result():
     repo = FixtureRepository(FIXTURE)
-    slow = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])], delay_s=0.05)
+    slow = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"])], delay_s=0.05)
     ev = run(req(), services(slow, repo=repo, llm_timeout_s=0.1))
     assert ev[-1].type == "done" and ev[-1].fallback is True
     assert repo.rec_logs[-1]["fallback_reason"] == "llm_timeout"
 
 
+def test_timeout_while_writing_intros_keeps_ai_route():
+    class ScoresThenHang:
+        last_usage = None
+
+        async def stream(self, model, system, user):
+            text = answer(["c01", "c02", "c03", "c04", "c05"])(user)
+            cut = text.index('"intros"')
+            yield text[:cut]
+            await asyncio.sleep(5)
+            yield text[cut:]
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(ScoresThenHang(), repo=repo, llm_timeout_s=1.0))  # 탐색(스레드)이 끝날 여유, 멈춤은 5초
+    rec = repo.rec_logs[-1]
+    assert ev[-1].type == "done" and ev[-1].fallback is False
+    assert rec["fallback_reason"] is None and rec["meta"]["retry_reason"] == "llm_timeout"
+    assert set(rec["picked_ids"]) == set(rec["candidate_ids"][:5])  # 점수 10인 c01~c05
+    assert all(e.basis == "template" for e in ev if e.type == "intro")
+
+
 def test_server_deadline_gives_upstream_timeout():
     repo = FixtureRepository(FIXTURE)
-    hang = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])], delay_s=5)
+    hang = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"])], delay_s=5)
     ev = run(req(), services(hang, repo=repo, deadline_s=0.3, llm_timeout_s=10))
     assert ev[-1].type == "error" and ev[-1].code == ErrorCode.UPSTREAM_TIMEOUT
     assert repo.rec_logs[-1]["status"] == "error"
@@ -213,11 +266,11 @@ def test_recommendation_makes_no_places_calls_and_keeps_picks():
     class RealWalk(routing.FakeWalkRouter):
         real_calls = True
     repo = FixtureRepository(FIXTURE)
-    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
+    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"])])
     ev = run(req(), services(script, repo=repo, walker=RealWalk()))
     rec = repo.rec_logs[-1]
     assert not [e for e in ev if e.type == "place_removed"]
-    assert final_ids(ev) == rec["candidate_ids"][:5] or set(final_ids(ev)) == set(rec["candidate_ids"][:5])
+    assert set(final_ids(ev)) == set(rec["candidate_ids"][:5])
     assert rec["google_calls"] == rec["meta"]["walk_calls"]  # Places 0
     assert "status_failures" not in rec["meta"]
 
@@ -288,9 +341,8 @@ def test_lesser_known_high_records_community_pick_ratio():
 
 # --- 1회차 리뷰 반영 ---
 
-def test_fallback_uses_template_intro_even_for_pins_from_failed_attempt():
-    excerpt_alias = "c01"
-    script = ScriptLLM([answer([excerpt_alias, "c02", "c03", "c04", "c05", "c06", "c07", "c08"], ["c09", "c10"])] * 2)
+def test_fallback_uses_template_intro_even_when_failed_attempts_had_intros():
+    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], extra=["c99"])] * 2)  # 지어낸 별칭 → 무효
     ev = run(req(), services(script))
     assert ev[-1].fallback is True
     assert all(e.basis == "template" for e in ev if e.type == "intro")
@@ -304,18 +356,18 @@ def test_meta_records_error_code_and_llm_error_type():
     assert repo.rec_logs[-1]["meta"]["error_code"] == "NOT_ENOUGH_CANDIDATES"
 
 
-def test_fabricated_spare_alias_is_counted():
+def test_fabricated_alias_in_scores_is_counted():
     repo = FixtureRepository(FIXTURE)
     r = req(duration="half", budget="mid", lesser_known="low")  # 후보 18곳 → c20은 지어낸 별칭
-    script = ScriptLLM([answer(["c01", "c02", "c03"], ["c04", "c20"])] * 2)
+    script = ScriptLLM([answer(["c01", "c02", "c03"], extra=["c20"])] * 2)
     run(r, services(script, repo=repo))
     assert repo.rec_logs[-1]["meta"]["invalid_aliases"] >= 1
 
 
 def test_retry_success_records_first_failure():
     repo = FixtureRepository(FIXTURE)
-    good = answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])
-    run(req(), services(ScriptLLM(['{"picks": [', good]), repo=repo))
+    good = answer(["c01", "c02", "c03", "c04", "c05"])
+    run(req(), services(ScriptLLM(['{"scores": [', good]), repo=repo))
     assert repo.rec_logs[-1]["meta"]["retry_reason"] == "invalid_output"
 
 
@@ -344,13 +396,11 @@ def test_route_legs_walk_with_polyline_or_transit_estimate_with_link():
             assert leg.estimated and leg.maps_url and "travelmode=transit" in leg.maps_url and leg.polyline is None
 
 
-def test_time_overflow_emits_place_removed_time_before_route():
-    script = ScriptLLM([answer(["c01", "c02", "c03", "c04"], ["c05", "c06"], stay=120)])
-    ev = run(req(duration="half"), services(script))
-    t = types(ev)
-    removed = [e for e in ev if e.type == "place_removed" and e.reason == "time"]
-    assert removed and all(t.index("place_removed") < t.index("route") for _ in removed)
-    assert not {e.id for e in removed} & set(final_ids(ev))
+def test_half_day_keeps_three_to_four_places_without_time_removal():
+    """D-071 ⑤⑩: 반나절은 3~4곳, 체류가 길어도 시간창으로 빼지 않는다(place_removed 없음)."""
+    ev = run(req(duration="half"), services(ScriptLLM([answer(["c01", "c02", "c03", "c04"])])))
+    assert ev[-1].type == "done" and not [e for e in ev if e.type == "place_removed"]
+    assert 3 <= len(final_ids(ev)) <= 4
 
 
 def test_walk_calls_count_only_real_router():
@@ -381,14 +431,14 @@ def test_walk_failure_falls_back_and_still_done():
 def test_cut_off_llm_attempt_marks_tokens_partial():
     """30초 시간 초과로 끊긴 시도는 과금 토큰을 다 못 셌다는 표시를 rec_log에 남긴다(1차 독립 검토)."""
     repo = FixtureRepository(FIXTURE)
-    slow = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])], delay_s=0.05)
+    slow = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"])], delay_s=0.05)
     run(req(), services(slow, repo=repo, llm_timeout_s=0.1))
     assert repo.rec_logs[-1]["meta"]["tokens_partial"] is True
 
 
 def test_finished_llm_attempt_tokens_are_complete():
     repo = FixtureRepository(FIXTURE)
-    ok = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
+    ok = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"])])
     run(req(), services(ok, repo=repo))
     rec = repo.rec_logs[-1]
     assert rec["meta"]["tokens_partial"] is False and rec["tokens"]["input_tokens"] == 10
@@ -421,7 +471,7 @@ def test_routing_plan_reports_walk_calls_before_calling():
     reported = []
     rows = FixtureRepository(FIXTURE).places("osaka")[:3]
     plan = asyncio.run(routing.plan({"lat": rows[0].lat, "lng": rows[0].lng}, [(r, 30) for r in rows], "10:00",
-                                    "full", Walker(), on_walk_calls=reported.append))
+                                    Walker(), on_walk_calls=reported.append))
     assert reported == [plan.walk_calls]
     assert all(r == [plan.walk_calls] for _, r in seen)  # 첫 호출보다 먼저 알렸다
 

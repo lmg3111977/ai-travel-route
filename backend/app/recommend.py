@@ -12,8 +12,6 @@ MAX_BAND = {"low": 1, "mid": 2, "high": 3}
 LESSER_KNOWN_QUOTA = {"low": 4, "mid": 10, "high": 14}
 CANDIDATE_COUNT = 20
 MIN_CANDIDATES = 12
-FALLBACK_COUNT = {"half": 4, "full": 6}          # [제안] AI 없는 대체의 장소 수(정본 개수 범위 안)
-SPARE_COUNT = 2
 DEFAULT_STAY = {"sight": 60, "food": 60, "cafe": 40}
 STAY_RANGE = (15, 240)
 THEME_KO = {"sight": "관광지", "food": "맛집", "cafe": "카페"}
@@ -70,7 +68,7 @@ def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.R
     """정본 2번. 덜 알려진 곳 몫 × 테마 칸으로 뽑기, 모자란 칸은 같은 묶음 → 아무 데서 채움.
     칸 안의 우선순위 = preordered면 받은 순서(R1 MMR 순서, embed.mmr_order), 아니면 seed 무작위.
     몫·칸은 순서와 무관한 하드 제약(D-056). 테마 칸 = 20/k곳씩(나머지는 앞 테마부터), 그 안의 덜 알려진 곳 칸 = 몫/k.
-    돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체는 앞쪽을 쓴다.
+    돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체(P1)는 이 순서로 점수를 매긴다(앞일수록 높음, pipeline.rank_scores).
     테마 안 순서는 덜 알려진 곳/아닌 곳을 몫 비율(몫/20)대로 섞음(AI 없는 대체 앞쪽도 몫을 따르게)."""
     if len(pool) < MIN_CANDIDATES:
         raise NotEnoughCandidates(len(pool))
@@ -128,10 +126,6 @@ def _interleave(lists: list[list[PlaceRow]], quota: int) -> list[PlaceRow]:
             lk_taken += k
     return out
 
-
-def fallback_picks(cands: Sequence[PlaceRow], duration: str) -> tuple[list[PlaceRow], list[PlaceRow]]:
-    n = FALLBACK_COUNT[duration]
-    return list(cands[:n]), list(cands[n:n + SPARE_COUNT])
 
 
 def template_intro(row: PlaceRow) -> str:
