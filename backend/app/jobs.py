@@ -222,22 +222,27 @@ def needs_attention(result: dict) -> bool:
             or result["overdue_dropped"] > 0 or result["missing_left"] > 0)
 
 
-def check_outcome(status: str, recheck: bool) -> tuple[str, bool | None]:
-    """구글 businessStatus → (우리 판단, active 바꿀 값 또는 None). 상태가 없는 곳(관광지 등)은 영업 중으로 본다."""
+def check_outcome(status: str, recheck: bool) -> tuple[str, bool | None, bool]:
+    """구글 businessStatus → (우리 판단, active 바꿀 값 또는 None, 사람이 볼지).
+    상태가 없는 곳(관광지 등)은 영업 중으로 본다. 되살리기는 OPERATIONAL일 때만 하고, 숨긴 장소의 값 없음과
+    모르는 값은 확인 못 한 것으로 보아 그대로 둔다(숨긴 장소는 hidden_temp 유지 → 30일 뒤 재확인)."""
     if status == "NOT_FOUND":
-        return "gone", None
+        return "gone", None, True
     if status == "CLOSED_PERMANENTLY":
-        return "deactivated", False
+        return "deactivated", False, False
     if status == "CLOSED_TEMPORARILY":
-        return "hidden_temp", False
-    return "kept", (True if recheck else None)
+        return "hidden_temp", False, False
+    if status == "OPERATIONAL" or (status == "" and not recheck):
+        return "kept", (True if recheck else None), False
+    return ("hidden_temp" if recheck else "kept"), None, True
 
 
 async def check_reported(store: JobStore, checker, limiter: guard.Limiter, day, *, place_cap: int, limit: int,
                          deadline: float) -> dict:
     """4번 단계(D-068). 대상을 읽고 한 곳씩 카운터를 잡아 확인·기록한다(건별 저장)."""
     t = asyncio.to_thread
-    out = {"status_checked": 0, "status_changed": [], "status_review": [], "status_stopped": None}
+    out = {"status_checked": 0, "status_changed": [], "status_review": [], "status_stopped": None,
+           "status_error_place": None}
     if checker is None:
         out["status_stopped"] = "no_checker"  # GOOGLE_MODE가 live가 아님
         return out
@@ -264,13 +269,13 @@ async def check_reported(store: JobStore, checker, limiter: guard.Limiter, day, 
             out["status_stopped"] = "time_budget"
             break
         except Exception:
-            log.warning("영업 확인 중단", exc_info=True)
-            out["status_stopped"] = "google_error"
+            log.warning("영업 확인 중단(%s)", pid, exc_info=True)
+            out["status_stopped"], out["status_error_place"] = "google_error", pid
             break
         out["status_checked"] += 1
-        outcome, active = check_outcome(status, tg["recheck"])
+        outcome, active, review = check_outcome(status, tg["recheck"])
         await t(store.save_check, pid, outcome, active)
-        if outcome == "gone":
+        if review:
             out["status_review"].append(pid)
         elif active is True:
             out["status_changed"].append({"place_id": pid, "outcome": "reactivated"})

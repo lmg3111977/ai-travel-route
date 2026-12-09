@@ -532,4 +532,6 @@ async def daily_job(deps=Depends(get_job_deps), g: guard.Guard = Depends(get_gua
     if jobs.needs_attention(result):
         log.error("daily_job_failed 매일 작업: 구글 위치 캐시 확인 필요 %s", result)
         return JSONResponse(result, status_code=502)
+    if result.get("status_review"):  # 200이어도 사람이 볼 장소(구글 404·id 없음·모르는 값)는 로그에 남긴다
+        log.warning("daily_job_review 영업 확인 사람 확인 필요 %s", result["status_review"])
     return JSONResponse(result)

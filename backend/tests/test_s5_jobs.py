@@ -574,3 +574,30 @@ def test_google_status_maps_404_to_not_found_and_raises_other_errors():
     assert asyncio.run(GooglePlaceStatus("k", client=Client(200)).check("g")) == "OPERATIONAL"
     with pytest.raises(RuntimeError):
         asyncio.run(GooglePlaceStatus("k", client=Client(500)).check("g"))
+
+
+def test_unknown_or_blank_status_on_recheck_keeps_state_and_asks_human():
+    """OPERATIONAL만 되살린다. 숨긴 장소의 값 없음·모르는 값은 그대로(hidden_temp 유지 → 30일 뒤 재확인)이고 사람이 본다."""
+    store = StatusStore([target("pl_blank", "gb", recheck=True), target("pl_odd", "go"), target("pl_park", "gp")])
+    out = run(store, None, place_cap=150, checker=FakeChecker({"gb": "", "go": "FUTURE_OPENING", "gp": ""}))
+    assert store.checks == [("pl_blank", "hidden_temp", None), ("pl_odd", "kept", None), ("pl_park", "kept", None)]
+    assert out["status_changed"] == []
+    assert out["status_review"] == ["pl_blank", "pl_odd"]    # 값 없는 관광지(처음 확인)는 영업 중으로 본다
+
+
+def test_status_error_names_the_place():
+    store = StatusStore([target("pl_a", "ga"), target("pl_bad", "gx")])
+    out = run(store, None, place_cap=150, checker=FakeChecker(fail_after=1))
+    assert out["status_error_place"] == "pl_bad"
+
+
+def test_job_endpoint_logs_review_list_even_on_200(caplog, monkeypatch):
+    store = StatusStore([target("pl_gone", "gd")])
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, None, FakeChecker({"gd": "NOT_FOUND"}))
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value")
+    try:
+        r = TestClient(main.app).post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"})
+    finally:
+        main.app.dependency_overrides.pop(main.get_job_deps, None)
+    assert r.status_code == 200
+    assert any("daily_job_review" in m.getMessage() and "pl_gone" in m.getMessage() for m in caplog.records)
