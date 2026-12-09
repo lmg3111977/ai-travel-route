@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import {
-  addSeen, applyReplace, clampStartTime, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
+  addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
   FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
@@ -47,7 +47,7 @@ const token = ref<string | null>(null);
 const busy = ref(false);
 // companion null = 고르지 않음: 그대로 null로 보냄(D-062, 서버가 프롬프트에서 동행을 뺌)
 const form = ref<ConditionValues>({
-  city: "osaka", trip_date: defaultTripDate(), duration: "full", start_time: "10:00", start_point: "namba",
+  city: "osaka", trip_date: defaultTripDate(), duration: "full", start_point: "namba",
   budget: "mid", companion: null, themes: ["sight", "food"], lesser_known: "mid", note: "",
 });
 const chosen = ref<string[]>([]); // 사용자가 고른 조건 줄(없으면 "· 기본")
@@ -286,15 +286,13 @@ async function toForm() {
 
 function applyRelax(patch: RelaxSuggestion["patch"]) {
   form.value = { ...form.value, ...patch };
-  if (patch.duration) form.value.start_time = clampStartTime(form.value.start_time, patch.duration);
   markChosen(Object.keys(patch));
   toForm();
 }
 
 /** 예시 루트 창 [이 조건으로 채우기]: 반나절·난바·관광지+맛집으로 채운다(날짜는 그대로, 시안 v4 동작). */
 function fillExample() {
-  form.value = { ...form.value, duration: "half", start_time: clampStartTime(form.value.start_time, "half"),
-    start_point: "namba", themes: ["sight", "food"] };
+  form.value = { ...form.value, duration: "half", start_point: "namba", themes: ["sight", "food"] };
   markChosen(["duration", "start_point", "themes"]);
   toForm();
 }
@@ -476,7 +474,7 @@ async function run(excludeIds: string[] = []) {
     </section>
     <!-- 결과: 지도 왼쪽 + 시간표 오른쪽 400px, 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
-      <ResultPanel :state="state" :start-time="form.start_time" :conditions="condSummary"
+      <ResultPanel :state="state" :conditions="condSummary"
                    :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
@@ -522,7 +520,7 @@ html, body, #app { margin: 0; height: 100%; font-family: var(--font-family); col
 [tabindex="-1"]:focus { outline: none; }
 a { color: var(--color-route); }
 :focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; } /* 선택 표시(파랑)와 구분되는 검정 포커스 고리 */
-.num, .tm, .time { font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
 .layout { display: flex; height: 100%; }
 .panel { width: var(--size-panel); flex: none; padding: var(--space-lg) var(--space-xl) var(--space-xxl); box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--color-line); }
 .panel h1 { font-size: var(--font-size-xl); margin: 0 0 var(--space-md); }
@@ -591,9 +589,6 @@ button, input, textarea { font: inherit; color: inherit; }
 .seg button + button { border-left: 1px solid var(--color-line-input); }
 .seg button:hover { background: var(--color-surface); }
 .seg button[aria-pressed="true"] { background: var(--color-route-soft); color: var(--color-route-ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--color-route); }
-.time { min-height: var(--size-touch); padding: 0 var(--space-md); border: 1px solid var(--color-line-input); border-radius: var(--radius-md); background: var(--color-bg); font-size: var(--font-size-base); }
-.field .help { display: block; font-size: var(--font-size-sm); color: var(--color-muted); margin-top: var(--space-xs); }
-.field .moved { display: block; font-size: var(--font-size-sm); color: var(--color-warn); background: var(--color-warn-bg); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-sm); margin-top: var(--space-xs); width: fit-content; }
 /* 주 버튼(D-048 ④ 폭 전체, 다른 화면의 주 버튼과 같은 진한 색) */
 .primary { display: block; width: 100%; margin-top: var(--space-xl); padding: var(--space-lg); background: var(--color-ink); color: var(--color-on-dark); border: 0; border-radius: var(--radius-lg); font-size: var(--font-size-lg); font-weight: 700; cursor: pointer; }
 .primary:hover:not(:disabled) { background: var(--color-route-ink); }
@@ -682,11 +677,9 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .route-cond { font-size: var(--font-size-sm); color: var(--color-muted); margin: var(--space-xxs) 0 var(--space-md); }
 .waiting .route-head { font-size: var(--font-size-xxl); margin: var(--space-xl) 0 var(--space-lg); }
 
-/* 세로 타임라인(D-048 ⑦⑧ NAVITIME·Citymapper): 시각 칸 · 노선 칸(정거장 원·선) · 내용 */
+/* 세로 순서표(D-048 ⑦⑧ NAVITIME·Citymapper): 노선 칸(정거장 원·선) · 내용. 시각 칸은 없음(D-071 ⑩) */
 .tl { list-style: none; margin: 0; padding: 0; }
-.tl .stop, .tl .leg { display: grid; grid-template-columns: var(--size-time-col) var(--size-rail) 1fr; gap: 0 var(--space-sm); padding: 0 var(--space-xs); border-radius: var(--radius-md); }
-.tl .tm { font-weight: 700; font-size: var(--font-size-md); text-align: right; padding-top: var(--space-xxs); }
-.tl .tm small { display: block; font-weight: 400; color: var(--color-muted); font-size: var(--font-size-xs); }
+.tl .stop, .tl .leg { display: grid; grid-template-columns: var(--size-rail) 1fr; gap: 0 var(--space-sm); padding: 0 var(--space-xs); border-radius: var(--radius-md); }
 .rail { position: relative; display: flex; justify-content: center; align-self: stretch; }
 /* 장소 안(머무는 동안)의 선은 가는 회색, 이동 구간은 굵은 색 선 조각(구글 길찾기처럼 장소와 이동을 모양으로 나눔) */
 .stop .rail::after { content: ""; position: absolute; top: var(--size-rail); bottom: 0; left: 50%; width: var(--space-xxs); margin-left: calc(var(--space-xxs) / -2); background: var(--color-line-input); }

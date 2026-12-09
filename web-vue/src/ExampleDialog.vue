@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { ref } from "vue";
 
-// 예시 루트 창(D-054: 누를 때만 보임). 결과 타임라인과 같은 칸(D-059 ②: 왼쪽 = 도착 시각 + 머무는 시간).
+// 예시 루트 창(D-054: 누를 때만 보임). 결과 순서표와 같은 칸(D-059 ②, 시각·체류 없음 D-071 ⑩).
 // D-066 ④: 조건 요약 한 줄 + 동선 그림(직접 그린 고정 그림, 구글 호출·저장 없음 D-025) + 장소마다 한 줄 소개(D-004).
-// 장소·시각·그림 좌표는 예시 값이다(시안 v5·v6). 소개는 장소 종류 수준의 말만 쓴다(지어낸 사실 없이).
+// 장소·이동 분·그림 좌표는 예시 값이다(시안 v5·v6). 소개는 장소 종류 수준의 말만 쓴다(지어낸 사실 없이).
 // [이 조건으로 채우기] = 반나절·난바·관광지+맛집(날짜는 그대로).
 const emit = defineEmits<{ fill: [] }>();
 const dlg = ref<HTMLDialogElement>();
 let opener: HTMLElement | null = null;
 
-const START = { at: "10:00", name: "난바역", x: 132, y: 130 };
+const START = { name: "난바역", x: 132, y: 130 };
 const STOPS = [
-  { at: "10:12", stay: 20, name: "난바 야사카 신사", theme: "sight", walk: 12, intro: "역에서 걸어서 들르기 좋은 동네 신사", x: 70, y: 116 },
-  { at: "10:42", stay: 45, name: "센니치마에 도구야스지 상점가", theme: "sight", walk: 10, intro: "주방 도구 가게가 모여 있는 상점가", x: 186, y: 110 },
-  { at: "11:33", stay: 60, name: "쿠로몬시장", theme: "food", walk: 6, intro: "먹거리 가게가 줄지어 있는 시장", x: 248, y: 90 },
-  { at: "12:43", stay: 60, name: "도톤보리", theme: "sight", walk: 10, intro: "물길을 따라 간판과 가게가 늘어선 번화가", x: 162, y: 54 },
+  { name: "난바 야사카 신사", theme: "sight", walk: 12, intro: "역에서 걸어서 들르기 좋은 동네 신사", x: 70, y: 116 },
+  { name: "센니치마에 도구야스지 상점가", theme: "sight", walk: 10, intro: "주방 도구 가게가 모여 있는 상점가", x: 186, y: 110 },
+  { name: "쿠로몬시장", theme: "food", walk: 6, intro: "먹거리 가게가 줄지어 있는 시장", x: 248, y: 90 },
+  { name: "도톤보리", theme: "sight", walk: 10, intro: "물길을 따라 간판과 가게가 늘어선 번화가", x: 162, y: 54 },
 ] as const;
 const THEME_KO = { sight: "관광지", food: "맛집" } as const;
 const SUMMARY = "반나절 · 난바 출발 · 관광지, 맛집"; // 결과 화면 머리 조건 요약과 같은 모양(도시·날짜는 뺌)
@@ -57,12 +57,11 @@ defineExpose({ open });
       </svg>
     </div>
     <ol class="tl">
-      <li class="stop"><span class="tm">{{ START.at }}</span><span class="rail"><span class="stopno startno">출발</span></span>
+      <li class="stop"><span class="rail"><span class="stopno startno">출발</span></span>
         <span class="body"><span class="pname">{{ START.name }}</span></span></li>
       <template v-for="(s, i) in STOPS" :key="s.name">
-        <li class="leg"><span /><span class="line" /><span class="what">도보 {{ s.walk }}분</span></li>
+        <li class="leg"><span class="line" /><span class="what">도보 {{ s.walk }}분</span></li>
         <li class="stop">
-          <span class="tm">{{ s.at }}<small>{{ s.stay }}분</small></span>
           <span class="rail" :class="{ end: i === STOPS.length - 1 }"><span class="stopno">{{ i + 1 }}</span></span>
           <span class="body"><span class="pname">{{ s.name }}</span> <span class="tag" :class="`t-${s.theme}`">{{ THEME_KO[s.theme] }}</span>
             <span class="intro">{{ s.intro }}</span></span>

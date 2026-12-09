@@ -8,7 +8,6 @@ export interface RouteRequest {
   city?: "osaka";
   trip_date?: string; // YYYY-MM-DD(JST), 생략하면 내일
   duration: "half" | "full";
-  start_time?: string; // HH:MM, 기본 10:00
   start_point: "namba" | "umeda";
   budget: "low" | "mid" | "high";
   // 메인페이지(D-055·D-062): 동행을 고르지 않았으면 null로 보낸다(입력 문장 유무와 관계없이). 비면 서버가 프롬프트 조건에서 뺀다
@@ -59,7 +58,6 @@ export interface Place {
   lat: number;
   lng: number;
   badges: Badge[];
-  stay_min: number;
   price_band: number | null;
   closed_unknown: boolean;
   google_place_id: string | null;
@@ -80,8 +78,9 @@ export type RouteEvent =
   | { type: "accepted"; rec_id: string }
   | { type: "stage"; name: "filtering" | "selecting" | "checking" | "routing" | "writing" }
   | Place
-  | { type: "place_removed"; id: string; reason: "closed" | "time" }
-  | { type: "route"; order: string[]; legs: Leg[]; timeline: { id: string; arrive: string; depart: string }[] }
+  | { type: "place_removed"; id: string; reason: "closed" }
+  // P1c(D-071 ⑩): 시각 없는 순서표 — 도착·출발 시각(timeline)·체류(stay_min)·출발 시각(start_time)은 계약에서 빠짐
+  | { type: "route"; order: string[]; legs: Leg[] }
   | {
       type: "intro"; id: string; text: string; basis: "wikivoyage" | "template";
       attribution: { url: string; license: string; modified: boolean } | null;

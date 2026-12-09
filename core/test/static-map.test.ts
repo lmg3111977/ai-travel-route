@@ -7,7 +7,7 @@ import type { Leg, Place } from "../src/contract";
 const START = { lat: 34.6662, lng: 135.5013 };
 const place = (id: string, i: number): Place => ({
   type: "place", id, name_ko: id, name_local: id, theme: "sight", lat: 34.6 + i / 100, lng: 135.5 + i / 100,
-  badges: [], stay_min: 60, price_band: null, closed_unknown: false, google_place_id: null,
+  badges: [], price_band: null, closed_unknown: false, google_place_id: null,
 });
 const leg = (from: string, to: string, mode: Leg["mode"] = "walk"): Leg => ({
   from, to, mode, minutes: 10, meters: 800, polyline: null, estimated: mode === "transit_est", maps_url: null,
@@ -40,7 +40,7 @@ describe("staticMapUrl (바탕 이미지)", () => {
     const s = done(["a", "b"]);
     const after = applyReplace(s, {
       rec_id: "r1", replaced_id: "b", place: place("z", 9),
-      route: { type: "route", order: ["a", "z"], legs: [leg("start", "a"), leg("a", "z", "transit_est")], timeline: [] },
+      route: { type: "route", order: ["a", "z"], legs: [leg("start", "a"), leg("a", "z", "transit_est")] },
       intro: { type: "intro", id: "z", text: "", basis: "template", attribution: null },
     });
     expect(staticMapUrl(after, START, { key: "K" })).not.toBe(staticMapUrl(s, START, { key: "K" }));

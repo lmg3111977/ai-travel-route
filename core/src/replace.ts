@@ -46,7 +46,7 @@ export async function replaceRoute(baseUrl: string, req: ReplaceRequest,
   return (await res.json()) as ReplaceResponse;
 }
 
-/** 바꾸기 응답 → 화면 상태(순수 함수). 장소는 새 루트 순서로, 구간·타임라인은 통째로 바꾸고 바뀐 장소의 소개는 지운다. */
+/** 바꾸기 응답 → 화면 상태(순수 함수). 장소는 새 루트 순서로, 구간은 통째로 바꾸고 바뀐 장소의 소개는 지운다. */
 export function applyReplace(s: RouteState, r: ReplaceResponse): RouteState {
   const byId = new Map<string, Place>(s.places.filter((p) => p.id !== r.replaced_id).map((p) => [p.id, p]));
   byId.set(r.place.id, r.place);
@@ -55,7 +55,6 @@ export function applyReplace(s: RouteState, r: ReplaceResponse): RouteState {
     ...s,
     places: r.route.order.map((id) => byId.get(id)).filter((p): p is Place => !!p),
     legs: r.route.legs,
-    timeline: r.route.timeline,
     intros: { ...intros, [r.intro.id]: r.intro },
   };
 }

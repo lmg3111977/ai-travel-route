@@ -5,7 +5,7 @@ import type { Leg, Place, RouteEvent } from "../src/contract";
 
 const place = (id: string, lat = 34.67, lng = 135.5, gid: string | null = null): Place => ({
   type: "place", id, name_ko: `${id} 한글`, name_local: `${id} 現地`, theme: "sight", lat, lng,
-  badges: [], stay_min: 60, price_band: null, closed_unknown: false, google_place_id: gid,
+  badges: [], price_band: null, closed_unknown: false, google_place_id: gid,
 });
 const leg = (from: string, to: string, over: Partial<Leg> = {}): Leg => ({
   from, to, mode: "walk", minutes: 10, meters: 700, polyline: null, estimated: false, maps_url: "https://maps/x", ...over,
@@ -21,7 +21,6 @@ function routed(): ReturnType<typeof initialRouteState> {
         leg("start", "a", { polyline: "_p~iF~ps|U_ulLnnqC_mqNvxq`@" }),
         leg("a", "b", { mode: "transit_est", minutes: 19, meters: 4500, estimated: true, maps_url: "https://maps/t" }),
       ],
-      timeline: [{ id: "a", arrive: "10:10", depart: "11:10" }, { id: "b", arrive: "11:29", depart: "12:29" }],
     },
     { type: "intro", id: "a", text: "소개 a", basis: "template", attribution: null },
   ];
@@ -40,23 +39,31 @@ describe("decodePolyline", () => {
 });
 
 describe("buildTimeline", () => {
-  it("alternates start → leg → stop in route order with times, stay and intro", () => {
-    const rows = buildTimeline(routed(), "10:00");
+  it("alternates start → leg → stop in route order with intro and no times (D-071 ⑩)", () => {
+    const rows = buildTimeline(routed());
     expect(rows.map((r) => r.kind)).toEqual(["start", "leg", "stop", "leg", "stop"]);
-    expect(rows[0]).toEqual({ kind: "start", time: "10:00" });
+    expect(rows[0]).toEqual({ kind: "start" });
     const [, walk, a, transit, b] = rows;
     if (walk.kind !== "leg" || a.kind !== "stop" || transit.kind !== "leg" || b.kind !== "stop") throw new Error("shape");
     expect(walk.leg.mode).toBe("walk");
-    expect(a).toMatchObject({ index: 1, arrive: "10:10", depart: "11:10", stayMin: 60 });
+    expect(Object.keys(a).sort()).toEqual(["index", "intro", "kind", "place"]);
+    expect(a.index).toBe(1);
     expect(a.place.id).toBe("a");
     expect(a.intro?.text).toBe("소개 a");
     expect(transit.leg.estimated).toBe(true);
-    expect(b).toMatchObject({ index: 2, arrive: "11:29" });
+    expect(b.index).toBe(2);
     expect(b.intro).toBeUndefined();
   });
 
+  it("still lists every stop when an older server also sends timeline times", () => {
+    const old = { type: "route", order: ["a"], legs: [leg("start", "a")],
+      timeline: [{ id: "a", arrive: "10:10", depart: "11:10" }] } as unknown as RouteEvent;
+    const rows = buildTimeline([place("a", 34.67, 135.5), old].reduce(reduceRoute, initialRouteState()));
+    expect(rows.map((r) => r.kind)).toEqual(["start", "leg", "stop"]);
+  });
+
   it("is empty before the route event", () => {
-    expect(buildTimeline([place("a")].reduce(reduceRoute, initialRouteState()), "10:00")).toEqual([]);
+    expect(buildTimeline([place("a")].reduce(reduceRoute, initialRouteState()))).toEqual([]);
   });
 });
 
