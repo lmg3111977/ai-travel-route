@@ -189,8 +189,9 @@ def test_no_station_data_keeps_old_formula():
     assert one_leg([place("b", 3500)], []).minutes == routing.estimate_minutes(3500)
 
 
-def test_walk_legs_ignore_stations():
-    sts = [station("s0", 0, lines=["X線"]), station("s1", 1000, lines=["X線"])]
+def test_walk_chosen_leg_uses_google_walk():
+    # P3: 1.2km 이하라도 수단은 비용으로 고른다(전철이 빠른 경우는 아래 P3 테스트). 양 끝에 쓸 역 쌍이 없으면 도보 → 구글 도보
+    sts = [station("only", 500, lines=["X線"])]
     walker = CountingWalker(fail_to=set())
     p = plan([place("a", 1000)], walker=walker, stations=sts)
     assert p.legs[0].mode == "walk" and len(walker.calls) == 1
@@ -205,3 +206,71 @@ def test_minutes_table_uses_station_estimate():
     assert new > routing.estimate_minutes(6000)
     assert routing.minutes_table(pts, [])[("start", "a")] == routing.estimate_minutes(6000)
     assert routing.minutes_table(pts, sts)[("start", "a")] == new
+
+
+# --- P3 구간 수단·걷기 비용 ---
+
+def near(*sts_and_m):
+    """leg_choice에 넘길 (거리, 역) 목록."""
+    return [(float(m), s) for s, m in sts_and_m]
+
+
+def choice(d, lines_a, lines_b, walk_weight=routing.WALK_WEIGHT):
+    # 출발 쪽 역은 출발에서 200m, 도착 쪽 역은 도착에서 200m, 두 역 사이 직선 700m(장소 사이 1100m 기준)
+    sa, sb = station("sa", 200, lines=lines_a), station("sb", 900, lines=lines_b)
+    return routing.leg_choice(d, near((sa, 200)), near((sb, 200)), walk_weight)
+
+
+def test_short_leg_walks_and_long_leg_takes_transit():
+    sts = [station("s0", 200, lines=["X線"]), station("s1", 3200, lines=["X線"])]
+    assert one_leg([place("b", 300)], sts).mode == "walk"
+    assert one_leg([place("b", 3500)], sts).mode == "transit_est"
+
+
+def test_short_leg_takes_transit_when_clearly_faster():
+    # 1km라도 역이 양 끝 바로 옆이고 같은 노선이면 전철이 2분 넘게 빠르다 → 전철(구글 도보 호출 없음)
+    sts = [station("s0", 0, lines=["X線"]), station("s1", 1000, lines=["X線"])]
+    walker = CountingWalker(fail_to=set())
+    leg = plan([place("a", 1000)], walker=walker, stations=sts).legs[0]
+    assert leg.mode == "transit_est" and leg.minutes == via(0, 1000, 0) and not walker.calls
+
+
+def test_tie_prefers_fewer_transfers_then_less_walking():
+    walk = routing.walk_minutes(1100)  # 18분
+    unknown = choice(1100, [], ["X線"])  # 전철 17분(노선 모름 +3) — 2분 안이라 환승 적은 도보
+    assert unknown.mode == "walk" and unknown.minutes == walk
+    same = choice(1100, ["X線"], ["X線"])  # 전철 14분 — 2분 넘게 빠름
+    assert same.mode == "transit_est" and same.minutes == via(400, 700, 0)
+    # 환승 수가 같으면(둘 다 0) 덜 걷는 쪽: 차이 2분 안의 같은 노선 전철
+    close = routing.leg_choice(900, near((station("a", 0, lines=["X線"]), 200)),
+                               near((station("b", 500, lines=["X線"]), 200)))
+    assert abs(routing.walk_minutes(900) - via(400, 500, 0)) <= routing.TIE_MIN
+    assert close.mode == "transit_est" and close.minutes == via(400, 500, 0)
+
+
+def test_tie_cost_is_the_chosen_modes_cost():
+    # 느린 쪽(도보 18분)을 골랐으면 탐색 비용도 18(전철 17이 아님) → 탐색과 화면 수단이 어긋나지 않음
+    assert choice(1100, [], ["X線"]).cost == routing.walk_minutes(1100)
+    a = place("a", 1100)[0]
+    pts = {"start": (START["lat"], START["lng"]), "a": (a.lat, a.lng)}
+    sts = [station("sa", 200), station("sb", 900, lines=["X線"])]
+    assert routing.minutes_table(pts, sts)[("start", "a")] == routing.walk_minutes(1100)
+    leg = one_leg([place("a", 1100)], sts)
+    assert leg.mode == "walk"
+
+
+def test_walk_weight_turns_boundary_leg_into_transit():
+    diff = (["A線"], ["B線"])  # 전철 20분(환승 +6) vs 도보 18분 → 가중치 1이면 도보
+    assert choice(1100, *diff).mode == "walk"
+    heavy = choice(1100, *diff, walk_weight=1.5)  # 도보 비용 27 → 전철
+    assert heavy.mode == "transit_est" and heavy.cost == heavy.minutes == via(400, 700, routing.TRANSFER_MIN)
+    a = place("a", 1100)[0]
+    pts = {"start": (START["lat"], START["lng"]), "a": (a.lat, a.lng)}
+    sts = [station("sa", 200, lines=["A線"]), station("sb", 900, lines=["B線"])]
+    assert routing.minutes_table(pts, sts, walk_weight=1.5)[("start", "a")] == heavy.cost
+    p = plan([place("a", 1100)], stations=sts, walk_weight=1.5)
+    assert p.legs[0].mode == "transit_est"
+
+
+def test_walk_minutes_matches_old_short_estimate():
+    assert all(routing.walk_minutes(d) == routing.estimate_minutes(d) for d in (0, 100, 799, 1200))
