@@ -9,7 +9,7 @@ import DateSegments from "./DateSegments.vue";
 // 메인(조건) 화면 — 시안 v5·설계/디자인/screens/메인.md. 맨 위 제목 + 자연어 입력칸(note, D-055), 조건 줄 6개는
 // 처음에 기본값으로 접혀 있고(D-055) 누른 줄만 그 자리에서 큰 질문으로 열린다(D-054). 고르면 아직 기본값인 다음 줄이 열린다.
 // 확정은 [루트 만들기] 하나(D-055). 도시는 조건 줄 첫 줄(D-059).
-const props = defineProps<{ cities: City[]; disabled: boolean; submitting: boolean; botFail: boolean }>();
+const props = defineProps<{ cities: City[]; disabled: boolean; submitting: boolean }>();
 const form = defineModel<ConditionValues>({ required: true });
 /** 사용자가 고른 조건 줄(city·trip_date·duration·start_point·themes). 없으면 "· 기본"을 보인다. */
 const chosen = defineModel<string[]>("chosen", { required: true });
@@ -127,14 +127,18 @@ function onFormEnter(e: KeyboardEvent) {
     <h1 id="title" class="title">어떤 하루를 보낼까요?</h1>
     <div class="ask" @click="ask?.focus()">
       <textarea ref="ask" :value="form.note ?? ''" rows="1" :maxlength="NOTE_MAX" aria-labelledby="title"
-                aria-describedby="ask-hint note-count" placeholder="예: 부모님과 천천히 시장 구경" data-testid="note"
+                aria-describedby="note-count" placeholder="예: 부모님과 천천히 시장 구경" data-testid="note"
                 @input="onNote" @keydown="onAskKey" />
       <span id="note-count" class="count num" :class="{ near: (form.note ?? '').length >= 70 }">{{ (form.note ?? "").length }}/{{ NOTE_MAX }}</span>
     </div>
-    <p id="ask-hint" class="ask-hint">날짜·출발 같은 조건은 아래에서 골라 주세요.</p>
     <div class="presets">
       <button v-for="p in PRESETS" :key="p" type="button" class="preset" data-testid="preset" @click="preset(p)">{{ p }}</button>
     </div>
+    <!-- D-064 ④: 결과 모양을 미리 보는 [예시 루트 보기]는 입력칸 아래 눈에 띄는 상자 한 줄(주 버튼 아래 링크에서 옮김) -->
+    <button type="button" class="excard" data-testid="example-link" @click="emit('example')">
+      <svg class="excard-ico" width="40" height="16" viewBox="0 0 40 16" aria-hidden="true">
+        <line x1="5" y1="8" x2="35" y2="8" /><circle cx="5" cy="8" r="4" /><circle cx="20" cy="8" r="4" /><circle cx="35" cy="8" r="4" />
+      </svg>예시 루트 보기<span class="go" aria-hidden="true">›</span></button>
 
     <div class="conds">
       <p class="conds-h">조건</p>
@@ -216,16 +220,8 @@ function onFormEnter(e: KeyboardEvent) {
       </div>
     </div>
 
-    <div v-if="botFail" class="notice warn" role="alert" data-testid="bot-fail">
-      <p class="notice-head">확인 실패</p>
-      <div class="notice-body">
-        <p class="notice-title">사람인지 확인하지 못했어요</p>
-        <p class="notice-detail">잠시 뒤 [루트 만들기]를 다시 눌러 주세요. 확인 상자가 보이면 체크해 주세요.</p>
-      </div>
-    </div>
     <slot name="check" />
     <button ref="make" class="primary" type="submit" :disabled="!canSubmit" data-testid="submit">
       {{ submitting ? "루트 만드는 중…" : "루트 만들기" }}</button>
-    <button type="button" class="exlink" data-testid="example-link" @click="emit('example')">예시 루트 보기</button>
   </form>
 </template>

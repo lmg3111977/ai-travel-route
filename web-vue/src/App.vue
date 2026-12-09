@@ -46,8 +46,9 @@ const form = ref<ConditionValues>({
   budget: "mid", companion: null, themes: ["sight", "food"], lesser_known: "mid", note: "",
 });
 const chosen = ref<string[]>([]); // 사용자가 고른 조건 줄(없으면 "· 기본")
-const submitting = ref(false); // [루트 만들기] 뒤 숨은 사람 확인 중(D-054 ⑯)
-const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 실패(메인에 남아 안내)
+const submitting = ref(false); // [루트 만들기]·[다시 추천]·[다시 시도] 뒤 숨은 사람 확인 중(D-054 ⑯, D-064 ⑤)
+const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 실패(그 화면에 남아 주 버튼 위에 안내)
+// 메인·대기·결과 화면은 한 번에 하나만 보이므로 확인 상자도 하나만 있다(같은 ref)
 const checkBox = ref<InstanceType<typeof TurnstileBox>>();
 const example = ref<InstanceType<typeof ExampleDialog>>();
 const START_KO_FULL = START_KO as Record<string, string>;
@@ -67,7 +68,6 @@ const lastExcluded = ref(0); // 지금 화면 결과를 낸 요청이 뺀 본 �
 const replacing = ref<string | null>(null); // R2b: 바꾸는 중인 장소 id
 const changedId = ref<string | null>(null); // 마지막으로 바꿔 넣은 장소(결과 화면에 "변경함" 표시)
 const replaceError = ref("");
-// 결과·오류 화면에서 [다시 추천]을 누를 때 쓸 새 Turnstile 토큰(토큰은 한 번만 쓸 수 있다)
 // 대기 중 멈춤(연결 끊김·서버 시간 초과·서버 오류, 스트림 전 거절 포함): 받은 장소는 남기고 [다시 시도]를 보인다(시안 v2 8번)
 const halted = computed(() => {
   const err = refusal.value ?? state.value.error;
@@ -226,23 +226,29 @@ function fillExample() {
   screen.value = "form";
 }
 
-/** [루트 만들기]: 숨은 사람 확인(D-054 ⑯)을 지나면 보낸다. 브라우저 쪽에서 실패하면 메인에 남아 안내한다. */
-async function submit() {
+/** 숨은 사람 확인(D-054 ⑯, 결과·대기는 D-064 ⑤)을 돌려 통과하면 true. 브라우저 쪽에서 실패하면 그 화면에 남아 안내한다. */
+async function passCheck(): Promise<boolean> {
   botFail.value = false;
-  if (siteKey) {
-    submitting.value = true;
-    let t: string | null | undefined = null;
-    try {
-      t = await checkBox.value?.run();
-    } catch (e) {
-      console.error("사람 확인 실행 실패", e); // 원 오류는 콘솔에, 화면은 확인 실패 안내
-    } finally {
-      submitting.value = false;
-    }
-    if (!t) { botFail.value = true; return; }
+  if (!siteKey) return true;
+  submitting.value = true;
+  let t: string | null | undefined = null;
+  try {
+    t = await checkBox.value?.run();
+  } catch (e) {
+    console.error("사람 확인 실행 실패", e); // 원 오류는 콘솔에, 화면은 확인 실패 안내
+  } finally {
+    submitting.value = false;
   }
-  run();
+  if (!t) botFail.value = true;
+  return !!t;
 }
+
+/** [루트 만들기]: 숨은 사람 확인을 지나면 보낸다. */
+async function submit() {
+  if (await passCheck()) run();
+}
+// 다른 화면으로 넘어가면 지난 화면의 확인 실패 안내는 지운다
+watch([screen, showMap], () => { botFail.value = false; });
 
 function remember(ids: string[]) {
   seen.value = addSeen(seen.value, ids);
@@ -254,8 +260,9 @@ function resetSeen() {
   saveSeen(sessionStore, []);
 }
 
-/** 같은 조건으로 다시 추천: 지금까지 본 장소를 빼고 보낸다. 새 seed는 서버가 만든다. */
-function again(reset = false) {
+/** 같은 조건으로 다시 추천([다시 추천]·[다시 시도]): 숨은 사람 확인을 지나면 지금까지 본 장소를 빼고 보낸다. 새 seed는 서버가 만든다. */
+async function again(reset = false) {
+  if (!(await passCheck())) return;
   if (reset) resetSeen();
   run([...seen.value]);
 }
@@ -344,14 +351,16 @@ async function run(excludeIds: string[] = []) {
       <div class="page-main"><div class="col">
         <p v-if="loadError" class="band" role="alert">{{ loadError }}</p>
         <ConditionForm v-if="screen === 'form'" v-model="form" v-model:chosen="chosen" :cities="cities"
-                       :disabled="busy || !apiBase || !cities.length" :submitting="submitting" :bot-fail="botFail"
+                       :disabled="busy || !apiBase || !cities.length" :submitting="submitting"
                        @submit="submit" @example="example?.open()">
-          <template #check><TurnstileBox v-if="siteKey" ref="checkBox" v-model="token" :site-key="siteKey" hidden /></template>
+          <template #check><TurnstileBox v-if="siteKey" ref="checkBox" v-model="token" :site-key="siteKey"
+                                         :failed="botFail" action="[루트 만들기]를" /></template>
         </ConditionForm>
         <WaitingPanel v-else :state="state" :conn-error="connError" :refusal="refusal" :form="form"
-                      :excluded="lastExcluded" :again-disabled="busy || (!!siteKey && !token)" :halted="halted"
+                      :excluded="lastExcluded" :again-disabled="busy || submitting" :halted="halted"
                       @back="screen = 'form'" @relax="applyRelax" @reset-again="again(true)" @retry="again()" @example="example?.open()">
-          <template #check><TurnstileBox v-if="siteKey && canAgain" v-model="token" :site-key="siteKey" /></template>
+          <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
+                                         :failed="botFail" :action="halted ? '[다시 시도]를' : '[본 장소도 다시 넣고 다시 추천]을'" /></template>
         </WaitingPanel>
       </div></div>
       <footer class="ft"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a>
@@ -362,11 +371,12 @@ async function run(excludeIds: string[] = []) {
     <section v-else class="panel">
       <ResultPanel :state="state" :start-time="form.start_time" :conditions="condSummary"
                    :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
-                   :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || (!!siteKey && !token)"
+                   :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :vote="vote" :vote-msg="voteMsg" :voting="voting" :prompt="prompt"
                    @vote="castVote" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
                    @back="screen = 'form'" @again="again()" @reset-seen="resetSeen" @replace="replacePlace">
-        <template #check><TurnstileBox v-if="siteKey && canAgain" v-model="token" :site-key="siteKey" /></template>
+        <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
+                                       :failed="botFail" action="[다시 추천]을" /></template>
         <template #footer>
           <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
             <a href="/terms" data-testid="terms-link">이용약관</a> ·
@@ -421,7 +431,6 @@ button, input, textarea { font: inherit; color: inherit; }
 .ask textarea::placeholder { color: var(--color-muted); }
 .ask .count { position: absolute; right: var(--space-lg); bottom: var(--space-xs); font-size: var(--font-size-xs); color: var(--color-muted); }
 .ask .count.near { color: var(--color-warn); font-weight: 700; }
-.ask-hint { font-size: var(--font-size-sm); color: var(--color-muted); text-align: center; margin: var(--space-sm) 0 0; }
 .presets { display: flex; gap: var(--space-sm); justify-content: center; flex-wrap: wrap; margin-top: var(--space-md); }
 .preset { min-height: var(--size-touch); padding: 0 var(--space-lg); border: 1px solid var(--color-line-input); border-radius: var(--radius-pill); background: var(--color-bg); font-size: var(--font-size-md); cursor: pointer; }
 .preset:hover { background: var(--color-surface); }
@@ -474,17 +483,32 @@ button, input, textarea { font: inherit; color: inherit; }
 .primary { display: block; width: 100%; margin-top: var(--space-xl); padding: var(--space-lg); background: var(--color-ink); color: var(--color-on-dark); border: 0; border-radius: var(--radius-lg); font-size: var(--font-size-lg); font-weight: 700; cursor: pointer; }
 .primary:hover:not(:disabled) { background: var(--color-route-ink); }
 .primary:disabled { background: var(--color-disabled-bg); color: var(--color-muted); cursor: default; }
-.exlink { display: block; margin: var(--space-sm) auto 0; background: none; border: 0; color: var(--color-route); text-decoration: underline; font-size: var(--font-size-md); cursor: pointer; min-height: var(--size-touch); padding: 0 var(--space-sm); }
-.conditions .notice { margin: var(--space-xl) 0 0; }
-.turnstile { margin-top: var(--space-md); min-height: 65px; }
-.turnstile.hidden { min-height: 0; margin-top: 0; } /* 숨은 검사: 사람 확인이 필요할 때만 위젯이 이 자리에 보인다 */
-.turnstile.hidden > div:not(:empty) { margin-top: var(--space-md); }
-/* 예시 루트 창(D-054): 결과 타임라인과 같은 칸 */
-dialog.example { border: 0; border-radius: var(--radius-lg); padding: var(--space-xl) var(--space-xxl); max-width: 480px; width: calc(100% - 32px); box-sizing: border-box; box-shadow: 0 8px 32px var(--color-shadow); }
+/* [예시 루트 보기](D-064 ④): 칩(알약)과 다른 묶음 상자 모양 한 줄, 시안 v6 Q2 ① */
+.excard { display: flex; align-items: center; gap: var(--space-md); width: 100%; margin-top: var(--space-lg); min-height: calc(var(--size-touch) + var(--space-xs)); padding: 0 var(--space-lg); border: 1px solid var(--color-route); border-radius: var(--radius-lg); background: var(--color-route-soft); color: var(--color-route-ink); font-weight: 700; font-size: var(--font-size-base); text-align: left; cursor: pointer; }
+.excard:hover { background: var(--color-bg); }
+.excard-ico { flex: none; }
+.excard-ico line { stroke: var(--color-route); stroke-width: 3; }
+.excard-ico circle { fill: var(--color-bg); stroke: var(--color-route); stroke-width: 2.5; }
+.excard .go { margin-left: auto; font-size: var(--font-size-lg); }
+/* 숨은 사람 확인(D-054 ⑯, D-064 ⑤): 평소 자리 없음. 확인이 필요할 때 위젯, 실패하면 안내가 이 자리(주 버튼 바로 위)에 보인다 */
+.turnstile .notice { margin: var(--space-xl) 0 0; }
+.ts-widget.shown { margin-top: var(--space-md); } /* 확인 창이 실제로 보일 때만 자리를 띄운다(TurnstileBox.vue shown) */
+/* 예시 루트 창(D-054): 결과 타임라인과 같은 칸. D-064 ④ 조건 요약 + 동선 그림 + 한 줄 소개, 좁은 화면은 창 안에서 스크롤 */
+dialog.example { border: 0; border-radius: var(--radius-lg); padding: var(--space-xl) var(--space-xxl); max-width: 480px; width: calc(100% - 32px); max-height: calc(100% - 32px); overflow-y: auto; box-sizing: border-box; box-shadow: 0 8px 32px var(--color-shadow); }
+dialog.example .exmap { height: 180px; border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; margin: 0 0 var(--space-md); }
+dialog.example .exmap svg { display: block; width: 100%; height: 100%; background: var(--color-map-bg); }
+.exmap .street { stroke: var(--color-line); stroke-width: 6; stroke-linecap: round; }
+.exmap .river { fill: none; stroke: var(--color-route-soft); stroke-width: 10; }
+.exmap .path { fill: none; stroke: var(--color-route); stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; }
+.exmap .pin circle { fill: var(--color-bg); stroke: var(--color-route); stroke-width: 3; }
+.exmap .pin text { fill: var(--color-route); font-size: 11px; font-weight: 800; }
+.exmap .start rect { fill: var(--color-ink); }
+.exmap .start text { fill: var(--color-on-dark); font-size: 10px; font-weight: 800; }
 dialog.example::backdrop { background: var(--color-shadow); }
 dialog.example h2 { font-size: var(--font-size-xl); margin: 0 0 var(--space-xxs); }
 dialog.example .sub { font-size: var(--font-size-sm); color: var(--color-muted); margin: 0 0 var(--space-md); }
 dialog.example .leg { min-height: 32px; }
+dialog.example .intro { display: block; margin-top: var(--space-xxs); }
 dialog.example .row2 { display: flex; gap: var(--space-sm); margin-top: var(--space-lg); }
 dialog.example .row2 button { flex: 1; }
 /* L7 장소 신고 창(시안 v2-11): 넓은 화면은 예시 창과 같은 가운데 창, 좁은 화면은 아래에서 올라오는 시트(아래 미디어 쿼리) */
@@ -521,7 +545,8 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .panel-scroll { flex: 1; position: relative; /* 안의 .sr(absolute)가 스크롤 칸에 잘리게 하는 위치 기준. 없으면 문서 전체가 스크롤됨(감사 A1) */ overflow-y: auto; padding: var(--space-sm) var(--space-xl) var(--space-xl); min-height: 0; }
 .actbar { flex: none; position: relative; z-index: 2; border-top: 1px solid var(--color-line); padding: var(--space-md) var(--space-xl); background: var(--color-bg); }
 .actbar .btns { margin: 0; }
-.actbar .turnstile { margin: 0 0 var(--space-sm); }
+.actbar .turnstile .notice { margin: 0 0 var(--space-sm); }
+.actbar .ts-widget.shown { margin: 0 0 var(--space-sm); }
 .route-head { font-size: var(--font-size-xl); font-weight: 700; margin: var(--space-xs) 0 0; }
 .route-cond { font-size: var(--font-size-sm); color: var(--color-muted); margin: var(--space-xxs) 0 var(--space-md); }
 .waiting .route-head { font-size: var(--font-size-xxl); margin: var(--space-xl) 0 var(--space-lg); }
@@ -688,6 +713,9 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
   .seg button { padding: 0 var(--space-md); }
   .steps { flex-wrap: wrap; }
   .step { flex: 1 1 40%; }
+  dialog.example { padding: var(--space-lg); }
+  dialog.example .exmap { height: 150px; }
+  dialog.example .row2 { flex-direction: column; } /* 375에서 [이 조건으로 채우기]가 두 줄로 꺾이지 않게 세로로 쌓음(감사 A28) */
   dialog.report { margin: auto 0 0; width: 100%; max-width: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: var(--space-lg); }
 }
 </style>

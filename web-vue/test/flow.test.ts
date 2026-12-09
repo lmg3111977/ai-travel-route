@@ -2,6 +2,8 @@
 // L4 화면 테스트 최소: 조건 화면 → (가짜 서버 응답) → 결과 화면 한 흐름. 브라우저 없이 happy-dom으로 App 전체를 띄운다.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import App from "../src/App.vue";
 import StaticMap from "../src/StaticMap.vue";
 
@@ -267,6 +269,109 @@ it("예시 루트 창의 [이 조건으로 채우기]는 반나절·난바·관�
   expect(dur.text()).toContain("반나절");
   await submitAndWait(w);
   expect(routeBodies[0]).toMatchObject({ duration: "half", start_point: "namba", themes: ["sight", "food"] });
+});
+
+// ── 출시 첫 화면 정리(D-064) ─────────────────────────────
+
+it("첫 화면: 입력칸 아래 설명 줄이 없고 입력칸은 글자 수만 가리킨다(D-064 ①)", async () => {
+  const w = await ready();
+  expect(w.find("#ask-hint").exists()).toBe(false);
+  expect(w.get('[data-testid="note"]').attributes("aria-describedby")).toBe("note-count");
+  expect(w.get('[data-testid="condition-form"]').text()).not.toContain("골라 주세요");
+});
+
+it("화면 문구·검색 설명·공유 문구에 특정 도시 표현이 없다(고른 도시 값만, D-064 ②)", async () => {
+  const w = await ready();
+  const form = w.get('[data-testid="condition-form"]');
+  const cityRow = row(w, "도시").text();
+  expect(cityRow).toContain("오사카"); // 고른 도시 값은 조건 줄에 보인다
+  expect(form.text().replace(cityRow, "")).not.toContain("오사카");
+  const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8") // npm test는 web-vue에서 돈다;
+  expect(html).not.toMatch(/오사카|도쿄|Osaka|Tokyo/);
+});
+
+it("[예시 루트 보기]는 입력칸 아래·조건 줄 위의 상자 한 줄이고 주 버튼 아래 링크는 없다(D-064 ④)", async () => {
+  const w = await ready();
+  const links = w.findAll('[data-testid="example-link"]');
+  expect(links).toHaveLength(1);
+  const link = links[0].element, conds = w.get(".conds").element, ask = w.get(".ask").element;
+  expect(ask.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(link.compareDocumentPosition(conds) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(links[0].text()).toContain("예시 루트 보기");
+});
+
+it("예시 창: 조건 요약 한 줄 + 동선 그림 + 장소마다 한 줄 소개(D-064 ④)", async () => {
+  const w = await ready();
+  await w.get('[data-testid="example-link"]').trigger("click");
+  const dlg = w.get('[data-testid="example"]');
+  expect(dlg.get(".sub").text()).toBe("반나절 · 난바 출발 · 관광지, 맛집");
+  const map = dlg.get('[data-testid="example-map"]');
+  expect(map.element.tagName.toLowerCase()).toBe("svg");
+  expect(map.findAll("circle")).toHaveLength(4); // 방문 순서 핀 4개(구글 이미지 아님)
+  const intros = dlg.findAll(".intro");
+  expect(intros).toHaveLength(4);
+  expect(intros.every((i) => i.text().length > 0)).toBe(true);
+});
+
+/** 숨은 위젯 가짜: 그릴 때마다 마지막 위젯 설정을 잡아 두고, execute는 그 위젯의 결과를 낸다. */
+function stubHiddenTurnstile(result: () => "pass" | "error") {
+  vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+  const s = { renders: [] as Record<string, unknown>[], executes: 0 };
+  let n = 0;
+  vi.stubGlobal("turnstile", {
+    render: (_el: unknown, o: Record<string, unknown>) => { s.renders.push(o); return `w${++n}`; },
+    remove: () => {}, reset: () => {},
+    execute: () => {
+      const o = s.renders.at(-1) as Record<string, (t?: string) => void>;
+      const k = ++s.executes;
+      setTimeout(() => (result() === "pass" ? o.callback(`tok-${k}`) : o["error-callback"]()), 0);
+    },
+  });
+  return s;
+}
+
+it.each([["통과하면 새 토큰으로 다시 추천한다", "pass"], ["실패하면 결과에 남아 버튼 띠 위에 안내한다", "error"]] as const)(
+  "결과 화면 [다시 추천]도 숨은 사람 확인(D-064 ⑤): %s", async (_n, mode) => {
+    let second = false;
+    const s = stubHiddenTurnstile(() => (second ? mode : "pass"));
+    const w = await ready();
+    await submitAndWait(w);
+    second = true;
+    await vi.waitFor(() => expect(s.renders.length).toBe(2)); // 결과 화면 위젯도 숨김으로 그림
+    expect(s.renders.every((o) => o.execution === "execute" && o.appearance === "interaction-only")).toBe(true);
+    const again = w.get('[data-testid="again"]');
+    expect(again.attributes("disabled")).toBeUndefined(); // 토큰 없이도 켜져 있다(누를 때 검사)
+    await again.trigger("click");
+    if (mode === "pass") {
+      await vi.waitFor(() => expect(routeBodies).toHaveLength(2));
+      expect(routeBodies[1]).toMatchObject({ turnstile_token: "tok-2" });
+    } else {
+      const fail = await vi.waitFor(() => w.get('[data-testid="actbar"] [data-testid="bot-fail"]'));
+      expect(fail.text()).toContain("[다시 추천]");
+      expect(routeBodies).toHaveLength(1);
+      expect(w.find('[data-testid="result"]').exists()).toBe(true);
+      expect(w.get('[data-testid="again"]').attributes("disabled")).toBeUndefined();
+    }
+  });
+
+it("대기 화면에서 멈춘 뒤 [다시 시도]도 숨은 사람 확인을 지나 보낸다(D-064 ⑤)", async () => {
+  const s = stubHiddenTurnstile(() => "pass");
+  const real = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+  let failed = false;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === `${API}/api/routes` && !failed) { failed = true; routeBodies.push(JSON.parse(init!.body as string)); throw new TypeError("network"); }
+    return real(url, init);
+  }));
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const w = await ready();
+  await w.get('[data-testid="submit"]').trigger("click");
+  const retry = await vi.waitFor(() => w.get('[data-testid="retry"]'));
+  expect(retry.attributes("disabled")).toBeUndefined();
+  expect(s.renders.at(-1)).toMatchObject({ execution: "execute", appearance: "interaction-only" }); // 대기 화면 위젯도 숨김
+  await retry.trigger("click");
+  await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
+  expect(routeBodies[1]).toMatchObject({ turnstile_token: `tok-${s.executes}` });
+  err.mockRestore();
 });
 
 it("결과 화면: 머리 아래 조건 요약 한 줄, [다시 추천]·[조건 바꾸기]는 아래 고정 띠에(D-059 ③④)", async () => {
