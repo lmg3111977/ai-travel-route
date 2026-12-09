@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { COMMENT_NOTE_MAX, DISCLAIMER, THANKS_TEXT, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
+import { COMMENT_NOTE_MAX, DISCLAIMER, THANKS_TEXT, buildTimeline, placeMapsUrl, relaxedNotice, sameFocus, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
 import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
-  state: RouteState; startLabel: string; conditions: string; changedId: string | null;
+  state: RouteState; startLabel: string; conditions: string; range: Range; changedId: string | null;
   replacing: string | null; replaceError: string; replaceErrorId: string | null; replaceMsg: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
   // L7 별점: 고른 별(0 = 아직)·단계(idle 고르는 중 → sending → thanks 감사 문구 → leaving 내려감 → done 사라짐)·
   // 오류 안내 한 줄, 첫 결과 뒤 묻기 창을 띄웠는지
@@ -50,6 +50,7 @@ const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려
 const REMOVED_KO = { closed: "영업하지 않아 뺐어요" } as const;
 
 const rows = computed(() => buildTimeline(props.state));
+const relaxed = computed(() => relaxedNotice(props.state.relaxed, props.range, props.state.places.length));
 /** 정거장 아래(머무는 동안) 선: 다음에 이동 구간이 있으면 가는 회색 선, 마지막 정거장은 선 없음. 이동 모양은 구간 줄이 그린다. */
 function railAfter(i: number) {
   return rows.value[i + 1]?.kind === "leg" ? "" : "end";
@@ -81,6 +82,13 @@ function legText(l: Leg) {
       <p class="notice-head">안내</p>
       <div class="notice-body"><p class="notice-title">적어 주신 '하고 싶은 것'을 장소 후보를 모을 때는 반영하지 못했어요</p>
         <p class="notice-detail">AI가 장소를 고르고 소개를 쓸 때는 참고했어요.</p></div>
+    </div>
+    <!-- P2 완화 안내: 서버가 후보 부족으로 조건을 풀었을 때만. 알림(파란 띠)이라 경고 노랑이 아니고, 초점은 옮기지 않는다 -->
+    <div v-if="relaxed" class="notice" role="status" data-testid="relaxed">
+      <p class="notice-head">안내</p>
+      <div class="notice-body"><p class="notice-title">{{ relaxed.title }}</p>
+        <ul class="notice-list"><li v-for="l in relaxed.lines" :key="l" class="notice-detail">{{ l }}</li></ul>
+        <div class="relax"><button type="button" class="relax-btn" data-testid="relaxed-back" @click="$emit('back')">조건 바꾸기</button></div></div>
     </div>
     <p class="sr" role="status" data-testid="replace-status">{{ replaceMsg }}</p>
 

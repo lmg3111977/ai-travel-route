@@ -3,6 +3,10 @@
 export type Theme = "sight" | "food" | "cafe";
 export type Badge = "community_pick" | "lesser_known";
 export type Companion = "solo" | "friends" | "couple" | "family";
+export type BaseCity = "auto" | "osaka";
+export type Range = "near" | "city" | "far";
+/** done.relaxed: 후보가 모자라 서버가 푼 조건(푼 순서). radius = 범위를 넓힘 · leg_cap = 한 번 이동 상한을 늘림 · count = 장소 수를 줄임 */
+export type Relaxed = "radius" | "leg_cap" | "count";
 
 export interface RouteRequest {
   city?: "osaka";
@@ -17,6 +21,10 @@ export interface RouteRequest {
   seed?: number | null; // 0 이상 2^31 미만 정수(rec_log.seed int4)
   turnstile_token?: string | null;
   exclude_ids?: string[]; // R2a 이미 본 장소(pl_ 형식, 최대 40개). 브라우저 sessionStorage에만 둔다(D-018)
+  // P2(D-071·D-073): 기본값 그대로면 P2 전과 같은 결과. 조건 화면은 요청 본문에 세 값을 늘 넣는다(conditions.ts)
+  base_city?: BaseCity; // 기준 도시(auto = 서버가 고름)
+  range?: Range; // 이동 범위: 한 동네 위주 · 시내 곳곳 · 멀어도 괜찮아요
+  less_walking?: boolean; // 걷기 적게
   note?: string | null; // R3 자유 입력 1줄(선호). 서버가 제어문자는 공백으로, URL은 지우고 정리 후 80자(NOTE_MAX) 초과면 422, 비면 null
 }
 
@@ -86,7 +94,7 @@ export type RouteEvent =
       attribution: { url: string; license: string; modified: boolean } | null;
     }
   // note_unused(R1, D-058): 메모가 있었지만 후보 고르기에 쓰지 못함. 예전 서버는 보내지 않는다
-  | { type: "done"; rec_id: string; fallback: boolean; note_unused?: boolean }
+  | { type: "done"; rec_id: string; fallback: boolean; note_unused?: boolean; relaxed?: Relaxed[] }
   | { type: "error"; code: ErrorCode; hint: string; cap?: CapKind | null };
 
 /** R2b POST /api/routes/replace 요청. kept_ids = 지금 루트 순서의 id(replace_id 포함). */

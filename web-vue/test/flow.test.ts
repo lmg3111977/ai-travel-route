@@ -51,11 +51,13 @@ let routeBodies: unknown[];
 let feedbackBodies: unknown[];
 let feedbackStatus: number; // L7 /api/feedback 응답 상태(204 = 저장)
 let wrapper: VueWrapper | undefined;
+let doneExtra: Record<string, unknown>; // done 이벤트에 덧붙일 필드(P2 relaxed 등)
 
 beforeEach(() => {
   routeBodies = [];
   feedbackBodies = [];
   feedbackStatus = 204;
+  doneExtra = {};
   sessionStorage.clear();
   vi.stubEnv("VITE_API_BASE_URL", API);
   vi.stubEnv("VITE_TURNSTILE_SITE_KEY", ""); // 위젯 없이 보낸다(로컬 개발과 같음)
@@ -65,7 +67,7 @@ beforeEach(() => {
     if (url === `${API}/api/cities`) return new Response(JSON.stringify(CITIES), { status: 200 });
     if (url === `${API}/api/routes` && init?.method === "POST") {
       routeBodies.push(JSON.parse(init.body as string));
-      const sse = EVENTS.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+      const sse = EVENTS.map((e) => (e.type === "done" ? { ...e, ...doneExtra } : e)).map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
       return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
     }
     if (url === `${API}/api/feedback` && init?.method === "POST") {
@@ -169,12 +171,12 @@ async function submitAndWait(w: VueWrapper) {
   await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
 }
 
-it("첫 화면: 제목·입력칸이 주인공이고 조건 줄 6개는 기본값으로 접혀 있다", async () => {
+it("첫 화면: 제목·입력칸이 주인공이고 조건 줄 8개는 기본값으로 접혀 있다", async () => {
   const w = await ready();
   expect(w.get("h1.title").text()).toBe("어떤 하루를 보낼까요?");
   expect(w.get('[data-testid="note"]').element.tagName).toBe("TEXTAREA");
   const r = rows(w);
-  expect(r.map((x) => x.get(".k").text())).toEqual(["도시", "여행 날짜", "기간", "출발", "테마", "더 보기"]);
+  expect(r.map((x) => x.get(".k").text())).toEqual(["도시", "여행 날짜", "기간", "출발", "테마", "이동 범위", "기준 도시", "더 보기"]);
   expect(r.every((x) => x.text().includes("· 기본"))).toBe(true);
   expect(r[0].text()).toContain("오사카");
   expect(r.every((x) => x.attributes("aria-expanded") === "false")).toBe(true);
@@ -213,7 +215,7 @@ it.each([
   const w = await ready();
   await w.get('[data-testid="note"]').setValue(note);
   if (pick) {
-    await rows(w)[5].trigger("click"); // 더 보기
+    await row(w, "더 보기").trigger("click");
     await w.get(`[data-testid="companion-${pick}"]`).trigger("click");
   }
   await submitAndWait(w);
@@ -417,7 +419,7 @@ it("결과 화면: 머리 아래 조건 요약 한 줄, [다시 추천]·[조건
   const w = await ready();
   await submitAndWait(w);
   expect(w.get('[data-testid="status"]').text()).toMatch(/^루트 · 2곳/);
-  expect(w.get('[data-testid="route-cond"]').text()).toMatch(/^오사카 · \d+월 \d+일 \(.\) · 하루 · 난바 출발 · 관광지, 맛집$/);
+  expect(w.get('[data-testid="route-cond"]').text()).toMatch(/^오사카 · \d+월 \d+일 \(.\) · 하루 · 난바 출발 · 관광지, 맛집 · 시내 곳곳$/);
   const bar = w.get('[data-testid="actbar"]');
   expect(bar.find('[data-testid="again"]').exists()).toBe(true);
   expect(bar.find('[data-testid="back"]').exists()).toBe(true);
@@ -1430,4 +1432,113 @@ it("M4(민규 2026-12-10 상세지도로 통일): 장소 A → 먼 B는 800ms li
     expect(last.frames).toHaveLength(2); // 물러났다 들어가기 없음
     expect(String(last.frames[1].transform)).toBe("translate(-840px, -840px) scale(2)"); // 320 − 2×580
   } finally { m.unmount(); proto.animate = had; }
+});
+
+// ── P2: 이동 범위·걷기 적게·기준 도시, 완화 안내 ──
+const qh = (w: VueWrapper) => w.get('[data-testid="question"] h2').text();
+const opts = (w: VueWrapper) => w.findAll('[data-testid="question"] .opt:not(.walk)');
+
+it("P2: 기본 조건으로 보내면 요청 본문에 range city · less_walking false · base_city auto가 들어간다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  expect(routeBodies[0]).toMatchObject({ range: "city", less_walking: false, base_city: "auto" });
+  expect(w.get('[data-testid="route-cond"]').text()).toMatch(/ · 시내 곳곳$/);
+  expect(w.find('[data-testid="relaxed"]').exists()).toBe(false);
+});
+
+it("P2: 이동 범위 줄 — 걷기 적게는 질문을 닫지 않고, 단계를 고르면 닫혀 기준 도시가 열린다", async () => {
+  const w = await ready();
+  expect(row(w, "이동 범위").text()).toContain("시내 곳곳");
+  expect(row(w, "이동 범위").text()).toContain("· 기본");
+  await row(w, "이동 범위").trigger("click");
+  expect(qh(w)).toBe("얼마나 넓게 다닐까요?");
+  const group = w.get('[data-testid="question"] [role="group"]');
+  expect(group.attributes("aria-labelledby")).toBe("q");
+  const walk = w.get('[data-testid="less-walking"]');
+  expect(walk.text()).toContain("걷기 적게");
+  expect(walk.text()).toContain("걷는 구간을 줄여서 찾아요.");
+  expect(walk.attributes("aria-pressed")).toBe("false");
+  await walk.trigger("click");
+  expect(qh(w)).toBe("얼마나 넓게 다닐까요?"); // 닫히지 않음
+  expect(w.get('[data-testid="less-walking"]').attributes("aria-pressed")).toBe("true");
+  const steps = opts(w);
+  expect(steps.map((o) => o.get(".a").text())).toEqual(["한 동네 위주", "시내 곳곳", "멀어도 괜찮아요"]);
+  expect(steps.map((o) => o.get(".b").text())).toEqual([
+    "한 동네 안 가까운 곳 위주로 다녀요.", "도시 안 여기저기를 오가요.", "이동이 길어져도 더 넓게 찾아요."]);
+  expect(steps.map((o) => o.attributes("aria-pressed"))).toEqual(["false", "true", "false"]);
+  for (const o of steps) expect(document.getElementById(o.attributes("aria-describedby")!)?.textContent).toBe(o.get(".b").text());
+  await steps[0].trigger("click");
+  expect(qh(w)).toBe("어디를 중심으로 찾을까요?"); // 다음 기본값 줄이 열림
+  expect(row(w, "이동 범위").text()).toContain("한 동네 위주 · 걷기 적게");
+  expect(row(w, "이동 범위").text()).not.toContain("· 기본");
+  expect(row(w, "이동 범위").attributes("aria-expanded")).toBe("false");
+});
+
+it("P2: 기준 도시 줄 — 자동(기본)·오사카 상자, 고르면 요약이 바뀐다", async () => {
+  const w = await ready();
+  expect(row(w, "기준 도시").text()).toContain("자동 · 기본");
+  await row(w, "기준 도시").trigger("click");
+  expect(qh(w)).toBe("어디를 중심으로 찾을까요?");
+  expect(w.get('[data-testid="question"] .opts').classes()).toContain("three");
+  expect(opts(w).map((o) => o.get(".a").text())).toEqual(["자동", "오사카"]);
+  expect(opts(w)[0].get(".b").text()).toBe("알아서 정해요.");
+  expect(opts(w)[0].attributes("aria-pressed")).toBe("true");
+  await opts(w)[1].trigger("click");
+  expect(row(w, "기준 도시").text()).toContain("오사카");
+  expect(row(w, "기준 도시").text()).not.toContain("기본");
+  await row(w, "도시").trigger("click"); // 도시를 고르면 기준 도시는 자동으로 돌아간다(메인.md 3절)
+  await opts(w)[0].trigger("click");
+  expect(row(w, "기준 도시").text()).toContain("자동 · 기본");
+});
+
+it("P2: 한 동네 위주 + 걷기 적게 → 요청 본문과 결과 조건 요약 끝", async () => {
+  const w = await ready();
+  await row(w, "이동 범위").trigger("click");
+  await w.get('[data-testid="less-walking"]').trigger("click");
+  await opts(w)[0].trigger("click");
+  await submitAndWait(w);
+  expect(routeBodies[0]).toMatchObject({ range: "near", less_walking: true, base_city: "auto" });
+  expect(w.get('[data-testid="route-cond"]').text()).toMatch(/ · 관광지, 맛집 · 한 동네 위주 · 걷기 적게$/);
+});
+
+it("P2: done.relaxed가 빈 목록이거나 없으면 완화 안내 상자가 없다", async () => {
+  doneExtra = { relaxed: [] };
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.find('[data-testid="relaxed"]').exists()).toBe(false);
+});
+
+it("P2: relaxed [\"radius\"] → 제목 '찾는 범위를 넓혔어요', 본문 한 줄에 고른 단계 이름, 파란 안내 띠·role=status·초점 이동 없음", async () => {
+  doneExtra = { relaxed: ["radius"] };
+  const w = await ready();
+  await row(w, "이동 범위").trigger("click");
+  await opts(w)[0].trigger("click");
+  await submitAndWait(w);
+  const box = w.get('[data-testid="relaxed"]');
+  expect(box.attributes("role")).toBe("status");
+  expect(box.classes()).toContain("notice");
+  expect(box.classes()).not.toContain("warn");
+  expect(box.get(".notice-head").text()).toBe("안내");
+  expect(box.get(".notice-title").text()).toBe("찾는 범위를 넓혔어요");
+  expect(box.findAll("li").map((l) => l.text())).toEqual(["'한 동네 위주' 안에서는 맞는 곳이 모자라 조금 더 넓게 골랐어요."]);
+  expect(box.element.contains(document.activeElement)).toBe(false);
+  expect(box.text()).not.toMatch(/죄송|아쉽게도|완화/);
+  // 머리 조건 요약 바로 아래, 타임라인 위
+  const html = w.get('[data-testid="result"]').html();
+  expect(html.indexOf('data-testid="route-cond"')).toBeLessThan(html.indexOf('data-testid="relaxed"'));
+  expect(html.indexOf('data-testid="relaxed"')).toBeLessThan(html.indexOf('data-testid="timeline"'));
+});
+
+it("P2: relaxed [radius, count] + 장소 2곳 → 제목 '2곳으로 골랐어요', 본문 2줄(범위 줄 먼저), [조건 바꾸기]는 조건 화면으로", async () => {
+  doneExtra = { relaxed: ["radius", "count"], fallback: true };
+  const w = await ready();
+  await submitAndWait(w);
+  const box = w.get('[data-testid="relaxed"]');
+  expect(box.get(".notice-title").text()).toBe("2곳으로 골랐어요");
+  expect(box.findAll("li").map((l) => l.text())).toEqual([
+    "'시내 곳곳' 안에서는 맞는 곳이 모자라 조금 더 넓게 골랐어요.", "조건에 맞는 곳이 모자라 평소보다 적게 골랐어요."]);
+  const html = w.get('[data-testid="result"]').html(); // "AI 없이" 상자가 위, 완화 안내가 아래
+  expect(html.indexOf('data-testid="fallback"')).toBeLessThan(html.indexOf('data-testid="relaxed"'));
+  await box.get('[data-testid="relaxed-back"]').trigger("click");
+  expect(w.find('[data-testid="cond-row"]').exists()).toBe(true);
 });

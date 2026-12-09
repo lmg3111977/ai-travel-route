@@ -17,3 +17,4 @@ export * from "./feedback";
 export * from "./cf-analytics";
 export * from "./coverage-regions";
 export * from "./reveal";
+export * from "./relaxed-notice";
