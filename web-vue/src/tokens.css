@@ -53,4 +53,8 @@
   --size-rail: 32px;
   --size-line: 4px;
   --size-col: 640px;
+  --size-ad-side: 300px;
+  --size-ad-banner: 90px;
+  --motion-focus: 600ms;
+  --motion-easing: ease-in-out;
 }

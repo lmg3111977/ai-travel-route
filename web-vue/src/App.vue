@@ -4,7 +4,7 @@ import {
   addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
-  FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
+  COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -128,11 +128,15 @@ async function pickFromMap(id: string) {
   if (top) box.scrollBy({ top, behavior: reduce ? "auto" : "smooth" });
 }
 
-// L7 의견(D-061): 결과 화면 별점(rec마다 한 번, 제출 뒤 못 바꿈)과 첫 결과 뒤 한 번 묻는 창(탭당 한 번, sessionStorage)
+// L7 의견(D-061): 첫 결과 뒤 한 번 묻는 별점 창(탭당 한 번, sessionStorage. rec마다 한 번, 제출 뒤 못 바꿈)
 const stars = ref(0);
 const fb = ref<"idle" | "sending" | "thanks" | "leaving" | "done">("idle");
 const voteMsg = ref("");
 const prompt = ref(false);
+// 별점이 3점 이하면 별점 저장 뒤 글 의견 창이 열린다(off 닫힘 → idle 쓰는 중 → sending → thanks → leaving → off)
+const comment = ref<"off" | "idle" | "sending" | "thanks" | "leaving">("off");
+const commentText = ref("");
+const commentMsg = ref("");
 const report = ref<InstanceType<typeof ReportDialog>>();
 const replaceAsk = ref<InstanceType<typeof ReplaceDialog>>();
 
@@ -156,11 +160,18 @@ function closePrompt() {
   clearTimeout(promptTimer);
   prompt.value = false;
 }
+function closeComment() {
+  clearTimeout(thanksTimer);
+  comment.value = "off";
+  commentText.value = "";
+  commentMsg.value = "";
+}
 // 화면이 내려간 뒤 타이머가 남아 저장값을 쓰지 않게(테스트에서 앞 화면의 타이머가 뒤 테스트를 깨뜨렸음)
 onBeforeUnmount(() => { clearTimeout(promptTimer); clearTimeout(thanksTimer); });
 // 결과가 다 그려지고 몇 초 뒤에 묻는다. 그 전에 결과 화면을 떠나면(다시 추천·조건 바꾸기) 묻지 않고 다음 결과로 미룬다
 watch(showMap, (on) => {
   closePrompt();
+  closeComment();
   if (!on || feedbackAsked) return;
   promptTimer = setTimeout(() => {
     feedbackAsked = true;
@@ -169,7 +180,7 @@ watch(showMap, (on) => {
   }, FEEDBACK_PROMPT_DELAY_MS);
 });
 
-// 제출 → 감사 문구가 올라와 THANKS_HOLD_MS(2초) 머문 뒤 내려가고(LEAVE_MS) 평가 칸·묻기 창이 사라진다
+// 제출 → 감사 문구가 올라와 THANKS_HOLD_MS(2초) 머문 뒤 내려가고(LEAVE_MS) 묻기 창이 사라진다
 async function rate() {
   const recId = state.value.recId;
   if (!recId || fb.value !== "idle" || !stars.value) return;
@@ -178,6 +189,12 @@ async function rate() {
   try {
     await sendFeedback(apiBase, { rec_id: recId, kind: "rating", stars: stars.value });
     if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다(run이 단계를 되돌림)
+    if (stars.value <= COMMENT_STARS_MAX) { // 낮은 별점: 감사 문구 대신 글 의견 창을 연다(별점은 이미 저장됨)
+      fb.value = "done";
+      prompt.value = false;
+      comment.value = "idle";
+      return;
+    }
     fb.value = "thanks";
     thanksTimer = setTimeout(() => {
       fb.value = "leaving";
@@ -188,6 +205,29 @@ async function rate() {
     if (state.value.recId !== recId) return;
     fb.value = "idle";
     voteMsg.value = feedbackErrorText(e);
+  }
+}
+
+// 글 의견 보내기: 글은 rec마다 첫 것만 서버가 받는다. 보낸 뒤 감사 문구가 올라와 2초 머문 뒤 내려가고 창이 사라진다
+async function sendComment() {
+  const recId = state.value.recId;
+  const req = recId ? commentRequest(recId, commentText.value) : null;
+  if (!recId || !req || comment.value !== "idle") return;
+  comment.value = "sending";
+  commentMsg.value = "";
+  try {
+    await sendFeedback(apiBase, req);
+    if (state.value.recId !== recId) return;
+    comment.value = "thanks";
+    thanksTimer = setTimeout(() => {
+      comment.value = "leaving";
+      thanksTimer = setTimeout(closeComment, LEAVE_MS);
+    }, THANKS_HOLD_MS);
+  } catch (e) {
+    if (!(e instanceof HttpError)) console.error("글 의견 보내기 실패", e);
+    if (state.value.recId !== recId) return;
+    comment.value = "idle";
+    commentMsg.value = feedbackErrorText(e);
   }
 }
 
@@ -406,6 +446,7 @@ async function run(excludeIds: string[] = []) {
   stars.value = 0;
   fb.value = "idle";
   voteMsg.value = "";
+  closeComment();
   lastExcluded.value = excludeIds.length;
   focus.value = null;
   liveMoved.value = false;
@@ -472,13 +513,15 @@ async function run(excludeIds: string[] = []) {
         <a href="/terms" data-testid="terms-link">이용약관</a>
         <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></footer>
     </section>
-    <!-- 결과: 지도 왼쪽 + 시간표 오른쪽 400px, 버튼은 아래 고정 띠(D-059 ④) -->
+    <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
       <ResultPanel :state="state" :conditions="condSummary"
                    :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt"
+                   :comment="comment" :comment-text="commentText" :comment-msg="commentMsg"
+                   @comment-text="(v) => (commentText = v)" @send-comment="sendComment" @close-comment="closeComment"
                    @stars="(v) => (stars = v)" @rate="rate" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
                    @back="toForm" @again="again()" @reset-seen="resetSeen" @replace="askReplace">
         <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
@@ -491,7 +534,10 @@ async function run(excludeIds: string[] = []) {
         </template>
       </ResultPanel>
     </section>
-    <div v-show="showMap" class="map-wrap" data-testid="map-area">
+    <!-- 지도 무대(D-078): 머리 줄(오른쪽 위 브랜드) · 둥근 지도 · 오른쪽 세로 칸과 아래 띠는 광고·기능용으로 비워 둔 자리 -->
+    <div v-show="showMap" class="stage">
+     <header class="stage-top"><a href="/" class="home" data-testid="brand-link">AI 여행 루트</a></header>
+     <div class="map-wrap" data-testid="map-area">
       <!-- 기본 지도는 상세 지도를 보는 동안 숨기기만 한다(이미지를 다시 받지 않고, 확대·위치도 그대로) -->
       <div v-show="!liveMap" class="static-wrap" data-testid="static-wrap">
         <StaticMap v-if="canStatic" :src="staticSrc" :overlay="overlay" :focus="focus" :alt="mapAlt" :names="placeNames"
@@ -506,6 +552,7 @@ async function run(excludeIds: string[] = []) {
       <button v-if="liveMap && liveMoved" type="button" class="map-btn zoom-reset live" data-testid="live-reset"
               @click="renderer?.resetView()">위치 초기화</button>
       <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
+     </div>
     </div>
     <ExampleDialog v-if="!isTextPage" ref="example" @fill="fillExample" />
     <ReportDialog v-if="!isTextPage" ref="report" :api-base="apiBase" :rec-id="state.recId" />
@@ -515,14 +562,14 @@ async function run(excludeIds: string[] = []) {
 </template>
 
 <style>
-/* 값은 모두 tokens.css(원본 core design-tokens.ts)의 변수. 배치: 데스크톱은 지도 왼쪽·시간표 오른쪽 400px(시안 v2 12번). */
+/* 값은 모두 tokens.css(원본 core design-tokens.ts)의 변수. 배치: 데스크톱은 시간표 왼쪽 400px·오른쪽 지도 무대(D-078). */
 html, body, #app { margin: 0; height: 100%; font-family: var(--font-family); color: var(--color-ink); background: var(--color-bg); line-height: 1.5; word-break: keep-all; }
 [tabindex="-1"]:focus { outline: none; }
 a { color: var(--color-route); }
 :focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; } /* 선택 표시(파랑)와 구분되는 검정 포커스 고리 */
 .num { font-variant-numeric: tabular-nums; }
 .layout { display: flex; height: 100%; }
-.panel { width: var(--size-panel); flex: none; padding: var(--space-lg) var(--space-xl) var(--space-xxl); box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--color-line); }
+.panel { width: var(--size-panel); flex: none; padding: var(--space-lg) var(--space-xl) var(--space-xxl); box-sizing: border-box; overflow-y: auto; border-right: 1px solid var(--color-line); }
 .panel h1 { font-size: var(--font-size-xl); margin: 0 0 var(--space-md); }
 .home { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: var(--size-touch); font-weight: 700; font-size: var(--font-size-xl); }
 button, input, textarea { font: inherit; color: inherit; }
@@ -710,14 +757,11 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .tl .changed, .tl .changed:hover { background: var(--color-route-soft); }
 .tl .selected { box-shadow: inset 0 0 0 2px var(--color-route); }
 /* L7 의견: 별점(StarRating) + [제출하기](보조 버튼 모양). 제출 뒤 감사 문구가 아래에서 올라와 2초 머물고 내려간다 */
-.vote { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--color-line); }
-.vote-h { font-size: var(--font-size-md); font-weight: 700; margin: 0 0 var(--space-xs); }
 .rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
 .vote-btn { min-height: var(--size-touch); padding: 0 var(--space-lg); border: 1px solid var(--color-line-input); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-ink); font: inherit; font-size: var(--font-size-md); cursor: pointer; }
 .vote-btn:hover:not(:disabled) { background: var(--color-surface); }
 .vote-btn:disabled, .vote-btn[aria-disabled="true"] { color: var(--color-muted); cursor: default; }
-.vote .note:empty { display: none; }
-.vote:has(.thanks), .fb-prompt:has(.thanks) { overflow: hidden; }
+.fb-prompt:has(.thanks) { overflow: hidden; }
 .thanks { margin: 0; font-size: var(--font-size-md); font-weight: 700; color: var(--color-route-ink); animation: thanks-up 300ms ease-out both; }
 .thanks.leaving { animation: thanks-down 300ms ease-in both; }
 @keyframes thanks-up { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -732,6 +776,8 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .fb-err { flex-basis: 100%; margin: 0; font-size: var(--font-size-sm); color: var(--color-err); font-weight: 600; }
 .fb-close { width: var(--size-touch); height: var(--size-touch); border: 0; background: none; color: var(--color-muted); font-size: var(--font-size-lg); cursor: pointer; border-radius: var(--radius-md); }
 .fb-close:hover { color: var(--color-ink); }
+.fb-text { flex-basis: 100%; box-sizing: border-box; margin-right: var(--space-md); min-height: 4.5em; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-line-input); border-radius: var(--radius-md); font: inherit; font-size: var(--font-size-md); color: var(--color-ink); background: var(--color-bg); resize: vertical; }
+.fb-count { flex: 1 1 auto; font-size: var(--font-size-sm); color: var(--color-muted); }
 .stop.selected .stopno { background: var(--color-route); color: var(--color-on-dark); }
 .leg.selected .line { width: calc(var(--size-line) * 2); }
 
@@ -804,12 +850,17 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .panel.wide { width: 100%; max-width: 760px; margin: 0 auto; border: 0; }
 
 /* 지도 칸(D-044·D-049·D-052): 정적 이미지 + SVG 핀·선, 라이브 지도는 [상세 지도 보기] 뒤 */
-.map-wrap { flex: 1; position: relative; order: -1; overflow: hidden; /* 버튼 파동이 칸 밖으로 나가 가로 스크롤을 만들지 않게 */ background: var(--color-map-bg); }
+/* 지도 무대(D-078): 줄 = 머리(브랜드) · 지도 · 아래 띠(728×90 배너 자리), 열 = 지도 · 오른쪽 세로 칸(300px 광고 자리).
+   빈 자리는 요소 없이 격자 칸만 잡아 둔다(지금은 흰 여백). 나중에 넣어도 지도 크기가 바뀌지 않게 */
+.stage { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--size-ad-side);
+  grid-template-rows: var(--size-touch) minmax(0, 1fr) var(--size-ad-banner); gap: var(--space-lg) var(--space-xxl); padding: var(--space-md) var(--space-xxl) var(--space-xxl); box-sizing: border-box; }
+.stage-top { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; }
+.result > .panel-scroll > .home { display: none; } /* 데스크톱 브랜드는 무대 오른쪽 위 하나만(좁은 화면은 시간표 위 그대로) */
+.map-wrap { position: relative; overflow: hidden; /* 버튼 파동이 칸 밖으로 나가 가로 스크롤을 만들지 않게 */ border-radius: var(--radius-lg); background: var(--color-map-bg); }
 .map { position: absolute; inset: 0; }
 .static-map { position: absolute; inset: 0; overflow: hidden; background: var(--color-map-bg); touch-action: none; cursor: grab; user-select: none; }
 .static-map:active { cursor: grabbing; }
 .static-layer { position: absolute; inset: 0; transform-origin: 0 0; }
-.static-layer.anim { transition: transform .3s ease; }
 .static-layer img, .static-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .static-layer text { font-family: var(--font-family); }
 .static-wrap { display: contents; } /* 상자 없이 숨기기(v-show)만 하는 묶음 */
@@ -842,11 +893,16 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* 중간 폭: 오른쪽 세로 칸을 접어 지도를 넓힘(아래 띠는 유지) */
+@media (max-width: 1100px) { .stage { grid-template-columns: minmax(0, 1fr); } }
 /* 좁은 화면: 메인·대기는 한 열(제목 22px), 결과는 지도 위(45%)·시간표 아래, 버튼 띠는 아래에 붙음 */
 @media (max-width: 640px) {
   .layout { flex-direction: column; }
-  .map-wrap { flex: none; height: min(45%, 320px); } /* 시간표 칸을 넓힘(감사 A5: 375×812에서 360px 이상, 명세 결과.md 3절 시안 320px) */
-  .panel { width: 100%; flex: 1; min-height: 0; padding: var(--space-lg); border-left: 0; border-top: 1px solid var(--color-line); }
+  .stage { display: block; flex: none; height: min(45%, 320px); padding: 0; order: -1; } /* 지금처럼 지도 위·꽉 참. 높이는 시간표 칸을 넓힘(감사 A5: 375×812에서 360px 이상, 명세 결과.md 3절 시안 320px) */
+  .stage-top { display: none; }
+  .result > .panel-scroll > .home { display: inline-flex; }
+  .map-wrap { height: 100%; border-radius: 0; }
+  .panel { width: 100%; flex: 1; min-height: 0; padding: var(--space-lg); border-right: 0; border-top: 1px solid var(--color-line); }
   .panel.wide { border-top: 0; }
   .panel-scroll { padding: var(--space-sm) var(--space-lg) var(--space-lg); }
   .actbar { padding: var(--space-md) var(--space-lg); }
