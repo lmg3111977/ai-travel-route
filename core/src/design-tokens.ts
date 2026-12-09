@@ -40,8 +40,10 @@ export const space = { xxs: "2px", xs: "4px", sm: "8px", md: "12px", lg: "16px",
 export const radius = { sm: "4px", md: "8px", lg: "12px", pill: "999px" } as const;
 /** 고정 크기: 터치 영역 44px, 데스크톱 시간표 칸 400px, 타임라인 시각 칸·노선 칸, 메인·대기 가운데 열 640px(D-059 ⑥). */
 export const size = { touch: "44px", panel: "400px", rail: "32px", line: "4px", col: "640px" } as const;
+/** 움직임(M4): 카드·지도 번호·위치 초기화로 정적 지도 시점이 바뀔 때. 손으로 끌기·휠·핀치는 즉시. 600ms는 [제안]. */
+export const motion = { focus: "600ms", easing: "ease-in-out" } as const;
 
-const GROUPS = { color, font, "font-size": fontSize, space, radius, size } as const;
+const GROUPS = { color, font, "font-size": fontSize, space, radius, size, motion } as const;
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** CSS 변수 이름 → 값(`--color-route-soft`, `--space-md` …). web-vue tokens.css가 이것과 같아야 한다. */
@@ -67,7 +69,7 @@ export const TEXT_PAIRS: { text: ColorName; bg: ColorName; use: string }[] = [
   { text: "route", bg: "routeSoft", use: "선택한 카드 링크" },
   { text: "route", bg: "surface", use: "호버한 카드 링크" },
   { text: "routeInk", bg: "routeSoft", use: "옅은 파랑 위 글자" },
-  { text: "onDark", bg: "route", use: "안내 띠·채운 번호" },
+  { text: "onDark", bg: "route", use: "안내 띠·채운 번호(고른 지도 핀)" },
   { text: "onDark", bg: "ink", use: "주 버튼·출발" },
   { text: "onDark", bg: "routeInk", use: "주 버튼 호버" },
   { text: "ink", bg: "disabledBg", use: "보조 버튼 호버" },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INITIAL_VIEW, MAX_ZOOM, fitBox, isInitialView, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
+import { INITIAL_VIEW, MAX_ZOOM, fitBox, flyPath, isInitialView, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
 
 describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
   it("초기 상태는 배율 1·위치 0", () => {
@@ -60,5 +60,23 @@ describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
     expect(v.y + v.scale * 320).toBeCloseTo(320);
     const all = fitBox({ x0: 0, y0: 0, x1: 640, y1: 640 }, 640, 640, 640, 40);
     expect(all.scale).toBe(1); // 이미지보다 큰 상자도 1배 아래로 줄이지 않는다
+  });
+});
+
+describe("flyPath (M4)", () => {
+  it("먼 두 확대 보기 사이에는 둘 다 비추는 더 낮은 배율 보기를 끼운다", () => {
+    const a = { scale: 4, x: 0, y: 0 }, b = { scale: 4, x: -1200, y: -1200 };
+    const p = flyPath(a, b, 400, 400);
+    expect(p).toHaveLength(3);
+    expect(p[1].scale).toBeLessThan(4);
+    // 가운데 보기에서 a·b가 비추던 영역의 모서리가 모두 틀 안
+    for (const [lx, ly] of [[0, 0], [400 / 4 + 300, 400 / 4 + 300]]) {
+      const sx = p[1].scale * lx + p[1].x, sy = p[1].scale * ly + p[1].y;
+      expect(sx).toBeGreaterThanOrEqual(-1e-6); expect(sx).toBeLessThanOrEqual(400 + 1e-6);
+      expect(sy).toBeGreaterThanOrEqual(-1e-6); expect(sy).toBeLessThanOrEqual(400 + 1e-6);
+    }
+  });
+  it("가까우면 곧장 간다", () => {
+    expect(flyPath({ scale: 2, x: 0, y: 0 }, { scale: 2, x: -10, y: 0 }, 400, 400)).toHaveLength(2);
   });
 });

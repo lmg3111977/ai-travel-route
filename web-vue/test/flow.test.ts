@@ -1407,3 +1407,27 @@ it("D-075: 움직임 줄이기 설정이면 처음부터 모두 바로 보인다
   s.send({ type: "accepted", rec_id: "r1" } as never, ...THREE);
   await vi.waitFor(() => expect(shownNames(w)).toHaveLength(3));
 });
+
+it("M4: 확대한 장소 A에서 멀리 있는 B로 바꾸면 600ms ease-in-out으로, 둘이 다 보이게 물러났다 들어간다", async () => {
+  const calls: { frames: Keyframe[]; opts: KeyframeAnimationOptions }[] = [];
+  const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+  const had = proto.animate;
+  proto.animate = function (frames: Keyframe[], opts: KeyframeAnimationOptions) {
+    calls.push({ frames, opts });
+    return { cancel() {}, finish() {}, onfinish: null } as unknown as Animation;
+  };
+  const overlay = { lines: [], pins: [
+    { id: "a", label: "1", x: 60, y: 60, start: false }, { id: "b", label: "2", x: 580, y: 580, start: false },
+  ] } as never;
+  const m = mount(StaticMap, { attachTo: document.body, props: { src: "x.png", alt: "지도", overlay, focus: null } });
+  try {
+    await m.setProps({ focus: { kind: "place", id: "a" } });
+    await m.setProps({ focus: { kind: "place", id: "b" } });
+    const last = calls.at(-1)!;
+    expect(last.opts.duration).toBe(600);
+    expect(last.opts.easing).toBe("ease-in-out");
+    const scales = last.frames.map((f) => Number(/scale\(([\d.]+)\)/.exec(String(f.transform))![1]));
+    expect(scales).toHaveLength(3);
+    expect(scales[1]).toBeLessThan(Math.min(scales[0], scales[2])); // 가운데 프레임이 더 멀리서 봄
+  } finally { m.unmount(); proto.animate = had; }
+});
