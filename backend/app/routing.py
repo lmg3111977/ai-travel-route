@@ -16,6 +16,7 @@
   (역 경유 추정, 안 되면 옛 식 전철 추정). 한 번 이동 상한(P2 단계별)은 cost_table이 상한을 넘는 구간 비용을 무한대로 둔다.
 - 구글 경로 결과는 응답에만 싣고 저장하지 않는다(D-025, rec_log에 넣지 않음).
 - 요청당 도보 호출 상한 MAX_WALK_CALLS: 콘솔 일일 쿼터 ComputeRoutes 300 ÷ 서비스 일일 상한 15회 안.
+  P5 여러 날은 요청당 총 MULTI_MAX_WALK_CALLS(날마다 walk_call_shares).
 """
 import asyncio
 import heapq
@@ -49,6 +50,14 @@ LESS_WALK_WEIGHT = 2.0  # (민규 2026-12-10) P2 '걷기 적게' 걷기 가중�
 LESS_WALK_CAP = 10      # (민규 2026-12-10) P2 '걷기 적게' 도보 상한(분, 가중치 적용 전 도보 추정 분)
 TIE_MIN = 2         # [제안] 두 수단 비용 차이가 이 분 안이면 환승 적은 쪽, 같으면 느리지 않은 전철(계획 '2~3분'의 아래쪽)
 MAX_WALK_CALLS = 7     # 장소 최대 7곳 = 구간 최대 7개
+# P5 여러 날: 요청당 구글 도보 교체 총 상한(날마다 고르게 나눔, 넘는 도보 구간은 추정 그대로 estimated=True).
+# 일일 쿼터 ComputeRoutes 300 ÷ 서비스 일일 상한 15회 = 20 안(계산: 5_구현계획 P5 줄)
+MULTI_MAX_WALK_CALLS = 14
+
+
+def walk_call_shares(days: int, total: int = MULTI_MAX_WALK_CALLS) -> list[int]:
+    """P5: 날마다 도보 교체 상한(total을 고르게, 나머지는 앞 날부터). 하루 상한 MAX_WALK_CALLS를 넘지 않는다."""
+    return [min(MAX_WALK_CALLS, total // days + (1 if i < total % days else 0)) for i in range(days)]
 WALK_TIMEOUT_S = 5.0
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 ROUTES_FIELD_MASK = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"

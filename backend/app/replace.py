@@ -11,11 +11,14 @@
   PS: 입력 문장 단서로 바뀐 유효 범위·걷기 적게(limits.range·limits.less_walking)가 있으면 요청 조건 대신 그 값을 쓴다.
 - P4: 추천 때 고른 출발점(limits.start_point 코드)을 그대로 쓰고 응답 route.start로 보낸다. 없는 옛 rec은 conditions의
   start_point, 그것도 없으면 난바. 꼭 갈 곳도 사용자가 바꾸기를 누르면 바꾼다(남은 곳·출발점·상한은 그대로).
+- P5 여러 날: 요청 day(필수)의 그날 조건(rec result.days[day-1]: 기준 도시·반경·상한·출발점, 그날 요일)으로, 그날 후보
+  (result.days[day-1].candidates) 안에서만 고른다. 날짜마다 후보가 겹치지 않아 몇 번을 바꿔도 날짜 사이 중복 0.
+  단일 rec에 day를 보내거나 여러 날 rec에 day가 없거나 범위 밖이면 422(BadDay). 단일 루트(day 없음)는 P5 전과 같다.
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 
 from app import recommend, routing, search
 from app.contract import ReplaceRequest, ReplaceResponse, RouteEvent, RouteRequest
@@ -30,6 +33,10 @@ class BadRoute(Exception):
     """kept_ids가 그 rec의 후보가 아님(요청 오류, 422)."""
 
 
+class BadDay(BadRoute):
+    """P5: day가 그 rec과 맞지 않음(단일 rec에 day, 여러 날 rec에 day 없음·범위 밖) — 422."""
+
+
 class StaleRec(Exception):
     """그 rec 이후 데이터가 바뀌어 루트 장소가 없어짐(서버 쪽 변화, 404 — 다시 추천으로 안내)."""
 
@@ -42,18 +49,22 @@ def _conditions(c: dict) -> RouteRequest:
 async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: dict) -> ReplaceResponse:
     """usage["routes"]: 실제로 나간(나갈) Routes 호출 수. 호출 전에 올린다(도중에 끊겨도 정산이 맞게)."""
     cond = _conditions(rec["conditions"])
-    candidate_ids = set(rec["candidate_ids"] or [])
+    result = rec.get("result") or {}
+    day = _day_of(req, result)
+    candidate_ids = set(day["candidates"] if day else rec["candidate_ids"] or [])
     if not set(req.kept_ids) <= candidate_ids:
-        raise BadRoute("kept_ids must be candidates of the rec")
-    city = next((c for c in await asyncio.to_thread(svc.repo.cities) if c.code == cond.city), None)
-    rows = {r.id: r for r in await asyncio.to_thread(svc.repo.places, cond.city)}
+        raise BadRoute("kept_ids must be candidates of the rec (of that day)")
+    city_code = day["base_city"] if day else cond.city
+    if day:  # 그날 요일로 휴무를 거른다
+        cond = cond.model_copy(update={"trip_date": cond.trip_date + timedelta(days=day["day"] - 1)})
+    city = next((c for c in await asyncio.to_thread(svc.repo.cities) if c.code == city_code), None)
+    rows = {r.id: r for r in await asyncio.to_thread(svc.repo.places, city_code)}
     if city is None or not set(req.kept_ids) <= rows.keys():
         raise StaleRec("route places are no longer available")
-    stations = await asyncio.to_thread(svc.repo.stations, cond.city)
+    stations = await asyncio.to_thread(svc.repo.stations, city_code)
 
-    result = rec.get("result") or {}
     scores = result.get("scores") or {}
-    limits = result.get("limits")
+    limits = day["limits"] if day else result.get("limits")
     radius = limits["radius_m"] if limits else recommend.radius_of(cond)
     leg_cap = limits["leg_cap"] if limits else None
     # PS: 문장 단서로 컨트롤과 달라진 유효 범위·걷기 적게가 limits에 있으면 그것(없으면 요청 조건 그대로)
@@ -94,5 +105,20 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
                               walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
                               stations=stations, walk_weight=walk_weight, walk_cap=walk_cap)
     pick = Pick(chosen_row, None)
-    return ReplaceResponse(rec_id=rec["id"], replaced_id=req.replace_id, place=_place_event(pick), intro=_intro(pick),
-                           route=RouteEvent(order=plan.order, legs=plan.legs, start=start_event(start)))
+    n = day["day"] if day else None
+    route = RouteEvent(order=plan.order, legs=plan.legs, start=start_event(start), day=n,
+                       region=day["region"] if day else None, base_city=city_code if day else None)
+    return ReplaceResponse(rec_id=rec["id"], replaced_id=req.replace_id, place=_place_event(pick, day=n),
+                           intro=_intro(pick).model_copy(update={"day": n}), route=route)
+
+
+def _day_of(req: ReplaceRequest, result: dict) -> dict | None:
+    """P5: 그날 기록 result.days[day-1]. 단일 rec이면 None."""
+    days = result.get("days")
+    if days is None:
+        if req.day is not None:
+            raise BadDay("day is only for multi-day recs")
+        return None
+    if req.day is None or not 1 <= req.day <= len(days):
+        raise BadDay("multi-day recs need a day in range")
+    return days[req.day - 1]

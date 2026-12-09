@@ -9,7 +9,7 @@
 - `global:rec`     JST 자정 하루. 실제 Claude를 부른 서비스 요청 수(DAILY_REC_CAP). 시험(is_test)은 엔드포인트를 거치지 않는다.
 - `google:place`   LA 자정 하루(구글 쿼터 초기화 시각). Place Details — 매일 작업만 쓴다(30일 위치 재조회·폐업 신고 장소
                    영업 확인 D-068). 추천·바꾸기는 D-068부터 Places를 부르지 않는다.
-- `google:routes`  LA 자정 하루. Routes 도보.
+- `google:routes`  LA 자정 하루. Routes 도보(추천 요청당 최악 값: 단일 7·여러 날 14, 바꾸기 7).
 세는 방식: 요청마다 최악 값을 먼저 잡고(take, 넘치면 아무것도 세지 않고 거절) 끝나면 안 쓴 만큼 돌려준다(give_back).
 DB는 `INSERT … ON CONFLICT … DO UPDATE … WHERE … RETURNING` 한 문장이라 동시 요청에서도 넘치지 않는다.
 """
@@ -38,6 +38,12 @@ DEFAULT_FEEDBACK_IP_CAP = 30        # [제안] L7 의견: IP당 한 시간 30회
 DEFAULT_GOOGLE_PLACE_CAP = 150      # 콘솔 일일 쿼터 GetPlace 150과 같게
 DEFAULT_GOOGLE_ROUTES_CAP = 300     # 콘솔 일일 쿼터 ComputeRoutes 300과 같게
 ROUTES_PER_REQUEST = routing.MAX_WALK_CALLS
+MULTI_ROUTES_PER_REQUEST = routing.MULTI_MAX_WALK_CALLS  # P5 여러 날 요청이 미리 잡는 google:routes
+
+
+def routes_per_request(duration: str) -> int:
+    """추천 요청이 미리 잡는 google:routes 최악 값(끝나면 안 쓴 만큼 돌려준다)."""
+    return MULTI_ROUTES_PER_REQUEST if duration == "multi" else ROUTES_PER_REQUEST
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 TURNSTILE_TEST_PASS = "1x0000000000000000000000000000000AA"  # Cloudflare 공개 테스트 비밀(항상 통과)

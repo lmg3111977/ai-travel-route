@@ -33,7 +33,7 @@ import json
 import logging
 import random
 import time
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -114,6 +114,7 @@ class _State:
     must_closed: list[MustVisitClosed] = field(default_factory=list)
     must_unmatched: list[str] = field(default_factory=list)
     must_meta: dict | None = None                     # rec_log.meta.must_visit(개수만)
+    multi_meta: dict | None = None                    # P5 rec_log.meta.multi(일수·채점 호출 묶음·후보 수·출발점 출처)
 
 
 class _Abort(Exception):
@@ -125,11 +126,11 @@ def _badges(row: PlaceRow) -> list[str]:
     return [b for b, on in (("community_pick", row.is_community_pick), ("lesser_known", row.lesser_known)) if on]
 
 
-def _place_event(p: Pick) -> PlaceEvent:
+def _place_event(p: Pick, day: int | None = None) -> PlaceEvent:
     r = p.row
     return PlaceEvent(id=r.id, name_ko=r.name_ko, name_local=r.name_local, theme=r.theme, lat=r.lat, lng=r.lng,
                       badges=_badges(r), price_band=r.price_band,
-                      closed_unknown=recommend.closed_unknown(r), google_place_id=r.google_place_id)
+                      closed_unknown=recommend.closed_unknown(r), google_place_id=r.google_place_id, day=day)
 
 
 def _intro(p: Pick, note: str | None = None) -> IntroEvent:
@@ -159,8 +160,8 @@ def route_for(cands: list[PlaceRow], scores: dict[str, float], choices: routing.
     """후보 점수(id → 0~10)로 묶음·순서를 고른다. 테마 = 장소의 카테고리(고른 카테고리마다 가장 맞는 곳을 센다).
     P2: 한 번 이동 상한 안에서. 상한 안 루트가 없으면 상한 × LEG_CAP_RELAX → 장소 수 하한 MIN_PLACES(축소 목록 →
     후보 전체 3곳) 순으로 푼다. 끝까지 없으면 NotEnoughCandidates(routable로 미리 막는다).
-    P4: 묶음은 꼭 갈 곳(must_ids)을 모두 포함한다. 위 완화로도 안 되면 꼭 갈 곳을 둔 채 상한 없이(방문 수는 그대로) 고르고
-    relaxed에 leg_cap을 남긴다(D-065: 이동 상한·방문 수를 넘쳐도 빼지 않음)."""
+    P4: 묶음은 꼭 갈 곳(must_ids)을 모두 포함한다. 위 완화로도 안 되면 꼭 갈 곳을 둔 채 상한 없이(방문 수 그대로 → 안 되면
+    하한 MIN_PLACES까지) 고르고 relaxed에 leg_cap(줄였으면 count도)을 남긴다(D-065: 이동 상한·방문 수를 넘쳐도 빼지 않음)."""
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in cands}
     ids = [r.id for r in cands]
     wide = stage.leg_cap * recommend.LEG_CAP_RELAX
@@ -172,8 +173,8 @@ def route_for(cands: list[PlaceRow], scores: dict[str, float], choices: routing.
         if search.feasible(value):
             relaxed = (["leg_cap"] if cap != stage.leg_cap else []) + (["count"] if len(order) < k_range[0] else [])
             return Routed(order, cap, relaxed)
-    if must_ids:
-        value, order = search.best_route(ids, table, routing.cost_table(choices, None), k_range=k_range, lam=stage.lam,
+    for k in ((k_range, (low, k_range[1])) if must_ids else ()):  # 방문 수 그대로 → 안 되면 하한 MIN_PLACES
+        value, order = search.best_route(ids, table, routing.cost_table(choices, None), k_range=k, lam=stage.lam,
                                          must_ids=must_ids)
         if search.feasible(value):
             return Routed(order, None, ["leg_cap"] + (["count"] if len(order) < k_range[0] else []))
@@ -198,22 +199,122 @@ def rank_scores(cands: list[PlaceRow]) -> dict[str, float]:
     return {r.id: llm.SCORE_MAX * (1 - k / n) for k, r in enumerate(cands)}
 
 
+@dataclass
+class Scored:
+    """채점 호출 결과. decided = 점수로 루트를 정함(decide를 불렀음). 아니면 호출한 쪽이 AI 없는 대체를 한다."""
+    decided: bool
+    intros: dict[str, str]          # 장소 id → AI 소개(형식이 맞는 것만)
+    fallback_reason: str | None
+    retry_reason: str | None
+
+
+async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, system: str,
+                 decide: Callable[[dict[str, float]], Awaitable[None]],
+                 on_hints: Callable[[llm.LlmHints], Awaitable[None]] | None, *, until: float,
+                 intro_limit: int = llm.INTRO_COUNT) -> Scored:
+    """Claude 채점 호출(검증 실패면 1회 재시도, 둘 다 loop 시각 until까지). 점수 배열이 닫혀 검증을 통과하면 소개를 기다리지
+    않고 decide(장소 id → 점수)로 루트를 정한다. on_hints(PS): 루트를 정하기 전에 온 hints를 넘긴다(None이면 hints를 쓰지 않음).
+    별칭은 후보 순서대로 c01부터(단일 루트 c01~c20, P5 여러 날 c01~c50)."""
+    by_alias = {a: r for a, r in zip(llm.MULTI_ALIASES, cands)}
+    aliases = list(by_alias)
+    intros: dict[str, str] = {}
+    decided = False
+    fallback: str | None = None
+    retry: str | None = None
+
+    async def attempt() -> list[str]:
+        nonlocal decided
+        st.llm_calls += 1
+        parser = llm.ItemStreamParser("scores", "hints" if llm.wants_hints(user) else None)
+        items: list[dict] = []
+        errors: list[str] = ["json: 점수 배열이 닫히지 않음"]
+        finished = False
+        hints_seen = False
+        sink: dict = {}  # 이 시도의 사용량(여러 날 채점 호출이 동시에 돌아도 LLM 인스턴스 속성처럼 섞이지 않게)
+
+        def settle() -> None:
+            # 끊긴 시도(시간 초과·공급자 오류)는 과금 토큰을 다 못 셀 수 있다 → tokens_partial로 표시하고,
+            # LLM이 끊긴 데까지의 사용량을 남겼으면(partial) 그만큼은 더한다
+            if not finished:
+                st.tokens_partial = True
+            usage, partial = ((sink["usage"], sink["partial"]) if sink else  # sink를 안 쓰는 가짜 LLM은 인스턴스 속성
+                              (getattr(svc.llm, "last_usage", None), getattr(svc.llm, "last_usage_partial", False)))
+            if finished or partial:
+                usage = usage or {}
+                for k in st.tokens:
+                    st.tokens[k] += usage.get(k, 0)
+            if decided:  # 끊겨도 받은 데까지의 소개는 쓴다
+                try:
+                    result = json.loads(parser.text)
+                except ValueError:
+                    result = {}
+                got = llm.valid_intros(result.get("intros") if isinstance(result, dict) else None, aliases,
+                                       intro_limit)
+                intros.update({by_alias[a].id: t for a, t in got.items()})
+
+        sink_token = llm.USAGE_SINK.set(sink)
+        stream = None
+        try:
+            stream = svc.llm.stream(svc.model, system, user)
+            async for chunk in stream:
+                items += parser.feed(chunk)
+                # PS: 루트를 정하기 전에 온 hints만 쓴다
+                if parser.obj is not None and on_hints is not None and not hints_seen and not decided:
+                    hints_seen = True
+                    st.llm_hints = llm.parse_hints(parser.obj)
+                    await on_hints(st.llm_hints)
+                if parser.closed and errors and errors[0].startswith("json:"):
+                    st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
+                    errors = llm.validate_scores(items, aliases)
+                    if not errors:  # 점수가 다 들어오면 소개를 기다리지 않고 루트를 정한다
+                        await decide({by_alias[x["alias"]].id: x["score"] for x in items})
+                        decided = True
+            finished = True
+        finally:
+            try:  # 끊긴 스트림을 여기서 닫아야 끊긴 데까지의 사용량이 sink에 남는다
+                if stream is not None:
+                    await stream.aclose()
+            except Exception:  # 닫기 오류가 원래 오류·취소(시간 초과)를 가리지 않게 로그만
+                log.exception("LLM 스트림 닫기 실패")
+            finally:  # 닫다가 오류·두 번째 취소가 나도 집계·소개는 한다
+                llm.USAGE_SINK.reset(sink_token)
+                settle()
+        return errors
+
+    try:
+        async with asyncio.timeout_at(until):
+            for _ in range(2):
+                try:
+                    errors = await attempt()
+                except Exception as e:  # 공급자 오류도 대체 결과로(정본 4번), 내용은 서버 로그에만
+                    log.exception("LLM 호출 실패")
+                    fallback, st.llm_error = "llm_error", type(e).__name__
+                    break
+                if not errors:
+                    retry, fallback = fallback, None
+                    break
+                log.warning("LLM 응답 검증 실패: %s", errors)
+                fallback = "invalid_output"
+    except TimeoutError:
+        fallback = "llm_timeout"
+    if decided and fallback:  # 루트는 정해졌고 소개를 쓰다 끊긴 경우: 대체가 아니다(빠진 소개만 템플릿)
+        retry, fallback = fallback, None
+    return Scored(decided, intros, fallback, retry)
+
+
 async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], choices: routing.Choices,
                   emit, rechoose: Callable[[bool], routing.Choices | None] | None = None,
                   control_less: bool = False) -> tuple[list[Pick], dict[str, float]]:
     """Claude 점수로 루트를 정해 핀을 보낸다. 실패하면 대체. (루트 순서의 장소, 후보 점수).
     req는 유효 조건(PS 키워드 단서를 반영한 범위). rechoose(걷기 적게) → 그 설정의 구간 수단(루트가 없으면 None):
     hints가 루트를 정하기 전에 오면 걷기 적게를 다시 정한다(A안: control_less가 켜져 있으면 그대로)."""
-    by_alias = {a: r for a, r in zip(llm.ALIASES, cands)}
-    aliases = list(by_alias)
-    user = llm.build_user_prompt([_candidate(a, r) for a, r in by_alias.items()], req,
+    user = llm.build_user_prompt([_candidate(a, r) for a, r in zip(llm.ALIASES, cands)], req,
                                  st.start.code if st.start else None)
     system = llm.system_prompt(req)
     k_range = llm.PICK_RANGE[req.duration]
     stage = recommend.RANGES[req.range]
     chosen: list[Pick] = []
     scores: dict[str, float] = {}
-    intros: dict[str, str] = {}
 
     async def set_less_walking(llm_less: bool | None) -> None:
         nonlocal choices
@@ -223,6 +324,9 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         new = await asyncio.to_thread(rechoose, want)
         if new is not None:  # 바꾼 설정으로 루트가 없으면 지금 설정 그대로
             choices, st.less_walking = new, want
+
+    async def on_hints(h: llm.LlmHints) -> None:
+        await set_less_walking(h.less_walking)
 
     async def decide(by_id: dict[str, float]) -> None:
         scores.update(by_id)
@@ -236,66 +340,12 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
             chosen.append(pick)
             emit(_place_event(pick))
 
-    async def attempt() -> list[str]:
-        st.llm_calls += 1
-        parser = llm.ItemStreamParser("scores", "hints" if llm.wants_hints(user) else None)
-        items: list[dict] = []
-        errors: list[str] = ["json: 점수 배열이 닫히지 않음"]
-        finished = False
-        hints_seen = False
-        try:
-            async for chunk in svc.llm.stream(svc.model, system, user):
-                items += parser.feed(chunk)
-                if parser.obj is not None and not hints_seen and not chosen:  # PS: 루트를 정하기 전에 온 hints만 쓴다
-                    hints_seen = True
-                    st.llm_hints = llm.parse_hints(parser.obj)
-                    await set_less_walking(st.llm_hints.less_walking)
-                if parser.closed and errors and errors[0].startswith("json:"):
-                    st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
-                    errors = llm.validate_scores(items, aliases)
-                    if not errors:  # 점수가 다 들어오면 소개를 기다리지 않고 루트를 정한다
-                        await decide({by_alias[x["alias"]].id: x["score"] for x in items})
-            finished = True
-        finally:
-            # 끊긴 시도(시간 초과·공급자 오류)는 과금 토큰을 다 못 셀 수 있다 → tokens_partial로 표시하고,
-            # LLM이 끊긴 데까지의 사용량을 남겼으면(last_usage_partial) 그만큼은 더한다
-            if not finished:
-                st.tokens_partial = True
-            if finished or getattr(svc.llm, "last_usage_partial", False):
-                usage = getattr(svc.llm, "last_usage", None) or {}
-                for k in st.tokens:
-                    st.tokens[k] += usage.get(k, 0)
-            if chosen:  # 끊겨도 받은 데까지의 소개는 쓴다
-                try:
-                    result = json.loads(parser.text)
-                except ValueError:
-                    result = {}
-                got = llm.valid_intros(result.get("intros") if isinstance(result, dict) else None, aliases)
-                intros.update({by_alias[a].id: t for a, t in got.items()})
-        return errors
-
-    try:
-        async with asyncio.timeout(svc.settings.llm_timeout_s):
-            for _ in range(2):
-                try:
-                    errors = await attempt()
-                except Exception as e:  # 공급자 오류도 대체 결과로(정본 4번), 내용은 서버 로그에만
-                    log.exception("LLM 호출 실패")
-                    st.fallback_reason, st.llm_error = "llm_error", type(e).__name__
-                    break
-                if not errors:
-                    st.retry_reason, st.fallback_reason = st.fallback_reason, None
-                    break
-                log.warning("LLM 응답 검증 실패: %s", errors)
-                st.fallback_reason = "invalid_output"
-    except TimeoutError:
-        st.fallback_reason = "llm_timeout"
-
-    if chosen:  # 루트는 정해졌고 소개를 쓰다 끊긴 경우: 대체가 아니다(빠진 소개만 템플릿)
-        if st.fallback_reason:
-            st.retry_reason, st.fallback_reason = st.fallback_reason, None
+    until = asyncio.get_running_loop().time() + svc.settings.llm_timeout_s
+    s = await _score(svc, st, cands, user, system, decide, on_hints, until=until)
+    st.fallback_reason, st.retry_reason = s.fallback_reason, s.retry_reason
+    if s.decided:
         for p in chosen:
-            p.ai_intro = intros.get(p.row.id)
+            p.ai_intro = s.intros.get(p.row.id)
         return chosen, scores
     st.llm_hints = None  # AI 없는 대체: 걷기 싫음은 키워드 규칙만(실패한 시도의 hints는 쓰지 않는다)
     await set_less_walking(None)
@@ -304,6 +354,9 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
 
 
 async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
+    if req.duration == "multi":  # P5 여러 날(app/multi.py)
+        from app import multi
+        return await multi.produce(req, svc, st, emit)
     emit(StageEvent(name="filtering"))
     # PS: 후보를 고르기 전 키워드 규칙. 아래 req는 유효 조건(A안: 기본값 컨트롤만 문장 단서로 바꿈), control은 사용자가 보낸 값
     control = req
@@ -495,7 +548,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             queue.put_nowait(DoneEvent(rec_id=rec_id, fallback=st.fallback_reason is not None,
                                        note_unused=bool(req.note) and st.embed_status != "ok",
                                        relaxed=st.relaxed, must_visit_closed=st.must_closed,
-                                       must_visit_unmatched=st.must_unmatched))
+                                       must_visit_unmatched=st.must_unmatched, days=req.days))
         except _Abort as a:
             st.error_code = a.code.value
             if a.code == ErrorCode.INTERNAL:
@@ -534,7 +587,9 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         task.cancel()
         rec = {
             "id": rec_id, "created_at": started_at, "status": status, "is_test": is_test,
-            "conditions": req.model_dump(mode="json", exclude={"turnstile_token", "seed", "exclude_ids", "note", "must_visit"}),
+            # P5: 단일 루트는 days·regions를 남기지 않는다(조건 모양이 P5 전과 같게)
+            "conditions": req.model_dump(mode="json", exclude={"turnstile_token", "seed", "exclude_ids", "note", "must_visit",
+                                                               *(() if req.duration == "multi" else ("days", "regions"))}),
             "seed": st.seed, "candidate_ids": st.candidate_ids, "picked_ids": st.picked_ids,
             "result": st.result, "fallback_reason": st.fallback_reason, "model": svc.llm_label,
             "prompt_version": llm.PROMPT_VERSION, "data_release": DATA_RELEASE,
@@ -551,6 +606,8 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                      "error_code": st.error_code or (None if status == "done" else "disconnected"),
                      "start_source": st.start.source if st.start else None},
         }
+        if st.multi_meta is not None:
+            rec["meta"]["multi"] = st.multi_meta
         if st.must_meta is not None:  # P4: 꼭 갈 곳은 개수만(요청 id·문장 이름은 남기지 않음)
             rec["meta"]["must_visit"] = st.must_meta
         if req.note:  # PS: 단서는 코드·불린·개수만(원문·꼭 갈 곳 이름은 남기지 않음). note가 없으면 meta가 PS 전과 같다
