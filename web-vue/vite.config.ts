@@ -27,6 +27,7 @@ export default defineConfig(({ command, mode }) => {
   });
   return {
     plugins: [vue(), mockApiPlugin({ placeholderMap: !hasMapKey })],
-    server: { port: 5180, strictPort: true, fs: { allow: [".", "../core"] } },
+    // 구글 브라우저 키가 localhost:5173은 허용하고 5180은 거절해서(2026-12-09 확인) 같은 포트. npm run dev와는 Vite가 동시 실행을 막음
+    server: { port: 5173, strictPort: true, fs: { allow: [".", "../core"] } },
   };
 });
