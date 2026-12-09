@@ -232,6 +232,23 @@ def test_build_guard_caps_from_env():
         guard.build_guard({"K_SERVICE": "api", "TURNSTILE_SECRET": "s"})
 
 
+def test_build_guard_blank_caps_use_defaults():
+    """빈 값(`GOOGLE_PLACE_DAILY_CAP=`)은 기본값(EMBED 설정과 같은 규칙). 숫자가 아닌 값은 그대로 시작을 막는다."""
+    g = guard.build_guard({"DAILY_REC_CAP": "", "GOOGLE_PLACE_DAILY_CAP": "", "GOOGLE_ROUTES_DAILY_CAP": "",
+                           "REPLACE_PLACE_DAILY_CAP": ""})
+    assert (g.daily_rec_cap, g.google_place_cap, g.google_routes_cap, g.replace_place_cap) == (
+        guard.DEFAULT_DAILY_REC_CAP, guard.DEFAULT_GOOGLE_PLACE_CAP, guard.DEFAULT_GOOGLE_ROUTES_CAP,
+        guard.DEFAULT_REPLACE_PLACE_CAP)
+    with pytest.raises(ValueError):
+        guard.build_guard({"GOOGLE_PLACE_DAILY_CAP": "abc"})
+
+
+def test_build_guard_replace_place_cap_default_and_env():
+    assert guard.DEFAULT_REPLACE_PLACE_CAP == 60
+    assert guard.build_guard({}).replace_place_cap == 60 and guard.Guard().replace_place_cap == 60
+    assert guard.build_guard({"REPLACE_PLACE_DAILY_CAP": "5"}).replace_place_cap == 5
+
+
 class FakeHttp:
     def __init__(self, payload=None, exc=None):
         self.payload, self.exc, self.sent = payload, exc, None

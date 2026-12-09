@@ -193,6 +193,71 @@ def test_replace_counts_google_calls_and_returns_unused():
         main.app.dependency_overrides.pop(main.get_services, None)
 
 
+def _live_status_client(g):
+    class RealStatus(FakeStatusChecker):
+        real_calls = True
+
+    live = pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=CountingLLM(), model=llm.MODELS["haiku"],
+                             status=RealStatus(), walker=routing.FakeWalkRouter())
+    main.app.dependency_overrides[main.get_services] = lambda: live
+    main.app.dependency_overrides[main.get_guard] = lambda: g
+    return TestClient(main.app), live
+
+
+def test_replace_has_its_own_daily_place_sub_cap():
+    """바꾸기만으로 google:place 하루 몫을 다 써서 추천이 막히지 않게, 바꾸기 전용 하루 몫(google:place:replace)을 먼저 잡는다."""
+    g = guard.Guard(limiter=guard.MemoryLimiter())
+    try:
+        c, live = _live_status_client(g)
+        rec, _ = recommend(c, live)
+        day = guard.la_day_start(datetime.now(timezone.utc))
+        g.limiter.take("google:place:replace", day, g.replace_place_cap, g.replace_place_cap)  # 바꾸기 몫을 다 쓴 상태
+        place_before = g.limiter.count("google:place", day)
+        r = c.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
+        assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP" and r.json()["cap"] == "google"
+        assert r.json()["hint"] == main.REPLACE_CAP_HINT  # 추천은 열려 있으니 전체 마감 문구가 아님
+        assert g.limiter.count("google:place", day) == place_before  # 전체 몫은 잡지 않았다(돌려줌)
+        assert g.limiter.count("google:place:replace", day) == g.replace_place_cap
+    finally:
+        main.app.dependency_overrides.pop(main.get_services, None)
+        main.app.dependency_overrides.pop(main.get_guard, None)
+
+
+def test_replace_gives_back_sub_cap_when_overall_place_cap_is_full():
+    """바꾸기 몫은 잡았는데 전체 google:place가 찼으면 429, 바꾸기 몫도 돌려준다(새지 않음)."""
+    g = guard.Guard(limiter=guard.MemoryLimiter())
+    try:
+        c, live = _live_status_client(g)
+        rec, _ = recommend(c, live)
+        day = guard.la_day_start(datetime.now(timezone.utc))
+        left = g.google_place_cap - g.limiter.count("google:place", day)
+        g.limiter.take("google:place", day, left, g.google_place_cap)  # 전체 몫을 다 쓴 상태
+        sub_before = g.limiter.count("google:place:replace", day)
+        r = c.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
+        assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP" and r.json()["cap"] == "google"
+        assert g.limiter.count("google:place:replace", day) == sub_before
+        assert g.limiter.count("google:place", day) == g.google_place_cap
+    finally:
+        main.app.dependency_overrides.pop(main.get_services, None)
+        main.app.dependency_overrides.pop(main.get_guard, None)
+
+
+def test_replace_counts_both_place_keys_and_returns_unused():
+    g = guard.Guard(limiter=guard.MemoryLimiter())
+    try:
+        c, live = _live_status_client(g)
+        rec, _ = recommend(c, live)
+        day = guard.la_day_start(datetime.now(timezone.utc))
+        place_before = g.limiter.count("google:place", day)
+        r = c.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
+        assert r.status_code == 200
+        assert g.limiter.count("google:place:replace", day) == 1  # 영업 확인 1곳만 남고 나머지는 돌려줌
+        assert g.limiter.count("google:place", day) == place_before + 1
+    finally:
+        main.app.dependency_overrides.pop(main.get_services, None)
+        main.app.dependency_overrides.pop(main.get_guard, None)
+
+
 def test_db_get_rec_log_reads_done_rec_within_ttl(monkeypatch):
     from app import repo as repo_mod
 

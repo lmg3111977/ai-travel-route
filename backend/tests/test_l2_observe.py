@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import logging
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -290,6 +291,49 @@ def test_deep_health_in_flight_check_does_not_take_a_thread():
     finally:
         h._lock.release()
     assert asyncio.run(h.check()) is True and calls == [1]
+
+
+def test_deep_health_first_check_concurrent_call_waits_for_result():
+    """인스턴스 첫 확인 중에 온 호출은 아직 확인하지 않은 초기값(False)이 아니라 진행 중 확인의 결과를 함께 기다린다."""
+    import threading as _th
+    gate, calls = _th.Event(), []
+
+    def ping():
+        calls.append(1)
+        gate.wait(2)
+
+    h = main.DbHealth(ping)
+
+    async def run():
+        first = asyncio.create_task(h.check())
+        await asyncio.sleep(0.05)  # 첫 확인이 잠금을 잡고 스레드에서 도는 중
+        second = asyncio.create_task(h.check())
+        await asyncio.sleep(0.05)
+        assert not second.done()
+        gate.set()
+        return await first, await second
+
+    assert asyncio.run(run()) == (True, True) and calls == [1]
+
+
+def test_deep_health_first_check_concurrent_call_times_out_false():
+    import threading as _th
+    gate = _th.Event()
+    h = main.DbHealth(lambda: gate.wait(2), timeout_s=0.1)
+
+    async def run():
+        first = asyncio.create_task(h.check())
+        await asyncio.sleep(0.02)
+        try:
+            a = await first
+            t0 = time.monotonic()
+            b = await h.check()  # 첫 확인이 아직 안 끝남: 결과 없이 바로 False가 아니라 timeout_s만큼 함께 기다린다
+            return a, b, time.monotonic() - t0
+        finally:
+            gate.set()  # 확인 스레드를 끝내 asyncio.run이 기다리지 않게
+
+    a, b, waited = asyncio.run(run())
+    assert (a, b) == (False, False) and waited >= 0.08
 
 
 def test_deep_health_releases_lock_after_timeout():

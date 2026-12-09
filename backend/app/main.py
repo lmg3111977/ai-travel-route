@@ -156,13 +156,15 @@ def _db_ping(url: str) -> None:
 
 class DbHealth:
     """DB까지 보는 가동 확인. 결과(성공·실패 모두)를 ttl_s 동안 재사용한다. 확인은 한 번에 하나만:
-    확인 중에 온 호출은 스레드를 잡지 않고 직전 결과로 답한다(DB가 느릴 때 공용 스레드 풀이 차지 않게)."""
+    확인 중에 온 호출은 스레드를 잡지 않고 직전 결과로 답한다(DB가 느릴 때 공용 스레드 풀이 차지 않게).
+    단 인스턴스 첫 확인 중이면 직전 결과가 없으므로(초기값 False로 503이 나지 않게) 진행 중 확인을 함께 기다린다."""
 
     def __init__(self, ping, ttl_s: float = DB_HEALTH_TTL_S, timeout_s: float = DB_HEALTH_TIMEOUT_S,
                  clock=time.monotonic) -> None:
         self._ping, self.ttl_s, self.timeout_s, self._clock = ping, ttl_s, timeout_s, clock
         self._lock = threading.Lock()
         self._ok, self._until = False, float("-inf")
+        self._inflight = None  # 진행 중 확인(asyncio future)
 
     def _check(self) -> bool:
         try:  # 잠금은 check()가 잡아 두었다
@@ -178,10 +180,17 @@ class DbHealth:
             self._lock.release()
 
     async def check(self) -> bool:
-        if self._clock() < self._until or not self._lock.acquire(blocking=False):
+        if self._clock() < self._until:
             return self._ok
-        # 잠금을 잡은 뒤 바로(await 전에) 스레드에 넘긴다: 이 요청이 취소·시간 초과돼도 _check가 돌아 잠금을 푼다
-        fut = asyncio.get_running_loop().run_in_executor(None, self._check)
+        if not self._lock.acquire(blocking=False):
+            if (self._until == float("-inf") and self._inflight is not None
+                    and self._inflight.get_loop() is asyncio.get_running_loop()):
+                fut = self._inflight  # 첫 확인 중: 아직 결과가 없으니 함께 기다린다
+            else:
+                return self._ok
+        else:
+            # 잠금을 잡은 뒤 바로(await 전에) 스레드에 넘긴다: 이 요청이 취소·시간 초과돼도 _check가 돌아 잠금을 푼다
+            fut = self._inflight = asyncio.get_running_loop().run_in_executor(None, self._check)
         try:
             return await asyncio.wait_for(asyncio.shield(fut), self.timeout_s)
         except TimeoutError:
@@ -231,6 +240,7 @@ def get_guard() -> guard.Guard:
 get_guard()  # Cloud Run에서 TURNSTILE_SECRET이 비면 서버 시작에서 멈춘다
 
 GOOGLE_CAP_HINT = "지도 서비스의 하루 사용량을 다 썼습니다. 한국 시간 오후 4~5시(미국 서부 자정)에 다시 열립니다"
+REPLACE_CAP_HINT = "오늘은 다른 곳으로 바꾸기를 더 쓸 수 없습니다. 다시 추천은 쓸 수 있고, 바꾸기는 한국 시간 오후 4~5시(미국 서부 자정)에 다시 열립니다"
 
 
 @dataclass
@@ -248,7 +258,16 @@ def _give_back_one(g: guard.Guard, key: str, day: datetime, n: int) -> None:
         try:
             g.limiter.give_back(key, day, n)
         except Exception:
-            logging.getLogger(__name__).warning("카운터 돌려주기 실패(%s)", key, exc_info=True)
+            log.warning("카운터 돌려주기 실패(%s)", key, exc_info=True)
+
+
+def _give_back_all(g: guard.Guard, taken: dict[str, int], day: datetime) -> None:
+    for key, n in taken.items():
+        _give_back_one(g, key, day, n)
+
+
+def _request_ip(request: Request) -> str:
+    return guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
 
 
 def _give_back(g: guard.Guard, adm: Admission, rec_n: int, place_n: int, routes_n: int) -> None:
@@ -262,7 +281,7 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
     """스트림 열기 전 검사: IP 속도 제한(429 RATE_LIMITED) → Turnstile(403 BOT_CHECK_FAILED, X-Job-Secret이 맞으면 건너뜀) →
     서비스 일일 상한(실제 Claude일 때만, 429 DAILY_CAP) → 구글 호출 카운터(실제 구글일 때만, 429 DAILY_CAP)."""
     now = datetime.now(timezone.utc)
-    ip = guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
+    ip = _request_ip(request)
     ip_key, hour = guard.ip_key(ip, g.ip_hash_key), guard.hour_start(now)
     adm = Admission(req=req, rec_day=guard.jst_day_start(now), google_day=guard.la_day_start(now))
 
@@ -270,7 +289,7 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
         try:
             return await asyncio.to_thread(g.limiter.take, key, day, n, cap)
         except Exception:  # 카운터를 못 세면 열지 않는다(닫힌 쪽). 앞서 잡은 몫은 돌려준다
-            logging.getLogger(__name__).exception("카운터 실패(%s)", key)
+            log.exception("카운터 실패(%s)", key)
             await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.place, adm.routes)
             if key != ip_key:
                 await asyncio.to_thread(_give_back_one, g, ip_key, hour, 1)
@@ -339,19 +358,19 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
     """R2b: 한 장소 바꾸기(JSON). Claude를 부르지 않아 일일 추천 상한(global:rec)에 세지 않는다.
     IP 속도 제한은 별도 키(replace:ip:…, 시간당 replace_ip_cap) → rec_id 확인(없으면 404) → 구글 카운터(실제 구글일 때만,
     최악 값을 잡고 끝나면 안 쓴 만큼 돌려줌). Turnstile은 건너뛴다: 서버가 만든 rec_id(24시간 안·done)가 있어야만 쓸 수 있고,
-    구글 호출은 카운터가 막는다([제안])."""
+    구글 호출은 카운터가 막는다([제안]). 영업 확인은 바꾸기 전용 하루 몫(google:place:replace, replace_place_cap)을 먼저 잡고
+    google:place도 잡는다: 바꾸기만으로 google:place를 다 써서 추천이 막히지 않게."""
     now = datetime.now(timezone.utc)
-    ip = guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
+    ip = _request_ip(request)
     ip_key, hour, day = "replace:" + guard.ip_key(ip, g.ip_hash_key), guard.hour_start(now), guard.la_day_start(now)
-    taken = {"place": 0, "routes": 0}
+    taken = {"google:place:replace": 0, "google:place": 0, "google:routes": 0}
 
     async def take(key, window, n, cap) -> bool:
         try:
             return await asyncio.to_thread(g.limiter.take, key, window, n, cap)
         except Exception:  # 카운터를 못 세면 열지 않는다(닫힌 쪽)
-            logging.getLogger(__name__).exception("카운터 실패(%s)", key)
-            for k, n_ in taken.items():
-                await asyncio.to_thread(_give_back_one, g, f"google:{k}", day, n_)
+            log.exception("카운터 실패(%s)", key)
+            await asyncio.to_thread(_give_back_all, g, taken, day)
             if key != ip_key:  # admit()과 같게: 서버 쪽 실패로 사용자의 시간당 몫을 쓰지 않는다
                 await asyncio.to_thread(_give_back_one, g, ip_key, hour, 1)
             raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
@@ -361,35 +380,36 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
     try:
         rec = await asyncio.to_thread(svc.repo.get_rec_log, str(req.rec_id))
     except Exception:
-        logging.getLogger(__name__).exception("rec_log 읽기 실패")
+        log.exception("rec_log 읽기 실패")
         raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
     if rec is None:
         raise Refused(404, ErrorCode.REC_NOT_FOUND, "이 추천은 더 바꿀 수 없습니다(24시간이 지났거나 없음). 다시 추천을 받아 주세요")
-    wants = (("place", guard.PLACE_PER_REPLACE if getattr(svc.status, "real_calls", False) else 0, g.google_place_cap),
-             ("routes", guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0,
+    place_n = guard.PLACE_PER_REPLACE if getattr(svc.status, "real_calls", False) else 0
+    wants = (("google:place:replace", place_n, g.replace_place_cap), ("google:place", place_n, g.google_place_cap),
+             ("google:routes", guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0,
               g.google_routes_cap))
     for k, n, cap in wants:
-        if n and not await take(f"google:{k}", day, n, cap):
-            for k2, n2 in taken.items():
-                await asyncio.to_thread(_give_back_one, g, f"google:{k2}", day, n2)
-            raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT, cap="google")
+        if n and not await take(k, day, n, cap):
+            await asyncio.to_thread(_give_back_all, g, taken, day)
+            hint = REPLACE_CAP_HINT if k == "google:place:replace" else GOOGLE_CAP_HINT
+            raise Refused(429, ErrorCode.DAILY_CAP, hint, cap="google")
         taken[k] = n
     usage = {"place": 0, "routes": 0}
     try:
         return await replace.replace_place(req, rec, svc, usage)
     except replace.StaleRec:
-        logging.getLogger(__name__).warning("바꾸기: rec %s의 루트 장소가 지금 데이터에 없음", req.rec_id)
+        log.warning("바꾸기: rec %s의 루트 장소가 지금 데이터에 없음", req.rec_id)
         raise Refused(404, ErrorCode.REC_NOT_FOUND, "장소 정보가 바뀌어 이 추천은 더 바꿀 수 없습니다. 다시 추천을 받아 주세요") from None
     except replace.BadRoute:
         raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 지금 루트") from None
     except replace.NoCandidate:
         raise Refused(409, ErrorCode.NOT_ENOUGH_CANDIDATES, "같은 테마로 바꿀 곳이 더 없습니다") from None
     except Exception:
-        logging.getLogger(__name__).exception("바꾸기 실패")
+        log.exception("바꾸기 실패")
         raise Refused(500, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
     finally:
-        for k, n in taken.items():
-            await asyncio.to_thread(_give_back_one, g, f"google:{k}", day, n - usage[k])
+        used = {"google:place:replace": usage["place"], "google:place": usage["place"], "google:routes": usage["routes"]}
+        await asyncio.to_thread(_give_back_all, g, {k: n - used[k] for k, n in taken.items()}, day)
 
 
 CERTS_DEFAULT_TTL_S = 300   # Cache-Control이 없을 때
@@ -458,7 +478,7 @@ def require_job_secret(x_job_secret: str = Header(default=""), authorization: st
         try:
             claims = _verify_id_token(token, audience)
         except Exception as e:  # 토큰 내용은 남기지 않고 종류만
-            logging.getLogger(__name__).warning("매일 작업: OIDC 토큰 검증 실패 (%s)", type(e).__name__)
+            log.warning("매일 작업: OIDC 토큰 검증 실패 (%s)", type(e).__name__)
             claims = {}
         if claims.get("email") == invoker and claims.get("email_verified") is True:
             return
