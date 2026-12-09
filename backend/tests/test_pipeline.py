@@ -138,7 +138,7 @@ def test_pins_come_all_at_once_when_scores_close_and_route_matches():
 def test_fabricated_alias_is_never_sent_and_counted():
     repo = FixtureRepository(FIXTURE)
     # 후보 15곳만 남는 조건이면 c16~c20은 지어낸 별칭
-    r = req(duration="half", budget="mid", lesser_known="low")  # 후보 18곳
+    r = req(duration="half", budget="low", lesser_known="low")  # 후보 17곳
     cands = recommend.select_candidates(
         recommend.filter_places(repo.places("osaka"), r, repo.cities()[0]), r, random.Random(42))
     n = len(cands)
@@ -238,7 +238,7 @@ def test_timeout_while_writing_intros_keeps_ai_route():
             await asyncio.sleep(5)
             yield text[cut:]
     repo = FixtureRepository(FIXTURE)
-    ev = run(req(), services(ScoresThenHang(), repo=repo, llm_timeout_s=1.0))  # 탐색(스레드)이 끝날 여유, 멈춤은 5초
+    ev = run(req(seed=3), services(ScoresThenHang(), repo=repo, llm_timeout_s=1.0))  # seed 3: c01~c05가 한 루트에 다 들어감  # 탐색(스레드)이 끝날 여유, 멈춤은 5초
     rec = repo.rec_logs[-1]
     assert ev[-1].type == "done" and ev[-1].fallback is False
     assert rec["fallback_reason"] is None and rec["meta"]["retry_reason"] == "llm_timeout"
@@ -267,7 +267,7 @@ def test_recommendation_makes_no_places_calls_and_keeps_picks():
         real_calls = True
     repo = FixtureRepository(FIXTURE)
     script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"])])
-    ev = run(req(), services(script, repo=repo, walker=RealWalk()))
+    ev = run(req(seed=3), services(script, repo=repo, walker=RealWalk()))  # seed 3: c01~c05가 한 루트에 다 들어감
     rec = repo.rec_logs[-1]
     assert not [e for e in ev if e.type == "place_removed"]
     assert set(final_ids(ev)) == set(rec["candidate_ids"][:5])
@@ -328,8 +328,8 @@ def test_seed_is_generated_when_missing():
 
 def test_lesser_known_high_records_community_pick_ratio():
     repo = FixtureRepository(FIXTURE)
-    # seed 2는 최종 순서에 커뮤니티 픽과 아닌 곳이 섞여 나온다(분모·분자가 틀리면 값이 달라짐)
-    run(req(lesser_known="high", seed=2), services(repo=repo))
+    # seed 3은 최종 순서에 커뮤니티 픽과 아닌 곳이 섞여 나온다(분모·분자가 틀리면 값이 달라짐)
+    run(req(lesser_known="high", seed=3), services(repo=repo))
     rec = repo.rec_logs[-1]
     ratio = rec["meta"]["community_pick_ratio"]
     by_id = {r.id: r for r in repo.places("osaka")}
@@ -358,7 +358,7 @@ def test_meta_records_error_code_and_llm_error_type():
 
 def test_fabricated_alias_in_scores_is_counted():
     repo = FixtureRepository(FIXTURE)
-    r = req(duration="half", budget="mid", lesser_known="low")  # 후보 18곳 → c20은 지어낸 별칭
+    r = req(duration="half", budget="low", lesser_known="low")  # 후보 17곳 → c20은 지어낸 별칭
     script = ScriptLLM([answer(["c01", "c02", "c03"], extra=["c20"])] * 2)
     run(r, services(script, repo=repo))
     assert repo.rec_logs[-1]["meta"]["invalid_aliases"] >= 1
