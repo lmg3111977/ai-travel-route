@@ -49,7 +49,10 @@ HINT_ERROR = "hint"  # 422 hint 뒤에 붙일 한국어 안내(main.invalid_requ
 
 def region_of(city: str) -> str:
     """그 도시가 속한 묶음(앞 묶음). 없으면 KeyError."""
-    return next(code for code, cities in REGIONS.items() if city in cities)
+    code = next((code for code, cities in REGIONS.items() if city in cities), None)
+    if code is None:
+        raise KeyError(city)
+    return code
 
 
 def _hint(msg: str) -> PydanticCustomError:
@@ -316,13 +319,10 @@ class ReplaceRequest(BaseModel):
     replace_id: PlaceId
     kept_ids: list[PlaceId] = Field(min_length=1, max_length=7)  # 장소 최대 7곳(정본 3번)
     exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
-    # P5 여러 날: 바꿀 날(1부터, 여러 날 rec이면 필수·단일 rec이면 비움). other_ids = 다른 날의 지금 장소(앞서 바꾼 곳 포함).
-    # 서버는 rec의 다른 날 배정과 other_ids를 모두 빼고 고른다(날짜 사이 중복 0)
+    # P5 여러 날: 바꿀 날(1부터, 여러 날 rec이면 필수·단일 rec이면 비움). 서버는 그날 후보 안에서만 고른다(날짜 사이 중복 0)
     day: int | None = Field(default=None, ge=1, le=DAYS_MAX)
-    other_ids: list[PlaceId] = Field(default_factory=list, max_length=DAYS_MAX * DAY_PLACES_MAX)
 
     _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
-    _dedupe_other = field_validator("other_ids")(_dedupe)
 
     @field_validator("kept_ids")
     @classmethod

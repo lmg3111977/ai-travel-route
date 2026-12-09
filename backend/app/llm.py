@@ -30,7 +30,6 @@ ALIASES = [f"c{i:02d}" for i in range(1, 21)]  # 후보가 12~19곳이어도 enu
 MULTI_ALIASES = [f"c{i:02d}" for i in range(1, 51)]
 PICK_RANGE = {"half": (3, 4), "full": (5, 7), "multi": (5, 7)}  # 루트 장소 수(D-071 ⑤, 여러 날은 날마다), 서버 탐색이 고른다
 INTRO_COUNT = 10  # 소개를 받을 곳 수(점수 상위)
-MULTI_INTRO_MAX = len(MULTI_ALIASES)  # P5: 소개 수 상한(날마다 하루 최대 장소 수만큼, 한 호출의 후보 수 안)
 SCORE_MAX = 10
 PROMPT_VERSION = "ps-1"  # R3: note 블록·규칙 / r3-2: 소개의 지어낸 사실 유형 명시 / p1-1: 고르기 → 후보 점수 + 상위 소개(P1)
 # / ps-1: note가 있으면 hints(출발지·걷기 싫음) 출력 필드와 그 규칙(PS). note가 없으면 p1-1과 같은 프롬프트·형식

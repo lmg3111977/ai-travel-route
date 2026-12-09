@@ -6,14 +6,16 @@
   seed로 결정적). 무리 하나 = 하루. 하루 후보는 그 무리 안에서만 고르므로 날짜 사이 장소 중복은 구조적으로 0이다.
 - 꼭 갈 곳(P4)은 무리를 나눈 뒤 중심이 가장 가까운 날 하루에만 넣는다(그날 탐색이 반드시 포함). 휴무 안내는 그날 요일로.
 - 출발점: 입력 문장의 출발지·숙소(D-079 A안, 따로 입력 칸 없음)가 있으면 그 도시의 모든 날에 같은 출발점, 없으면 날마다
-  무리 중심에서 가장 가까운 지명(recommend.start_point 코드).
+  무리 중심에서 가장 가까운 지명(recommend.start_point 코드). 문장 출발점에서 상한 안 루트가 없는 날(숙소에서 먼 무리)은
+  그날만 자동 출발점.
 - 하루 = 단일 루트의 하루(full)와 같은 규칙: 그날 출발점 반경(이동 범위)·휴무(그날 요일)·한 번 이동 상한·완화(반경 → 상한 →
   장소 수)·P1b 정확 탐색(pipeline.route_for). 날마다 5~7곳, 완화하면 3곳까지.
 - Claude 채점은 일수만큼 늘리지 않는다: 모든 날 후보를 한 호출에(별칭 c01~c50), 후보가 50곳을 넘으면(6~7일) 날짜를 둘로 나눠
-  2회. 점수가 닫히면 그 호출의 날들의 루트를 정한다. 실패면 그 호출의 날들만 AI 없는 대체.
+  2회(동시에, 같은 30초 안). 점수가 닫히면 그 호출의 날들의 루트를 한꺼번에 정해 핀을 보낸다(둘째 호출은 첫째가 정한 뒤 —
+  걷기 설정이 모든 날 같게). 실패면 그 호출의 날들만 AI 없는 대체(done.fallback = 한 날이라도 대체).
 - 구글 도보 교체는 요청당 총 routing.MULTI_MAX_WALK_CALLS(날마다 고르게), 넘는 도보 구간은 추정 그대로.
-- rec_log result.days에 날마다 묶음·기준 도시·순서·limits(반경·상한·완화·출발점)를 남겨 바꾸기(replace)가 그날 조건을 쓴다
-  (구글 유래 좌표·구간은 남기지 않음).
+- rec_log result.days에 날마다 묶음·기준 도시·순서·후보·limits(반경·상한·완화·출발점)를 남겨 바꾸기(replace)가 그날 후보·조건만
+  쓴다(날짜 사이 후보가 겹치지 않아 바꿔도 중복 0, 구글 유래 좌표·구간은 남기지 않음).
 """
 import asyncio
 import random
@@ -110,7 +112,7 @@ def assign_regions(regions: Sequence[str], days: int, pool_sizes: dict[str, int]
 
 
 def batches(days: Sequence[Day], limit: int = len(llm.MULTI_ALIASES)) -> list[list[Day]]:
-    """채점 호출 묶음: 날짜 순서대로 후보 합이 limit(별칭 수)를 넘지 않게. 하루 후보 ≤ 10 + 꼭 갈 곳이라 7일도 2회."""
+    """채점 호출 묶음: 날짜 순서대로 후보 합이 limit(별칭 수)를 넘지 않게. 하루 후보 ≤ 10(꼭 갈 곳 포함)이라 7일도 2회."""
     out: list[list[Day]] = []
     size = 0
     for d in days:
@@ -232,24 +234,33 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
         mine = [d for d in days if d.city.code == city_of[m.id]]
         best = min(mine, key=lambda d: (recommend.distance_m((m.lat, m.lng), centroid(d.pool or [m])), d.day))
         best.must.append(m)
-    for d in days:
-        if noted and d.city.code == NOTE_CITY:
-            d.start = recommend.start_point(noted[0], d.city, noted[1])
-        else:
-            d.start = recommend.start_point(auto_day_start(d.city, d.pool + d.must), d.city)
+    stations = {c: await asyncio.to_thread(svc.repo.stations, c) for c in cities}
+
+    def prepare(d: Day, code: str, source: str) -> None:
+        """그 출발점으로 그날 후보를 고른다(반경·휴무·하루 후보 수)."""
+        d.start, d.relaxed = recommend.start_point(code, d.city, source), []
         day_req = req.model_copy(update={"trip_date": d.trip_date})
-        pool = day_pool(d, day_req, eff_range, rank)
         try:
-            d.cands = recommend.select_candidates(pool, day_req, rng, preordered=True, must=d.must,
-                                                  count=CANDIDATES_PER_DAY, min_count=DAY_MIN_CANDIDATES)
+            d.cands = recommend.select_candidates(day_pool(d, day_req, eff_range, rank), day_req, rng,
+                                                  preordered=True, must=d.must, count=CANDIDATES_PER_DAY,
+                                                  min_count=DAY_MIN_CANDIDATES)
         except recommend.NotEnoughCandidates:
             raise pipeline._Abort(ErrorCode.NOT_ENOUGH_CANDIDATES,
                                   "여행 일수를 줄이거나 테마를 하나 더 골라 보세요") from None
+
+    for d in days:
+        auto = auto_day_start(d.city, d.pool + d.must)
+        if not (noted and d.city.code == NOTE_CITY):
+            prepare(d, auto, "auto")
+            continue
+        prepare(d, noted[0], noted[1])
+        ch = routing.choice_table(d.pts, stations[d.city.code], *routing.walking(st.less_walking))
+        if not d.must and not pipeline.routable(d.cands, ch, stage):  # 숙소·출발지에서 먼 무리: 그날만 자동 출발점
+            prepare(d, auto, "auto")
     st.candidate_ids = [c.id for d in days for c in d.cands]
     st.relaxed = list(dict.fromkeys(x for d in days for x in d.relaxed))
 
     emit(StageEvent(name="selecting"))
-    stations = {c: await asyncio.to_thread(svc.repo.stations, c) for c in cities}
     tables: dict[bool, dict[int, routing.Choices] | None] = {}
 
     def rechoose(less_walking: bool) -> dict[int, routing.Choices] | None:
@@ -293,33 +304,51 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
         await set_less_walking(h.less_walking)
 
     until = asyncio.get_running_loop().time() + svc.settings.llm_timeout_s
-    for n, batch in enumerate(batches(days)):
+    first_decided = asyncio.Event()  # 둘째 호출은 첫째가 루트(와 걷기 설정)를 정한 뒤에 정한다
+
+    async def run_batch(n: int, batch: list[Day]) -> pipeline.Scored:
         cands = [c for d in batch for c in d.cands]
         intro_n = min(len(cands), DAY_PLACES_MAX * len(batch))  # 소개는 그 날들에 넣을 수 있는 장소 수만큼
 
-        async def decide(by_id: dict[str, float], batch: list[Day] = batch) -> None:
+        async def decide(by_id: dict[str, float]) -> None:
+            if n:
+                await first_decided.wait()
+            # 그 호출의 모든 날을 먼저 정하고 한꺼번에 반영·전송(중간에 끊겨도 반쯤 보낸 날이 없게)
+            ch = choices
+            routed = await asyncio.to_thread(lambda: [pipeline.route_for(d.cands, by_id, ch[d.day], k_range, stage,
+                                                                         d.must_ids) for d in batch])
             scores.update(by_id)
-            for d in batch:
-                routed = await asyncio.to_thread(pipeline.route_for, d.cands, by_id, choices[d.day], k_range, stage,
-                                                 d.must_ids)
-                d.order, d.leg_cap = routed.order, routed.leg_cap
-                d.relaxed += [x for x in routed.relaxed if x not in d.relaxed]
+            for d, r in zip(batch, routed):
+                d.order, d.leg_cap = r.order, r.leg_cap
+                d.relaxed += [x for x in r.relaxed if x not in d.relaxed]
                 for pid in d.order:
                     emit(pipeline._place_event(pipeline.Pick(rows[pid], None), day=d.day))
 
-        user = llm.build_user_prompt([pipeline._candidate(a, r) for a, r in zip(llm.MULTI_ALIASES, cands)], req,
-                                     None, intro_n)
-        s = await pipeline._score(svc, st, cands, user, system, decide, on_hints if n == 0 else None, until=until,
-                                  intro_limit=intro_n)
+        try:
+            user = llm.build_user_prompt([pipeline._candidate(a, r) for a, r in zip(llm.MULTI_ALIASES, cands)],
+                                         req, None, intro_n)
+            s = await pipeline._score(svc, st, cands, user, system, decide, on_hints if n == 0 else None,
+                                      until=until, intro_limit=intro_n)
+            if not s.decided:
+                if n == 0:  # 아직 정한 날이 없으므로 단일 루트와 같이 걷기 싫음은 키워드 규칙만
+                    st.llm_hints = None
+                    await set_less_walking(None)
+                await decide(pipeline.rank_scores(cands))  # 대체 결과의 소개는 템플릿(정본 4번)
+            return s
+        finally:
+            if n == 0:
+                first_decided.set()
+
+    tasks = [asyncio.create_task(run_batch(n, b)) for n, b in enumerate(batches(days))]
+    try:
+        results = await asyncio.gather(*tasks)
+    finally:  # 한 호출이 실패·취소되면 다른 호출도 멈춘다
+        for t in tasks:
+            t.cancel()
+    for s in results:
         st.fallback_reason = st.fallback_reason or s.fallback_reason
         st.retry_reason = st.retry_reason or s.retry_reason
-        if s.decided:
-            intros |= s.intros
-            continue
-        if n == 0:  # 아직 정한 날이 없으면 단일 루트와 같이 걷기 싫음은 키워드 규칙만
-            st.llm_hints = None
-            await set_less_walking(None)
-        await decide(pipeline.rank_scores(cands))  # 대체 결과의 소개는 템플릿(정본 4번)
+        intros |= s.intros
     st.relaxed = list(dict.fromkeys(x for d in days for x in d.relaxed))
     st.picked_ids = [pid for d in days for pid in d.order]
 
@@ -359,7 +388,9 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     st.result = {
         "order": st.picked_ids, "picks": picks, "scores": {pid: round(v, 2) for pid, v in scores.items()},
         # 날마다 바꾸기가 같은 조건을 쓰게(반경 None = 무리 전체, 상한 None = 꼭 갈 곳 때문에 없앰, 좌표는 남기지 않음)
+        # candidates = 그날 후보(바꾸기는 이 안에서만 → 날짜 사이 중복 0)
         "days": [{"day": d.day, "region": d.region, "base_city": d.city.code, "order": d.order,
+                  "candidates": [c.id for c in d.cands],
                   "limits": {"radius_m": d.radius, "leg_cap": d.leg_cap, "relaxed": d.relaxed,
                              "start_point": d.start.code, **changed}} for d in days],
     }

@@ -98,6 +98,9 @@ def check_days(events, svc, req: RouteRequest) -> dict:
     must = set(req.must_visit)
     by_city = {c.code: {p.id: p for p in svc.repo.places(c.code)} for c in svc.repo.cities()}
     stations = {c: svc.repo.stations(c) for c in by_city}
+    cands = [pid for d in rec["result"]["days"] for pid in d["candidates"]]
+    assert len(cands) == len(set(cands)), "날짜 사이 후보 중복(바꾸기 중복 0의 근거)"
+    assert all(set(d["order"]) <= set(d["candidates"]) for d in rec["result"]["days"])
     place_days = {e.id: e.day for e in events if e.type == "place"}
     intro_days = {e.id: e.day for e in events if e.type == "intro"}
     for r, d in zip(routes, rec["result"]["days"]):
@@ -299,6 +302,40 @@ def test_must_visit_is_on_exactly_one_day_and_closed_uses_that_days_weekday():
         assert sorted((m.id, m.weekday, m.day) for m in done.must_visit_closed) == sorted(want)
 
 
+def test_a_failing_day_sends_no_half_of_that_scoring_call(monkeypatch):
+    """한 호출의 날들은 모두 정한 뒤에 보낸다: 둘째 날 루트 계산이 실패하면 첫째 날 핀도 나가지 않고, 대체(AI 없음)가
+    모든 날을 다시 정해 핀은 장소마다 한 번만 나간다."""
+    real, n = pipeline.route_for, [0]
+
+    def flaky(*a, **kw):
+        n[0] += 1
+        if n[0] == 2:
+            raise RuntimeError("boom")
+        return real(*a, **kw)
+    monkeypatch.setattr(pipeline, "route_for", flaky)
+    svc, req = services(), multi_req(seed=3)
+    events = run(req, svc)
+    check_days(events, svc, req)
+    pins = [e.id for e in events if e.type == "place"]
+    assert n[0] == 2 + req.days and len(pins) == len(set(pins)) == sum(len(r.order) for r in routes_of(events))
+    assert events[-1].fallback
+
+
+def test_lodging_far_from_a_days_cluster_falls_back_to_auto_start_for_that_day(monkeypatch):
+    """문장 숙소에서 상한 안 루트가 없는 날(꼭 갈 곳 없음)은 그날만 자동 출발점."""
+    real, n = pipeline.routable, [0]
+
+    def first_fails(*a, **kw):  # 첫 호출 = 1일째의 숙소 출발점 확인
+        n[0] += 1
+        return False if n[0] == 1 else real(*a, **kw)
+    monkeypatch.setattr(pipeline, "routable", first_fails)
+    svc = services()
+    req = multi_req(seed=5, note="숙소는 난바")
+    events = run(req, svc)
+    check_days(events, svc, req)
+    assert svc.repo.rec_logs[-1]["meta"]["multi"]["start_sources"] == ["auto", "note_lodging", "note_lodging"]
+
+
 # ---------- 바꾸기 ----------
 
 @pytest.fixture
@@ -322,7 +359,7 @@ def test_multi_replace_changes_one_day_without_duplicates(client):
     themes = {d["id"]: d["theme"] for e, d in events if e == "place"}
     assert all(d.get("day") for e, d in events if e in ("place", "intro", "route"))
     day2 = days[1]
-    others = {pid for d in days if d["day"] != 2 for pid in d["order"]}
+    others = {pid for d in days if d["day"] != 2 for pid in d["candidates"]}
     done_any = False
     for target in day2["order"]:
         r = c.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": target, "kept_ids": day2["order"],
@@ -332,17 +369,18 @@ def test_multi_replace_changes_one_day_without_duplicates(client):
         assert r.status_code == 200, r.json()
         body = r.json()
         new = body["place"]["id"]
-        assert new not in others and new not in day2["order"] and themes[target] == body["place"]["theme"]
+        assert new in day2["candidates"] and new not in others and new not in day2["order"]
+        assert themes[target] == body["place"]["theme"]
         assert body["route"]["day"] == 2 and body["place"]["day"] == 2 and body["intro"]["day"] == 2
         assert body["route"]["base_city"] == days[1]["base_city"] and body["route"]["start"]["code"] == \
             day2["limits"]["start_point"]
         assert set(body["route"]["order"]) == (set(day2["order"]) - {target}) | {new}
         done_any = True
-        # other_ids(다른 날의 지금 장소)도 뺀다: 방금 고른 곳을 다른 날 장소로 알려 주면 다시 고르지 않는다
-        r2 = c.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": target,
-                                                 "kept_ids": day2["order"], "exclude_ids": [], "day": 2,
-                                                 "other_ids": [new]})
-        assert r2.status_code == 409 or r2.json()["place"]["id"] != new
+        # 이어서 바꿔도(바꾼 루트로 다시) 그날 후보 안에서만 → 다른 날과 겹치지 않는다
+        kept = body["route"]["order"]
+        r2 = c.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": new, "kept_ids": kept,
+                                                 "exclude_ids": [target], "day": 2})
+        assert r2.status_code == 409 or r2.json()["place"]["id"] in set(day2["candidates"]) - others
     assert done_any
 
 

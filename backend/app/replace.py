@@ -11,8 +11,8 @@
   PS: 입력 문장 단서로 바뀐 유효 범위·걷기 적게(limits.range·limits.less_walking)가 있으면 요청 조건 대신 그 값을 쓴다.
 - P4: 추천 때 고른 출발점(limits.start_point 코드)을 그대로 쓰고 응답 route.start로 보낸다. 없는 옛 rec은 conditions의
   start_point, 그것도 없으면 난바. 꼭 갈 곳도 사용자가 바꾸기를 누르면 바꾼다(남은 곳·출발점·상한은 그대로).
-- P5 여러 날: 요청 day(필수)의 그날 조건(rec result.days[day-1]: 기준 도시·반경·상한·출발점, 그날 요일)으로 고르고,
-  그 rec의 다른 날 배정(result.days[].order)과 요청 other_ids(다른 날의 지금 장소)를 모두 빼 날짜 사이 중복 0.
+- P5 여러 날: 요청 day(필수)의 그날 조건(rec result.days[day-1]: 기준 도시·반경·상한·출발점, 그날 요일)으로, 그날 후보
+  (result.days[day-1].candidates) 안에서만 고른다. 날짜마다 후보가 겹치지 않아 몇 번을 바꿔도 날짜 사이 중복 0.
   단일 rec에 day를 보내거나 여러 날 rec에 day가 없거나 범위 밖이면 422(BadDay). 단일 루트(day 없음)는 P5 전과 같다.
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
@@ -50,10 +50,10 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     """usage["routes"]: 실제로 나간(나갈) Routes 호출 수. 호출 전에 올린다(도중에 끊겨도 정산이 맞게)."""
     cond = _conditions(rec["conditions"])
     result = rec.get("result") or {}
-    day, others = _day_of(req, result)
-    candidate_ids = set(rec["candidate_ids"] or [])
-    if not set(req.kept_ids) <= candidate_ids or others & set(req.kept_ids):
-        raise BadRoute("kept_ids must be candidates of the rec (and not on another day)")
+    day = _day_of(req, result)
+    candidate_ids = set(day["candidates"] if day else rec["candidate_ids"] or [])
+    if not set(req.kept_ids) <= candidate_ids:
+        raise BadRoute("kept_ids must be candidates of the rec (of that day)")
     city_code = day["base_city"] if day else cond.city
     if day:  # 그날 요일로 휴무를 거른다
         cond = cond.model_copy(update={"trip_date": cond.trip_date + timedelta(days=day["day"] - 1)})
@@ -74,7 +74,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     start = recommend.start_point(code, city, "rec")
 
     theme = rows[req.replace_id].theme
-    blocked = set(req.kept_ids) | set(req.exclude_ids) | others
+    blocked = set(req.kept_ids) | set(req.exclude_ids)
     pool = [r for r in recommend.filter_places(list(rows.values()), cond, start.point, radius=radius)
             if r.id in candidate_ids and r.theme == theme and r.id not in blocked]
     if not pool:
@@ -112,14 +112,13 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
                            intro=_intro(pick).model_copy(update={"day": n}), route=route)
 
 
-def _day_of(req: ReplaceRequest, result: dict) -> tuple[dict | None, set[str]]:
-    """P5: (그날 기록 result.days[day-1], 빼야 할 다른 날 장소). 단일 rec이면 (None, 빈 집합)."""
+def _day_of(req: ReplaceRequest, result: dict) -> dict | None:
+    """P5: 그날 기록 result.days[day-1]. 단일 rec이면 None."""
     days = result.get("days")
     if days is None:
         if req.day is not None:
             raise BadDay("day is only for multi-day recs")
-        return None, set()
+        return None
     if req.day is None or not 1 <= req.day <= len(days):
         raise BadDay("multi-day recs need a day in range")
-    others = {pid for d in days if d["day"] != req.day for pid in d["order"]} | set(req.other_ids)
-    return days[req.day - 1], others
+    return days[req.day - 1]

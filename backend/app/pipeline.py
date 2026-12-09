@@ -173,8 +173,8 @@ def route_for(cands: list[PlaceRow], scores: dict[str, float], choices: routing.
         if search.feasible(value):
             relaxed = (["leg_cap"] if cap != stage.leg_cap else []) + (["count"] if len(order) < k_range[0] else [])
             return Routed(order, cap, relaxed)
-    if must_ids:
-        value, order = search.best_route(ids, table, routing.cost_table(choices, None), k_range=k_range, lam=stage.lam,
+    for k in ((k_range, (low, k_range[1])) if must_ids else ()):  # 방문 수 그대로 → 안 되면 하한 MIN_PLACES
+        value, order = search.best_route(ids, table, routing.cost_table(choices, None), k_range=k, lam=stage.lam,
                                          must_ids=must_ids)
         if search.feasible(value):
             return Routed(order, None, ["leg_cap"] + (["count"] if len(order) < k_range[0] else []))

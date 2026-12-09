@@ -6,4 +6,5 @@ psycopg[binary]>=3.3.9,<4
 psycopg-pool>=3.3,<4  # shared small connection pool for counters·repo·daily job (app/db.py)
 tzdata>=2025.1  # zoneinfo(America/Los_Angeles·Asia/Tokyo) on slim images and Windows
 google-auth>=2.63.3,<3  # Cloud Scheduler OIDC token check (main.require_job_secret)
+pydantic>=2.12,<3  # Field(exclude_if) for P5 optional event fields (contract.py)
 requests>=2.32,<3  # transport for google-auth token verification

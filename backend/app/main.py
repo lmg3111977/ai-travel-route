@@ -126,7 +126,7 @@ FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간"
             "note": "하고 싶은 것", "kind": "의견 종류", "stars": "별점", "place_id": "신고할 장소", "reason": "신고 사유",
             "base_city": "기준 도시", "range": "이동 범위", "less_walking": "걷기 적게",
             "must_visit": "꼭 갈 곳", "q": "장소 이름", "limit": "검색 개수",
-            "days": "여행 일수", "regions": "여행 지역", "day": "바꿀 날", "other_ids": "다른 날 장소"}
+            "days": "여행 일수", "regions": "여행 지역", "day": "바꿀 날"}
 
 
 @app.exception_handler(RequestValidationError)
