@@ -252,13 +252,22 @@ class ReplaceRequest(BaseModel):
         return self
 
 
+REPORT_NOTE_MAX = 300  # [제안] '그 밖의 문제' 신고 글(정리한 뒤 글자 수, migrations/0005 CHECK와 같음)
 ReportReason = Literal["closed", "location", "intro", "other"]  # 문 닫음·없어짐 / 위치가 다름 / 소개가 틀림 / 그 밖
+
+
+def clean_report_note(v):
+    """신고 글: 제어문자·줄바꿈 → 공백, 보이지 않는 서식 문자(Cf) 삭제, 연속 공백 하나로. 비면 None. 글이 아니면 그대로(타입 검사가 거절)."""
+    if not isinstance(v, str):
+        return v
+    v = "".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in v if unicodedata.category(ch) != "Cf")
+    return re.sub(r"\s+", " ", v).strip() or None
 
 
 class FeedbackRequest(BaseModel):
     """L7 POST /api/feedback(응답 204, 본문 없음). 별점(stars 0.5~5, 반 개 단위)은 rec마다 하나(첫 별점 유지,
-    다시 보내도 204), 신고는 rec·장소마다 한 행(나중 사유가 바꿈). place_id는 그 rec의 후보여야 한다(아니면 422).
-    자유 글·모르는 필드는 받지 않는다(extra=forbid)."""
+    다시 보내도 204), 신고는 rec·장소마다 한 행(나중 사유·글이 바꿈). place_id는 그 rec의 후보여야 한다(아니면 422).
+    글(note)은 '그 밖의 문제'(reason=other) 신고에만, 정리한 뒤 300자까지. 모르는 필드는 받지 않는다(extra=forbid)."""
     model_config = ConfigDict(extra="forbid")
 
     rec_id: uuid.UUID
@@ -266,6 +275,9 @@ class FeedbackRequest(BaseModel):
     stars: float | None = Field(default=None, ge=0.5, le=5, multiple_of=0.5, strict=True)
     place_id: PlaceId | None = None
     reason: ReportReason | None = None
+    note: str | None = Field(default=None, max_length=REPORT_NOTE_MAX)
+
+    _clean_note = field_validator("note", mode="before")(clean_report_note)
 
     @model_validator(mode="after")
     def _fields_of_kind(self) -> "FeedbackRequest":
@@ -276,6 +288,8 @@ class FeedbackRequest(BaseModel):
             raise ValueError("report needs place_id and reason")
         if self.kind != "report" and any(report):
             raise ValueError("place_id and reason are only for report")
+        if self.note is not None and self.reason != "other":
+            raise ValueError("note is only for report with reason other")
         return self
 
 

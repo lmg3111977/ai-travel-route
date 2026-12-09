@@ -1,4 +1,5 @@
-"""L7 POST /api/feedback: 결과 화면 별점(0.5~5, 반 개 단위)·장소 신고. rec_id·종류·별점·place_id·사유만 저장(개인정보·자유 글·IP 없음)."""
+"""L7 POST /api/feedback: 결과 화면 별점(0.5~5, 반 개 단위)·장소 신고. rec_id·종류·별점·place_id·사유와
+'그 밖의 문제' 신고의 글(note, 300자까지)만 저장(IP·브라우저 정보 없음)."""
 import re
 import uuid
 from datetime import datetime, timezone
@@ -42,7 +43,7 @@ def test_rating_is_saved_with_rec_id_kind_and_stars_only(client, svc):
     assert r.status_code == 204, r.text
     rows = svc.repo.feedback_rows()
     assert len(rows) == 1
-    assert set(rows[0]) == {"rec_id", "kind", "stars", "place_id", "reason", "created_at"}
+    assert set(rows[0]) == {"rec_id", "kind", "stars", "place_id", "reason", "note", "created_at"}
     assert (rows[0]["rec_id"], rows[0]["kind"], rows[0]["stars"], rows[0]["place_id"]) == (rec["id"], "rating", 4.5, None)
 
 
@@ -75,6 +76,38 @@ def test_report_may_name_a_place_swapped_in_later(client, svc):
     assert r.status_code == 204
 
 
+def report(client, rec_id, place_id, reason, **extra):
+    return client.post("/api/feedback", json={"rec_id": rec_id, "kind": "report", "place_id": place_id,
+                                              "reason": reason, **extra})
+
+
+def test_other_report_saves_the_users_note_trimmed(client, svc):
+    """'그 밖의 문제'를 고르면 글을 함께 보낼 수 있다(앞뒤 공백은 지우고, 빈 글은 없음으로)."""
+    rec = recommend(client, svc)
+    a, b = rec["result"]["order"][:2]
+    assert report(client, rec["id"], a, "other", note="  영업시간이 바뀌었어요 \n").status_code == 204
+    assert report(client, rec["id"], b, "other", note="   ").status_code == 204
+    rows = {r["place_id"]: r for r in svc.repo.feedback_rows()}
+    assert rows[a]["note"] == "영업시간이 바뀌었어요" and rows[b]["note"] is None
+
+
+def test_later_report_replaces_the_note_too(client, svc):
+    rec = recommend(client, svc)
+    pid = rec["result"]["order"][0]
+    report(client, rec["id"], pid, "other", note="첫 글")
+    report(client, rec["id"], pid, "closed")
+    [row] = svc.repo.feedback_rows()
+    assert (row["reason"], row["note"]) == ("closed", None)
+
+
+def test_note_up_to_300_chars(client, svc):
+    rec = recommend(client, svc)
+    pid = rec["result"]["order"][0]
+    assert report(client, rec["id"], pid, "other", note="가" * 300).status_code == 204
+    r = report(client, rec["id"], pid, "other", note="가" * 301)
+    assert r.status_code == 422 and r.json()["code"] == "INVALID_REQUEST"
+
+
 def test_report_of_a_place_outside_the_rec_is_422(client, svc):
     rec = recommend(client, svc)
     r = client.post("/api/feedback", json={"rec_id": rec["id"], "kind": "report", "place_id": "pl_not_in_rec",
@@ -99,13 +132,16 @@ def test_unknown_rec_is_404(client, svc):
     {"kind": "report", "place_id": "pl_fx_01", "reason": "closed"},  # 신고에 별점 없음
     {"place_id": "pl_fx_01"},                             # 별점에 장소 없음
     {"reason": "closed"},
-    {"note": "자유 글"},                                  # 모르는 필드(자유 글)는 받지 않는다
+    {"note": "별점에 글"},                                # 글은 '그 밖의 문제' 신고에만
+    {"kind": "report", "stars": None, "place_id": "pl_fx_01", "reason": "closed", "note": "사유가 다름"},
+    {"kind": "report", "stars": None, "place_id": "pl_fx_01", "reason": "other", "note": 3},
+    {"memo": "자유 글"},                                  # 모르는 필드는 받지 않는다
     {"rec_id": "not-a-uuid"},
 ])
 def test_invalid_feedback_is_422(client, svc, patch):
     r = client.post("/api/feedback", json={"rec_id": str(uuid.uuid4()), "kind": "rating", "stars": 4, **patch})
     assert r.status_code == 422 and r.json()["code"] == "INVALID_REQUEST"
-    if "note" in patch:  # 모르는 필드는 조건 화면 칸 이름('하고 싶은 것')이 아니라 요청 형식으로 안내
+    if "memo" in patch:  # 모르는 필드는 조건 화면 칸 이름('하고 싶은 것')이 아니라 요청 형식으로 안내
         assert r.json()["hint"] == "다시 확인할 항목: 요청 형식"
 
 

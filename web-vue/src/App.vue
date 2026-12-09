@@ -622,6 +622,11 @@ dialog.report .radio input { width: 20px; height: 20px; margin: 0; accent-color:
 dialog.report .row2 { display: flex; gap: var(--space-sm); margin-top: var(--space-lg); }
 dialog.report .row2 button { flex: 1; }
 dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-md); }
+dialog.report .note-field { margin-top: var(--space-md); }
+dialog.report .note-field label { display: block; font-size: var(--font-size-md); font-weight: 600; margin-bottom: var(--space-xxs); }
+dialog.report .note-field textarea { display: block; width: 100%; box-sizing: border-box; min-height: 88px; resize: vertical; padding: var(--space-sm); border: 1px solid var(--color-line-strong); border-radius: var(--radius-md); font: inherit; font-size: var(--font-size-base); color: var(--color-ink); background: var(--color-bg); }
+dialog.report .note-hint { display: flex; justify-content: space-between; gap: var(--space-sm); margin: var(--space-xxs) 0 0; font-size: var(--font-size-xs); color: var(--color-muted); }
+dialog.report .note-hint .count { flex: none; font-variant-numeric: tabular-nums; }
 /* 출처·방침·약관 팝업(DocDialog, 2026-12-09 민규): 화면 가운데·둥근 모서리·바깥 어둡게. 비율은 --doc-ratio(가로 / 세로) 하나만 바꾸면 되고,
    크기는 가로 90%·세로 85%·960px 중 작은 쪽에 맞춰 화면을 가득 채우지 않는다. 본문만 창 안에서 스크롤 */
 dialog.doc { --doc-ratio: 4 / 3; border: 0; border-radius: var(--radius-lg); padding: 0; box-sizing: border-box; aspect-ratio: var(--doc-ratio); width: min(90vw, 960px, calc(85vh * var(--doc-ratio))); width: min(90vw, 960px, calc(85dvh * var(--doc-ratio))); max-width: none; max-height: none; overflow: hidden; box-shadow: 0 8px 32px var(--color-shadow); }

@@ -84,8 +84,8 @@ class Repository(Protocol):
         """의견(L7)용: done인 rec의 후보·선택 장소 id(바꾸기로 들어온 곳 포함). rec이 없거나 done이 아니면 None."""
         ...
     def save_feedback(self, fb: dict) -> None:
-        """의견 한 행(rec_id·kind·stars·place_id·reason·created_at). 별점은 rec마다 하나(첫 값 유지),
-        신고는 rec·장소마다 한 행(나중 사유가 바꿈)."""
+        """의견 한 행(rec_id·kind·stars·place_id·reason·note·created_at). 별점은 rec마다 하나(첫 값 유지),
+        신고는 rec·장소마다 한 행(나중 사유·글이 바꿈)."""
         ...
 
 
@@ -214,10 +214,10 @@ ON CONFLICT (rec_id) WHERE kind = 'rating'
 DO NOTHING
 """
 UPSERT_REPORT_SQL = """
-INSERT INTO feedback (rec_id, kind, place_id, reason, created_at)
-VALUES (%(rec_id)s, 'report', %(place_id)s, %(reason)s, %(created_at)s)
+INSERT INTO feedback (rec_id, kind, place_id, reason, note, created_at)
+VALUES (%(rec_id)s, 'report', %(place_id)s, %(reason)s, %(note)s, %(created_at)s)
 ON CONFLICT (rec_id, place_id) WHERE kind = 'report'
-DO UPDATE SET reason = EXCLUDED.reason, created_at = EXCLUDED.created_at
+DO UPDATE SET reason = EXCLUDED.reason, note = EXCLUDED.note, created_at = EXCLUDED.created_at
 """
 
 

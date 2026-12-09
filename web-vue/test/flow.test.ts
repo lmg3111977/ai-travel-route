@@ -631,7 +631,24 @@ it("장소 [정보가 틀렸어요] → 사유를 골라 보내면 장소 id·�
   await dlg.get('[data-testid="report-send"]').trigger("click");
   await vi.waitFor(() => expect(dlg.text()).toContain("보냈어요"));
   expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "report", place_id: "pl_b", reason: "location" }]);
-  expect(dlg.find("textarea").exists()).toBe(false); // 자유 글은 받지 않는다
+  expect(dlg.find("textarea").exists()).toBe(false); // 글 칸은 '그 밖의 문제'를 고를 때만
+});
+
+it("신고에서 '그 밖의 문제'를 고르면 글 칸이 열리고, 적은 글이 사유와 함께 간다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="report"]')[1].trigger("click");
+  const dlg = w.get('[data-testid="report-dialog"]');
+  expect(dlg.find('[data-testid="report-note"]').exists()).toBe(false);
+  await dlg.get('input[value="other"]').setValue(true);
+  const note = dlg.get('[data-testid="report-note"]');
+  expect(note.attributes("maxlength")).toBe("300");
+  expect(dlg.text()).toContain("개인정보"); // 이름·연락처를 적지 말라는 안내
+  await note.setValue("  주말에는 문을 일찍 닫아요 ");
+  expect(dlg.text()).toContain("17/300");
+  await dlg.get('[data-testid="report-send"]').trigger("click");
+  await vi.waitFor(() => expect(dlg.text()).toContain("보냈어요"));
+  expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "report", place_id: "pl_b", reason: "other", note: "주말에는 문을 일찍 닫아요" }]);
 });
 
 it("의견을 너무 자주 보내면(429) 무엇을 하면 되는지 안내한다", async () => {
