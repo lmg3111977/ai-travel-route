@@ -1,26 +1,23 @@
 import type { LatLng, Leg, Place } from "./contract";
 import type { Intro, RouteState } from "./route-state";
 
-/** 결과 화면 타임라인 한 줄(D-017: Vue·React가 같이 쓰는 순수 함수). */
+/** 결과 화면 순서표 한 줄(D-017: Vue·React가 같이 쓰는 순수 함수). 시각·체류는 없다(D-071 ⑩). */
 export type TimelineRow =
-  | { kind: "start"; time: string }
+  | { kind: "start" }
   | { kind: "leg"; leg: Leg }
-  | { kind: "stop"; index: number; place: Place; arrive: string; depart: string; stayMin: number; intro?: Intro };
+  | { kind: "stop"; index: number; place: Place; intro?: Intro };
 
 /** route 이벤트가 온 뒤의 상태 → 출발 → 이동 → 장소 → 이동 → … (route 전에는 빈 배열). */
-export function buildTimeline(s: RouteState, startTime: string): TimelineRow[] {
+export function buildTimeline(s: RouteState): TimelineRow[] {
   if (!s.legs.length) return [];
   const byId = new Map(s.places.map((p) => [p.id, p]));
-  const times = new Map(s.timeline.map((t) => [t.id, t]));
-  const rows: TimelineRow[] = [{ kind: "start", time: startTime }];
+  const rows: TimelineRow[] = [{ kind: "start" }];
   let index = 0;
   for (const leg of s.legs) {
     const place = byId.get(leg.to);
-    const t = times.get(leg.to);
-    if (!place || !t) continue;
+    if (!place) continue;
     rows.push({ kind: "leg", leg });
-    rows.push({ kind: "stop", index: ++index, place, arrive: t.arrive, depart: t.depart, stayMin: place.stay_min,
-      intro: s.intros[place.id] });
+    rows.push({ kind: "stop", index: ++index, place, intro: s.intros[place.id] });
   }
   return rows;
 }

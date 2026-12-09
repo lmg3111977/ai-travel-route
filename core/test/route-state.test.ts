@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { drawState, initialRouteState, reduceRoute, STAGES, stageLabel } from "../src/route-state";
 import type { MapRenderer } from "../src/map-renderer";
-import { clampStartTime, defaultTripDate, latestStartTime, maxTripDate, fetchCities } from "../src/conditions";
+import { defaultTripDate, maxTripDate, fetchCities } from "../src/conditions";
 import { errorNotice } from "../src/notices";
 import type { Place, RouteEvent } from "../src/contract";
 
 const place = (id: string): Place => ({
   type: "place", id, name_ko: id, name_local: id, theme: "sight", lat: 34.6, lng: 135.5,
-  badges: [], stay_min: 60, price_band: null, closed_unknown: false, google_place_id: null,
+  badges: [], price_band: null, closed_unknown: false, google_place_id: null,
 });
 
 function run(events: RouteEvent[]) {
@@ -43,7 +43,7 @@ describe("reduceRoute", () => {
   it("orders places by route and keeps intros by id", () => {
     const s = run([
       place("a"), place("b"),
-      { type: "route", order: ["b", "a"], legs: [], timeline: [] },
+      { type: "route", order: ["b", "a"], legs: [] },
       { type: "intro", id: "b", text: "소개", basis: "template", attribution: null },
       { type: "done", rec_id: "r1", fallback: true },
     ]);
@@ -148,20 +148,8 @@ describe("drawState (map loaded after places arrived)", () => {
       from, to, mode: "walk" as const, minutes: 5, meters: 300, polyline: null, estimated: false, maps_url: null,
     });
     const s = run([place("a"), place("b"),
-      { type: "route", order: ["b", "a"], legs: [leg("start", "b"), leg("b", "a")], timeline: [] }]);
+      { type: "route", order: ["b", "a"], legs: [leg("start", "b"), leg("b", "a")] }]);
     drawState(r, s, start);
     expect(calls).toEqual(["clear", "add:b", "add:a", "route:b,a"]);
-  });
-});
-
-describe("출발 시각 상한(D-043)", () => {
-  it("기간별 상한: 하루 14:00·반나절 18:00", () => {
-    expect(latestStartTime("full")).toBe("14:00");
-    expect(latestStartTime("half")).toBe("18:00");
-  });
-  it("상한을 넘으면 상한으로 당기고, 안이면 그대로", () => {
-    expect(clampStartTime("17:00", "full")).toBe("14:00");
-    expect(clampStartTime("10:00", "full")).toBe("10:00");
-    expect(clampStartTime("18:00", "half")).toBe("18:00");
   });
 });

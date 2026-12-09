@@ -6,7 +6,7 @@ import type { Place, ReplaceResponse, RouteEvent } from "../src/contract";
 
 const place = (id: string, theme: Place["theme"] = "sight"): Place => ({
   type: "place", id, name_ko: id, name_local: id, theme, lat: 34.6, lng: 135.5,
-  badges: [], stay_min: 60, price_band: null, closed_unknown: false, google_place_id: null,
+  badges: [], price_band: null, closed_unknown: false, google_place_id: null,
 });
 const leg = (from: string, to: string) => ({
   from, to, mode: "walk" as const, minutes: 5, meters: 300, polyline: null, estimated: true, maps_url: null,
@@ -43,25 +43,21 @@ describe("seen ids (R2a 다시 추천)", () => {
 describe("applyReplace (R2b 바꾸기)", () => {
   const before = [
     { type: "accepted", rec_id: "r1" }, place("a"), place("b", "food"), place("c"),
-    { type: "route", order: ["a", "b", "c"], legs: [leg("start", "a"), leg("a", "b"), leg("b", "c")],
-      timeline: [{ id: "a", arrive: "10:05", depart: "11:05" }, { id: "b", arrive: "11:10", depart: "12:10" },
-        { id: "c", arrive: "12:15", depart: "13:15" }] },
+    { type: "route", order: ["a", "b", "c"], legs: [leg("start", "a"), leg("a", "b"), leg("b", "c")] },
     intro("a"), intro("b"), intro("c"), { type: "done", rec_id: "r1", fallback: false },
   ] as RouteEvent[];
   const s = before.reduce(reduceRoute, initialRouteState());
   const resp: ReplaceResponse = {
     rec_id: "r1", replaced_id: "b", place: place("d", "food"),
     intro: { type: "intro", id: "d", text: "새 곳", basis: "template", attribution: null },
-    route: { type: "route", order: ["d", "a", "c"], legs: [leg("start", "d"), leg("d", "a"), leg("a", "c")],
-      timeline: [{ id: "d", arrive: "10:03", depart: "11:03" }, { id: "a", arrive: "11:08", depart: "12:08" },
-        { id: "c", arrive: "12:13", depart: "13:13" }] },
+    route: { type: "route", order: ["d", "a", "c"], legs: [leg("start", "d"), leg("d", "a"), leg("a", "c")] },
   };
 
-  it("swaps the place, reorders by the new route and replaces legs/timeline/intros", () => {
+  it("swaps the place, reorders by the new route and replaces legs/intros", () => {
     const next = applyReplace(s, resp);
     expect(next.places.map((p) => p.id)).toEqual(["d", "a", "c"]);
     expect(next.legs.map((l) => l.to)).toEqual(["d", "a", "c"]);
-    expect(next.timeline[0]).toEqual({ id: "d", arrive: "10:03", depart: "11:03" });
+    expect(next).not.toHaveProperty("timeline");
     expect(next.intros.d.text).toBe("새 곳");
     expect(next.intros.b).toBeUndefined();
     expect(next.phase).toBe("done");

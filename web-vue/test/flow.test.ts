@@ -30,7 +30,7 @@ const CITIES = [{
   start_points: { namba: { lat: 34.6662, lng: 135.5013 }, umeda: { lat: 34.7025, lng: 135.4959 } },
 }];
 const place = (id: string, name_ko: string, name_local: string, theme: "sight" | "food") => ({
-  type: "place", id, name_ko, name_local, theme, lat: 34.67, lng: 135.5, badges: [], stay_min: 60,
+  type: "place", id, name_ko, name_local, theme, lat: 34.67, lng: 135.5, badges: [],
   price_band: null, closed_unknown: false, google_place_id: null,
 });
 const leg = (from: string, to: string) => ({
@@ -42,8 +42,7 @@ const EVENTS = [
   { type: "stage", name: "selecting" },
   place("pl_a", "도톤보리", "道頓堀", "sight"),
   place("pl_b", "구로몬 시장", "黒門市場", "food"),
-  { type: "route", order: ["pl_a", "pl_b"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_b")],
-    timeline: [{ id: "pl_a", arrive: "10:10", depart: "11:10" }, { id: "pl_b", arrive: "11:20", depart: "12:20" }] },
+  { type: "route", order: ["pl_a", "pl_b"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_b")] },
   { type: "intro", id: "pl_a", text: "강을 따라 간판이 늘어선 거리", basis: "template", attribution: null },
   { type: "done", rec_id: "r1", fallback: false },
 ];
@@ -101,6 +100,25 @@ it("조건 화면에서 루트 만들기를 누르면 결과 화면에 방문 �
   expect(cards.map((c) => c.get(".pname").text().replace(c.get(".pname .sr").text(), "").trim())).toEqual(["도톤보리道頓堀", "구로몬 시장黒門市場"]);
   expect(cards[0].text()).toContain("강을 따라 간판이 늘어선 거리");
   expect(wrapper.findAll('[data-testid="leg"]')).toHaveLength(2);
+  // P1c(D-071 ⑩): 시각 없는 순서표 — 요청에 출발 시각이 없고, 결과에 도착·출발 시각과 머무는 시간이 없다
+  expect(routeBodies[0]).not.toHaveProperty("start_time");
+  expect(wrapper.get('[data-testid="result"]').text()).not.toMatch(/\d{1,2}:\d{2}/);
+  for (const c of cards) expect(c.text()).not.toMatch(/\d+분/);
+});
+
+it("옛 백엔드(P1c 전)가 reason \"time\"으로 뺀 장소도 사유 문구가 비지 않는다(프론트 먼저 배포)", async () => {
+  const removed = { type: "place_removed", id: "pl_x", reason: "time" };
+  EVENTS.splice(4, 0, place("pl_x", "우메다 공중정원", "梅田スカイビル", "sight"), removed);
+  try {
+    wrapper = mount(App, { attachTo: document.body });
+    const submit = wrapper.get('[data-testid="submit"]');
+    await vi.waitFor(() => expect(submit.attributes("disabled")).toBeUndefined());
+    await wrapper.get("form").trigger("submit");
+    await vi.waitFor(() => expect(wrapper!.find('[data-testid="result"]').exists()).toBe(true));
+    expect(wrapper.get('[data-testid="removed"]').text()).toContain("우메다 공중정원 — 루트에서 뺐어요");
+  } finally {
+    EVENTS.splice(4, 2);
+  }
 });
 
 it("결과 화면에 AI 면책 한 줄이 보인다", async () => {
@@ -211,10 +229,10 @@ it("동행: 처음엔 아무 버튼도 안 눌리고 요약에 없으며, 고르
   expect(pressed()).toEqual([]);
   await w.get('[data-testid="companion-friends"]').trigger("click");
   expect(pressed()).toEqual(["friends"]);
-  expect(row(w, "더 보기").get(".v").text()).toBe("출발 10:00 · 예산 보통 · 친구");
+  expect(row(w, "더 보기").get(".v").text()).toBe("예산 보통 · 친구");
   await w.get('[data-testid="companion-friends"]').trigger("click"); // 다시 누르면 풀림
   expect(pressed()).toEqual([]);
-  expect(row(w, "더 보기").get(".v").text()).toBe("출발 10:00 · 예산 보통 · 기본");
+  expect(row(w, "더 보기").get(".v").text()).toBe("예산 보통 · 기본");
   await submitAndWait(w);
   expect((routeBodies[0] as Record<string, unknown>).companion).toBeNull();
 });
@@ -256,16 +274,11 @@ it("다른 날짜: 없는 날짜·범위 밖이면 안내하고 고르지 않는
   expect(w.find('[data-testid="question"]').exists()).toBe(true); // 질문이 그대로 열려 있다
 });
 
-it("기간을 반나절→하루로 바꿔 출발 시각이 상한을 넘으면 당기고 알린다(D-043)", async () => {
+it("조건 화면에 출발 시각 입력이 없다(D-071 ⑩)", async () => {
   const w = await ready();
-  await row(w, "기간").trigger("click");
-  await w.get('[data-testid="opt-half"]').trigger("click");
   await row(w, "더 보기").trigger("click");
-  await w.get('[data-testid="start-time"]').setValue("15:30");
-  await row(w, "기간").trigger("click");
-  await w.get('[data-testid="opt-full"]').trigger("click");
-  await row(w, "더 보기").trigger("click");
-  expect(w.get('[data-testid="time-moved"]').text()).toBe("기간을 바꿔서 출발 시각을 15:30에서 14:00으로 당겼어요.");
+  expect(w.find('input[type="time"]').exists()).toBe(false);
+  expect(w.text()).not.toContain("출발 시각");
 });
 
 it("예시 루트 창의 [이 조건으로 채우기]는 반나절·난바·관광지+맛집으로 채운다", async () => {
@@ -880,8 +893,7 @@ function stubFetch(opts: { hang?: boolean; routeStatus?: number; replace?: () =>
 const REPLACED = {
   rec_id: "r1", replaced_id: "pl_b", place: place("pl_c", "신세카이", "新世界", "sight"),
   intro: { type: "intro", id: "pl_c", text: "옛 거리 분위기", basis: "template", attribution: null },
-  route: { type: "route", order: ["pl_a", "pl_c"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_c")],
-    timeline: [{ id: "pl_a", arrive: "10:10", depart: "11:10" }, { id: "pl_c", arrive: "11:20", depart: "12:20" }] },
+  route: { type: "route", order: ["pl_a", "pl_c"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_c")] },
 };
 
 it("A7: [루트 만들기] 뒤 초점은 대기 제목으로 간다(BODY로 떨어지지 않음)", async () => {
@@ -946,6 +958,7 @@ it("A7·A22: 바꾸기가 끝나면 초점은 바뀐 카드로, 바뀐 내용은
   await w.get('[data-testid="replace-dislike"]').trigger("click");
   await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toBe("2번 장소가 신세카이로 바뀌었어요."));
   expect(w.get('[data-testid="replace-status"]').attributes("role")).toBe("status");
+  expect(w.get('[data-testid="result"]').text()).not.toMatch(/\d{1,2}:\d{2}/); // 바꾼 뒤에도 시각 없음(D-071 ⑩)
   const card = w.findAll('[data-testid="place-card"]')[1];
   await vi.waitFor(() => expect(document.activeElement).toBe(card.get('[data-testid="pick"]').element));
 });
@@ -1241,4 +1254,83 @@ it("추천 범위 지도: 권역 목록의 포함 값을 바꾸면 칠한 곳과
   expect(one.get("[data-testid=coverage-detail]").text()).toContain("범위 밖: 홋카이도");
   expect(one.get("svg").attributes("aria-labelledby")).toBe("cov-detail"); // 그림은 글과 같은 내용으로 읽힘
   all.unmount(); one.unmount();
+});
+
+// ── D-075 대기 화면: 한꺼번에 받은 장소를 시간 차를 두고 하나씩 띄움 ─────────────────
+
+/** routes 요청에 손으로 이벤트를 흘려보내는 스트림(대기 화면에 머무름). */
+function stubLiveStream() {
+  let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const real = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url !== `${API}/api/routes`) return real(url, init);
+    routeBodies.push(JSON.parse(init!.body as string));
+    const body = new ReadableStream<Uint8Array>({ start(c) { ctl = c; } });
+    return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  }));
+  return {
+    opened: () => !!ctl,
+    send: (...events: { type: string }[]) => ctl!.enqueue(new TextEncoder().encode(
+      events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(""))),
+    close: () => ctl!.close(),
+  };
+}
+const THREE = [place("pl_a", "도톤보리", "道頓堀", "sight"), place("pl_b", "구로몬 시장", "黒門市場", "food"),
+  place("pl_c", "신세카이", "新世界", "sight")];
+const shownNames = (w: VueWrapper) => w.findAll('[data-testid="places"] li:not(.wait) .pname').map((x) => x.text());
+
+/** 가짜 타이머를 앞당기지 않고 스트림 읽기(약속)만 돌린다. vi.waitFor는 가짜 타이머일 때 시간을 앞당겨 간격 검사를 흐린다. */
+async function settle(until: () => boolean) {
+  for (let i = 0; i < 50 && !until(); i++) await flushPromises();
+  expect(until()).toBe(true);
+}
+async function startWaiting() {
+  const s = stubLiveStream();
+  const w = await ready();
+  await w.get('[data-testid="submit"]').trigger("click");
+  await vi.waitFor(() => expect(s.opened()).toBe(true));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  s.send({ type: "accepted", rec_id: "r1" } as never, { type: "stage", name: "selecting" } as never, ...THREE);
+  await settle(() => shownNames(w).length === 1);
+  return { w, s };
+}
+
+it("D-075: 장소 여러 개를 한꺼번에 받으면 시간 차를 두고 하나씩 보인다(시각·체류 없음)", async () => {
+  const { w } = await startWaiting();
+  expect(shownNames(w)[0]).toContain("도톤보리");
+  expect(w.get('[data-testid="status"]').text()).toContain("1곳 도착");
+  await vi.advanceTimersByTimeAsync(400);
+  expect(shownNames(w)).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(20);
+  expect(shownNames(w)).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(420);
+  expect(shownNames(w).map((n) => n.slice(0, 4))).toEqual(["도톤보리", "구로몬 ", "신세카이"]);
+  expect(w.get('[data-testid="status"]').text()).toContain("3곳 도착");
+  expect(w.get('[data-testid="places"]').text()).not.toMatch(/\d{1,2}:\d{2}|\d+분/);
+});
+
+it("D-075: 연출 중에 done이 오면 기다리지 않고 결과에 모두 보인다", async () => {
+  const { w, s } = await startWaiting();
+  s.send({ type: "route", order: ["pl_a", "pl_b", "pl_c"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_b"), leg("pl_b", "pl_c")] },
+    { type: "done", rec_id: "r1", fallback: false } as never);
+  s.close();
+  await settle(() => w.find('[data-testid="result"]').exists());
+  expect(w.findAll('[data-testid="place-card"]')).toHaveLength(3);
+});
+
+it("D-075: 연출 중에 멈추면(오류) 받은 장소를 바로 모두 보인다", async () => {
+  const { w, s } = await startWaiting();
+  s.send({ type: "error", code: "INTERNAL", hint: "" } as never);
+  s.close();
+  await settle(() => shownNames(w).length === 3);
+});
+
+it("D-075: 움직임 줄이기 설정이면 처음부터 모두 바로 보인다", async () => {
+  vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }));
+  const s = stubLiveStream();
+  const w = await ready();
+  await w.get('[data-testid="submit"]').trigger("click");
+  await vi.waitFor(() => expect(s.opened()).toBe(true));
+  s.send({ type: "accepted", rec_id: "r1" } as never, ...THREE);
+  await vi.waitFor(() => expect(shownNames(w)).toHaveLength(3));
 });

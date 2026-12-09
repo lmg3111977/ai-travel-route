@@ -22,9 +22,8 @@ export interface RouteState {
   recId: string | null;
   stage: StageName | null;
   places: Place[]; // 지금 루트에 있는 장소(route가 오면 방문 순서)
-  removed: { id: string; name_ko: string; reason: "closed" | "time" }[];
+  removed: { id: string; name_ko: string; reason: "closed" }[];
   legs: Leg[];
-  timeline: { id: string; arrive: string; depart: string }[];
   intros: Record<string, Intro>;
   fallback: boolean;
   noteUnused: boolean; // R1: 메모를 후보 고르기에 반영하지 못함 → 결과에 짧은 안내
@@ -32,7 +31,7 @@ export interface RouteState {
 }
 
 export function initialRouteState(): RouteState {
-  return { phase: "waiting", recId: null, stage: null, places: [], removed: [], legs: [], timeline: [],
+  return { phase: "waiting", recId: null, stage: null, places: [], removed: [], legs: [],
     intros: {}, fallback: false, noteUnused: false, error: null };
 }
 
@@ -56,7 +55,7 @@ export function reduceRoute(s: RouteState, e: RouteEvent): RouteState {
     case "route": {
       const byId = new Map(s.places.map((p) => [p.id, p]));
       const ordered = e.order.map((id) => byId.get(id)).filter((p): p is Place => !!p);
-      return { ...s, places: ordered, legs: e.legs, timeline: e.timeline };
+      return { ...s, places: ordered, legs: e.legs };
     }
     case "intro":
       return { ...s, intros: { ...s.intros, [e.id]: e } };

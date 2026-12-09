@@ -50,7 +50,7 @@ const { color } = await import("../src/design-tokens");
 
 const place = (id: string, lat: number) => ({
   type: "place" as const, id, name_ko: id, name_local: id, theme: "sight" as const, lat, lng: 135.5,
-  badges: [], stay_min: 60, price_band: null, closed_unknown: false, google_place_id: null,
+  badges: [], price_band: null, closed_unknown: false, google_place_id: null,
 });
 
 describe("map renderer showRoute", () => {

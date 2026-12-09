@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import {
-  NOTE_MAX, addDays, clampStartTime, defaultTripDate, formatTripDate, latestStartTime, maxTripDate, minTripDate,
+  NOTE_MAX, addDays, defaultTripDate, formatTripDate, maxTripDate, minTripDate,
   type City, type Companion, type ConditionValues, type Theme,
 } from "@ai-travel/core";
 import DateSegments from "./DateSegments.vue";
@@ -29,7 +29,6 @@ const ask = ref<HTMLTextAreaElement>();
 const make = ref<HTMLButtonElement>();
 const q = ref<HTMLElement[]>([]);
 const cur = ref(-1); // -1 = 모두 접힘, 0~4 = 열린 질문, MORE = 더 보기
-const moved = ref(""); // D-043: 기간을 바꿔 출발 시각을 당겼을 때 안내
 
 const tomorrow = defaultTripDate();
 const cityName = computed(() => props.cities.find((c) => c.code === form.value.city)?.name_ko ?? "오사카");
@@ -53,8 +52,8 @@ const stepValue = computed(() => [
 const more = computed(() => {
   const f = form.value;
   return {
-    text: `출발 ${f.start_time} · 예산 ${label(BUDGET, f.budget)}${f.companion ? ` · ${label(COMPANION, f.companion)}` : ""}`, // 동행은 고른 때만(기본값 없음)
-    dflt: f.start_time === "10:00" && f.budget === "mid" && f.companion === null && f.lesser_known === "mid",
+    text: `예산 ${label(BUDGET, f.budget)}${f.companion ? ` · ${label(COMPANION, f.companion)}` : ""}`, // 동행은 고른 때만(기본값 없음)
+    dflt: f.budget === "mid" && f.companion === null && f.lesser_known === "mid",
   };
 });
 const dateSeg = ref<InstanceType<typeof DateSegments>>();
@@ -76,16 +75,9 @@ async function collapse(i: number) {
 }
 function mark(key: string) { if (!chosen.value.includes(key)) chosen.value = [...chosen.value, key]; }
 function pick<K extends keyof ConditionValues>(i: number, key: K, v: ConditionValues[K]) {
-  if (key === "duration") setDuration(v as ConditionValues["duration"]);
-  else form.value[key] = v;
+  form.value[key] = v;
   mark(key);
   go(STEPS.findIndex((s, n) => n > i && !chosen.value.includes(s.key)));
-}
-function setDuration(d: ConditionValues["duration"]) {
-  const before = form.value.start_time;
-  form.value.duration = d;
-  form.value.start_time = clampStartTime(before, d);
-  if (form.value.start_time !== before) moved.value = `기간을 바꿔서 출발 시각을 ${before}에서 ${form.value.start_time}으로 당겼어요.`;
 }
 function toggleTheme(t: Theme) {
   const has = form.value.themes.includes(t);
@@ -197,14 +189,6 @@ function onFormEnter(e: KeyboardEvent) {
           <span class="chev" aria-hidden="true">{{ cur === MORE ? "⌃" : "›" }}</span>
         </button>
         <div v-if="cur === MORE" id="more-panel" class="more-panel">
-          <div class="field">
-            <label class="lab" for="start-time">출발 시각</label>
-            <input id="start-time" v-model="form.start_time" class="time num" type="time" min="06:00"
-                   :max="latestStartTime(form.duration)" step="600" required data-testid="start-time"
-                   :aria-describedby="moved ? 'time-help time-moved' : 'time-help'" @change="moved = ''" />
-            <span id="time-help" class="help">{{ form.duration === "full" ? "하루" : "반나절" }} 일정은 {{ latestStartTime(form.duration) }}까지 출발할 수 있어요.</span>
-            <span v-if="moved" id="time-moved" class="moved" role="status" data-testid="time-moved">{{ moved }}</span>
-          </div>
           <div class="field">
             <span id="lab-budget" class="lab">예산</span>
             <div class="seg" role="group" aria-labelledby="lab-budget">

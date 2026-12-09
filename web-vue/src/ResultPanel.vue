@@ -4,7 +4,7 @@ import { DISCLAIMER, THANKS_TEXT, buildTimeline, placeMapsUrl, sameFocus, type L
 import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
-  state: RouteState; startTime: string; startLabel: string; conditions: string; changedId: string | null;
+  state: RouteState; startLabel: string; conditions: string; changedId: string | null;
   replacing: string | null; replaceError: string; replaceErrorId: string | null; replaceMsg: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
   // L7 별점: 고른 별(0 = 아직)·단계(idle 고르는 중 → sending → thanks 감사 문구 → leaving 내려감 → done 사라짐)·
   // 오류 안내 한 줄, 첫 결과 뒤 묻기 창을 띄웠는지
@@ -35,17 +35,14 @@ watch([asking, () => props.prompt], async ([ask, open]) => {
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
-const REMOVED_KO = { closed: "영업하지 않아 뺐어요", time: "시간이 모자라 뺐어요" } as const;
+// 옛 백엔드(P1c 전)는 reason "time"도 보낸다(프론트 먼저 배포) — 모르는 사유는 "루트에서 뺐어요"
+const REMOVED_KO = { closed: "영업하지 않아 뺐어요" } as const;
 
-const rows = computed(() => buildTimeline(props.state, props.startTime));
+const rows = computed(() => buildTimeline(props.state));
 /** 정거장 아래(머무는 동안) 선: 다음에 이동 구간이 있으면 가는 회색 선, 마지막 정거장은 선 없음. 이동 모양은 구간 줄이 그린다. */
 function railAfter(i: number) {
   return rows.value[i + 1]?.kind === "leg" ? "" : "end";
 }
-const endTime = computed(() => {
-  const last = rows.value.at(-1);
-  return last?.kind === "stop" ? last.depart : "";
-});
 
 function distance(m: number) {
   return m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`;
@@ -61,7 +58,7 @@ function legText(l: Leg) {
    <div class="panel-scroll">
     <a href="/" class="home">AI 여행 루트</a>
     <h2 ref="head" class="route-head" tabindex="-1" data-testid="status">
-      루트 · {{ state.places.length }}곳<span v-if="endTime" class="num"> · {{ startTime }}–{{ endTime }}</span>
+      루트 · {{ state.places.length }}곳
     </h2>
     <p class="route-cond" data-testid="route-cond">{{ conditions }}</p>
     <div v-if="state.fallback" class="notice" role="status" data-testid="fallback">
@@ -79,14 +76,12 @@ function legText(l: Leg) {
     <ol class="tl" data-testid="timeline">
       <template v-for="(r, i) in rows" :key="i">
         <li v-if="r.kind === 'start'" class="stop">
-          <span class="tm">{{ r.time }}</span>
           <span class="rail" :class="railAfter(i)"><span class="stopno startno">출발</span></span>
           <span class="body"><span class="pname">{{ startLabel }}</span></span>
         </li>
         <li v-else-if="r.kind === 'leg'" class="leg" data-testid="leg" data-focus
             :class="{ est: r.leg.mode === 'transit_est', selected: sameFocus(focus, { kind: 'leg', to: r.leg.to }) }"
             @click="pick($event, { kind: 'leg', to: r.leg.to })">
-          <span />
           <span class="line" />
           <span class="what">
             <button type="button" class="pick" data-testid="pick" :aria-pressed="sameFocus(focus, { kind: 'leg', to: r.leg.to })"
@@ -99,7 +94,6 @@ function legText(l: Leg) {
         <li v-else class="stop" data-testid="place-card" data-focus :data-place="r.place.id"
             :class="{ selected: sameFocus(focus, { kind: 'place', id: r.place.id }), changed: r.place.id === changedId }"
             @click="pick($event, { kind: 'place', id: r.place.id })">
-          <span class="tm">{{ r.arrive }}<small>{{ r.stayMin }}분</small></span>
           <span class="rail" :class="railAfter(i)"><span class="stopno">{{ r.index }}</span></span>
           <div class="body">
             <button type="button" class="pname pick" data-testid="pick" :aria-pressed="sameFocus(focus, { kind: 'place', id: r.place.id })"
@@ -114,7 +108,7 @@ function legText(l: Leg) {
             <p v-if="r.intro" class="intro">{{ r.intro.text }}</p>
             <a v-if="r.intro?.attribution" class="src" :href="r.intro.attribution.url" target="_blank" rel="noopener">
               출처 위키보이지({{ r.intro.attribution.license }}, 변경함)<span class="sr">(새 창)</span></a>
-            <div class="meta">{{ r.arrive }}–{{ r.depart }} · 영업시간 미확인<span v-if="r.place.price_band === null"> · 가격 미확인</span></div>
+            <div class="meta">영업시간 미확인<span v-if="r.place.price_band === null"> · 가격 미확인</span></div>
             <div class="acts">
               <a class="act" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener" data-testid="place-map">구글 지도<span class="sr">에서 열기(새 창)</span></a>
               <button type="button" class="act" data-testid="replace" :disabled="!!replacing || !state.recId"
@@ -133,7 +127,7 @@ function legText(l: Leg) {
     <div v-if="state.removed.length" class="notice" data-testid="removed">
       <p class="notice-head">뺀 곳</p>
       <div class="notice-body">
-        <p v-for="r in state.removed" :key="r.id" class="notice-detail">{{ r.name_ko }} — {{ REMOVED_KO[r.reason] }}</p>
+        <p v-for="r in state.removed" :key="r.id" class="notice-detail">{{ r.name_ko }} — {{ REMOVED_KO[r.reason] ?? "루트에서 뺐어요" }}</p>
       </div>
     </div>
 
