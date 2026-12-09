@@ -41,8 +41,8 @@ export function reduceRoute(s: RouteState, e: RouteEvent): RouteState {
   switch (e.type) {
     case "accepted":
       return { ...s, recId: e.rec_id };
-    case "stage":
-      return { ...s, stage: e.name };
+    case "stage": // STAGES에 없는 단계(D-068 뒤 옛 서버의 checking)는 무시해 단계 표시가 뒤로 가지 않게
+      return STAGES.includes(e.name) ? { ...s, stage: e.name } : s;
     case "place":
       return { ...s, places: [...s.places, e] };
     case "place_removed": {

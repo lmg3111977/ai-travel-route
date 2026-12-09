@@ -986,6 +986,44 @@ it("D-068: 바꾸기 이유 창을 닫으면 바꾸지 않는다", async () => {
   expect(feedbackBodies).toEqual([]);
 });
 
+it("D-068: '폐업했어요'는 신고를 바꾸기보다 먼저 보내고, 신고가 실패해도 바꾼다", async () => {
+  feedbackStatus = 500;
+  let feedbackBeforeReplace = -1;
+  stubFetch({ replace: () => { feedbackBeforeReplace = feedbackBodies.length; return new Response(JSON.stringify(REPLACED), { status: 200 }); } });
+  const w = await ready();
+  await submitAndWait(w);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  await w.findAll('[data-testid="replace"]')[1].trigger("click");
+  await w.get('[data-testid="replace-closed"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toBe("2번 장소가 신세카이로 바뀌었어요."));
+  expect(feedbackBeforeReplace).toBe(1);
+  expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "report", place_id: "pl_b", reason: "closed" }]);
+});
+
+it("D-068: 바꾸기 이유 창은 Esc나 바깥 클릭으로 닫히고 아무 요청도 보내지 않는다", async () => {
+  let replaces = 0;
+  stubFetch({ replace: () => { replaces++; return new Response(JSON.stringify(REPLACED), { status: 200 }); } });
+  const w = await ready();
+  await submitAndWait(w);
+  const btn = w.findAll('[data-testid="replace"]')[1];
+  const dlg = w.get('[data-testid="replace-dialog"]');
+  await btn.trigger("click");
+  await dlg.trigger("keydown", { key: "Escape" });
+  if ((dlg.element as HTMLDialogElement).open) (dlg.element as HTMLDialogElement).close(); // 브라우저는 Esc로 닫는다(happy-dom이 안 하면 같은 close를 부름)
+  expect((dlg.element as HTMLDialogElement).open).toBe(false);
+  await btn.trigger("click");
+  await dlg.get("h2").trigger("pointerdown"); // 창 안에서 누르고 바깥에서 떼면 닫지 않음
+  await dlg.trigger("click");
+  expect((dlg.element as HTMLDialogElement).open).toBe(true);
+  await dlg.trigger("pointerdown"); // 대상이 dialog 자신 = 바깥 어두운 영역
+  await dlg.trigger("click");
+  expect((dlg.element as HTMLDialogElement).open).toBe(false);
+  await new Promise((r) => setTimeout(r, 20));
+  expect(replaces).toBe(0);
+  expect(feedbackBodies).toEqual([]);
+  expect(w.get('[data-testid="replace-status"]').text()).toBe("");
+});
+
 it("D-068: 신고 사유 '문을 닫았거나 없어졌어요'는 진한 글씨로 강조한다", async () => {
   const w = await ready();
   await submitAndWait(w);
@@ -1072,6 +1110,7 @@ it("A23: 새 창으로 여는 링크는 모두 화면 읽기용 '(새 창)'을 �
     wrapper = mount(App, { attachTo: document.body });
     const links = wrapper.findAll('a[target="_blank"]');
     expect(links.length).toBeGreaterThan(5);
+    expect(wrapper.text()).toContain("도보 경로, 신고된 장소의 영업 여부 확인"); // D-068: 영업 확인은 신고된 장소만
     for (const a of links) expect(a.find(".sr").text()).toContain("(새 창)");
   } finally { history.pushState({}, "", "/"); }
 });

@@ -8,6 +8,7 @@ const dlg = ref<HTMLDialogElement>();
 const place = ref<{ id: string; name_ko: string } | null>(null);
 let opener: HTMLElement | null = null;
 let chosen = false;
+let downOnBackdrop = false;
 
 function open(p: { id: string; name_ko: string }) {
   opener = document.activeElement as HTMLElement | null;
@@ -26,11 +27,15 @@ function choose(closed: boolean) {
   emit("choose", place.value!, closed);
 }
 function onClose() { if (!chosen) opener?.focus?.(); } // 고르면 초점은 바꾸기가 정한다(바뀐 카드·실패 문구)
+// 바깥(::backdrop)을 누르면 대상이 dialog 자신이다(DocDialog와 같음). 신고 창은 글 칸이 있어 바깥 클릭으로 닫지 않는다.
+function onDown(e: PointerEvent) { downOnBackdrop = e.target === dlg.value; }
+function onClick(e: MouseEvent) { if (e.target === dlg.value && downOnBackdrop) close(); }
 defineExpose({ open });
 </script>
 
 <template>
-  <dialog ref="dlg" class="report" aria-labelledby="rd-title" data-testid="replace-dialog" @close="onClose">
+  <dialog ref="dlg" class="report" aria-labelledby="rd-title" data-testid="replace-dialog"
+          @close="onClose" @pointerdown="onDown" @click="onClick">
     <h2 id="rd-title">{{ place?.name_ko }} — 왜 바꾸시나요?</h2>
     <p class="sub">폐업했다면 알려 주세요. 확인한 뒤 추천에서 뺄게요.</p>
     <div class="row2">
