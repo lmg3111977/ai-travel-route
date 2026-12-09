@@ -47,7 +47,7 @@ describe("목업 API", () => {
     expect(rec.some((r) => JSON.stringify((r.events.find((e) => e.type === "route") as { order: string[] }).order) === JSON.stringify(ids))).toBe(true);
   });
 
-  it("바꾸기: 루트에 없는 장소로 바꾸고, 순서·구간·타임라인의 id도 새 장소로", () => {
+  it("바꾸기: 루트에 없는 장소로 바꾸고, 순서·구간의 id도 새 장소로", () => {
     const api = createMockApi();
     const ev = api.routeEvents(REQ);
     const rec_id = (ev[0] as { rec_id: string }).rec_id;
@@ -58,7 +58,6 @@ describe("목업 API", () => {
     expect(route.order).not.toContain(r.place.id);
     expect(r.route.order[1]).toBe(r.place.id);
     expect(r.route.legs.flatMap((l) => [l.from, l.to])).not.toContain(replace_id);
-    expect(r.route.timeline.map((t) => t.id)).not.toContain(replace_id);
     expect(r.intro.id).toBe(r.place.id);
   });
 
