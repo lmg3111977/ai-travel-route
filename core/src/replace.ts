@@ -69,6 +69,8 @@ export function replaceErrorText(e: unknown): string {
   if (body?.type !== "error") return retry;
   if (body.code === "NOT_ENOUGH_CANDIDATES") return "같은 테마로 바꿀 곳이 더 없어요.";
   if (body.code === "INTERNAL" || body.code === "UPSTREAM_TIMEOUT") return retry;
+  // 바꾸기 상한은 서버 문구가 무엇이 막혔는지(바꾸기만인지 지도 전체인지) 말한다: 제목을 붙이면 서로 어긋날 수 있다
+  if (body.code === "DAILY_CAP" && body.hint) return body.hint;
   const n = errorNotice(body.code, body.hint, body.cap);
   return `${n.title}. ${n.detail}`;
 }

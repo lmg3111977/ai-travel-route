@@ -12,7 +12,7 @@
 하나도 없으면(Routes 키·API 설정 문제 의심) 전체를 실패로 본다.
 S5부터 배포 서버는 Turnstile 토큰을 요구한다. JOB_SECRET(환경변수 또는 backend/.env)이 있으면 X-Job-Secret 헤더로 보내
 Turnstile만 건너뛴다(IP 속도 제한·일일 상한·구글 카운터는 그대로 셈). 없으면 배포 주소는 403.
-헤더는 https 주소나 localhost에만 보낸다. IP 상한은 UTC 정각마다 10회라, 실패 뒤 같은 시간대에 다시 돌리면 429가 난다.
+헤더는 localhost·127.0.0.1과 배포 주소(https, DEPLOY_HOST)에만 보낸다. IP 상한은 UTC 정각마다 10회라, 실패 뒤 같은 시간대에 다시 돌리면 429가 난다.
 키·DB 주소·비밀은 출력하지 않는다. 종료 코드 0 = 모두 통과.
 """
 import argparse

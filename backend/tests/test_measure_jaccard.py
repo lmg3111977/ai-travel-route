@@ -187,10 +187,12 @@ def test_live_requires_live_embed(mj, monkeypatch):
     import app.repo
     monkeypatch.setattr(app.repo, "DbRepository", boom)
     monkeypatch.setattr(mj, "env_value", lambda name: None if name == "VOYAGE_API_KEY" else "v")
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as e:
         mj.build(live=True, max_calls=1, live_embed=False)
-    with pytest.raises(SystemExit):
+    assert e.value.code == 2  # 설정 문제(미달 1과 구분)
+    with pytest.raises(SystemExit) as e:
         mj.build(live=True, max_calls=1, live_embed=True)
+    assert e.value.code == 2
 
 
 def test_recording_repo_passes_place_vectors(mj):

@@ -103,18 +103,24 @@ def env_value(name: str) -> str | None:
     return os.environ.get(name, "").strip() or env_file_value(name)
 
 
+def config_error(msg: str):
+    """설정 문제는 종료 코드 2(미달 1과 구분, eval_quality·measure_candidates와 같게)."""
+    print(f"[jaccard] 설정 문제: {msg}", file=sys.stderr)
+    raise SystemExit(2)
+
+
 def build(live: bool, max_calls: int, live_embed: bool = False) -> tuple[pipeline.Services, CountingLLM, RecordingRepo]:
     model = llm.MODELS["haiku"]
     if live and not live_embed:
-        raise SystemExit("--live는 --live-embed와 함께 씁니다(DB 벡터는 voyage-4라 가짜 임베딩이면 MMR이 꺼짐)")
+        config_error("--live는 --live-embed와 함께 씁니다(DB 벡터는 voyage-4라 가짜 임베딩이면 MMR이 꺼짐)")
     voyage_key = env_value("VOYAGE_API_KEY") if live_embed else None
     if live_embed and not voyage_key:
-        raise SystemExit("--live-embed에는 VOYAGE_API_KEY가 필요합니다(환경변수 또는 backend/.env)")
+        config_error("--live-embed에는 VOYAGE_API_KEY가 필요합니다(환경변수 또는 backend/.env)")
     if live:
         from app.repo import DbRepository
         key, url = env_value("ANTHROPIC_API_KEY"), env_value("DATABASE_URL")
         if not key or not url:
-            raise SystemExit("ANTHROPIC_API_KEY·DATABASE_URL이 필요합니다(환경변수 또는 backend/.env)")
+            config_error("ANTHROPIC_API_KEY·DATABASE_URL이 필요합니다(환경변수 또는 backend/.env)")
         inner_llm, repo, label = llm.AnthropicLLM(api_key=key), DbRepository(url), model.model_id
     else:
         inner_llm, repo, label = llm.PromptFakeLLM(), FixtureRepository(FIXTURE_PATH), "fake"

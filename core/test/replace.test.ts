@@ -101,4 +101,9 @@ describe("replaceErrorText", () => {
     expect(replaceErrorText(new HttpError(500, "oops"))).toContain("잠시 뒤");
     expect(replaceErrorText(new Error("net"))).toContain("잠시 뒤");
   });
+  it("shows only the server hint for a replace-only daily cap (no 'whole service full' title)", () => {
+    const hint = "오늘은 다른 곳으로 바꾸기를 더 쓸 수 없습니다. 다시 추천은 쓸 수 있습니다";
+    const e = new HttpError(429, JSON.stringify({ type: "error", code: "DAILY_CAP", hint, cap: "google" }));
+    expect(replaceErrorText(e)).toBe(hint);
+  });
 });
