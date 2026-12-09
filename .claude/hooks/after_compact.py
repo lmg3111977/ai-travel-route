@@ -4,6 +4,7 @@ SessionStart(matcher "compact") hook. 표준 출력이 그대로 Claude 맥락�
 진행판의 '작업 순서'·'결정 대기' 절만 읽어서 보여 준다(파일을 고치지 않음).
 """
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -32,7 +33,22 @@ def section(text: str, title: str) -> str:
     return "\n".join(out).strip()
 
 
-if ".claude" in root.parts and "worktrees" in root.parts:
+def is_worktree(path: Path) -> bool:
+    """git-dir와 git-common-dir가 다르면 연결된 워크트리(.claude/worktrees·T3 워크트리 모두)."""
+    try:
+        dirs = []
+        for arg in ("--git-dir", "--git-common-dir"):
+            r = subprocess.run(["git", "rev-parse", arg], cwd=path, capture_output=True,
+                               text=True, encoding="utf-8", timeout=5)
+            if r.returncode != 0 or not r.stdout.strip():
+                raise OSError(r.stderr)
+            dirs.append((path / r.stdout.strip()).resolve())
+        return dirs[0] != dirs[1]
+    except (OSError, subprocess.SubprocessError):
+        return ".claude" in path.parts and "worktrees" in path.parts  # git을 못 쓰면 옛 경로 판별
+
+
+if is_worktree(root):
     print()
     print(DESIGN_NOTE)
     sys.exit(0)  # 워크트리(하위 세션)는 옛 진행판을 갖고 있고 읽을 필요도 없다
