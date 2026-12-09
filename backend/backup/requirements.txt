@@ -1,0 +1,1 @@
+google-cloud-storage>=3.18,<4  # 덤프 업로드(Blob.upload_from_filename), Cloud Run Job 서비스 계정 자격 증명 자동 사용
