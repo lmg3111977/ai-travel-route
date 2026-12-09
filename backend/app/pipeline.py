@@ -14,6 +14,11 @@ filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 
   반경 확대(recommend.widen_pool) → 상한 × LEG_CAP_RELAX → 장소 수를 MIN_PLACES까지 순으로 풀고 done.relaxed에 남긴다.
   상한을 늘리고 3곳으로도 루트가 없으면 Claude를 부르기 전에 NOT_ENOUGH_CANDIDATES. 쓴 반경·상한은 rec_log result.limits
   (바꾸기가 같은 상한을 지킨다).
+- PS 입력 문장 읽기(app/note_parser.py): 후보를 고르기 전 키워드 규칙으로 범위·걷기 싫음 단서를 읽고, note가 있으면 채점 호출
+  출력 맨 앞 hints(출발지·걷기 싫음)를 받는다. A안(민규 2026-12-10): 컨트롤이 기본값(range 'city'·less_walking False)일
+  때만 문장 단서를 쓴다. 걷기 싫음은 hints가 오면 그것(루트를 정하기 전이면 구간 수단을 다시 계산), AI 없는 대체는 키워드 규칙.
+  컨트롤과 달라진 유효 범위·걷기 적게는 result.limits(range·less_walking)에 남겨 바꾸기가 같은 값을 쓴다. 출발지·숙소·꼭 갈 곳은
+  P4가 쓰고 지금은 meta.note_hints에 코드·개수만 남긴다.
 """
 import asyncio
 import contextvars
@@ -25,7 +30,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from app import embed, llm, logs, recommend, routing, search
+from app import embed, llm, logs, note_parser, recommend, routing, search
 from app.contract import (
     AcceptedEvent, Attribution, DoneEvent, ErrorCode, ErrorEvent, IntroEvent, PlaceEvent,
     RouteEvent, RouteRequest, StageEvent, new_rec_id,
@@ -93,6 +98,9 @@ class _State:
     embed_tokens: int = 0
     relaxed: list[str] = field(default_factory=list)  # P2 푼 조건(done.relaxed)
     leg_cap: float | None = None                     # P2 실제로 쓴 한 번 이동 상한(분)
+    kw_hints: note_parser.NoteHints = field(default_factory=note_parser.NoteHints)  # PS 키워드 규칙
+    llm_hints: llm.LlmHints | None = None            # PS 채점 호출 hints(루트를 정할 때 쓴 것)
+    less_walking: bool = False                       # PS 유효 걷기 적게(컨트롤 + 문장 단서, A안)
 
 
 class _Abort(Exception):
@@ -169,8 +177,11 @@ def rank_scores(cands: list[PlaceRow]) -> dict[str, float]:
 
 
 async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], choices: routing.Choices,
-                  emit) -> tuple[list[Pick], dict[str, float]]:
-    """Claude 점수로 루트를 정해 핀을 보낸다. 실패하면 대체. (루트 순서의 장소, 후보 점수)."""
+                  emit, rechoose: Callable[[bool], routing.Choices | None] | None = None,
+                  control_less: bool = False) -> tuple[list[Pick], dict[str, float]]:
+    """Claude 점수로 루트를 정해 핀을 보낸다. 실패하면 대체. (루트 순서의 장소, 후보 점수).
+    req는 유효 조건(PS 키워드 단서를 반영한 범위). rechoose(걷기 적게) → 그 설정의 구간 수단(루트가 없으면 None):
+    hints가 루트를 정하기 전에 오면 걷기 적게를 다시 정한다(A안: control_less가 켜져 있으면 그대로)."""
     by_alias = {a: r for a, r in zip(llm.ALIASES, cands)}
     aliases = list(by_alias)
     user = llm.build_user_prompt([_candidate(a, r) for a, r in by_alias.items()], req)
@@ -180,6 +191,15 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     chosen: list[Pick] = []
     scores: dict[str, float] = {}
     intros: dict[str, str] = {}
+
+    async def set_less_walking(llm_less: bool | None) -> None:
+        nonlocal choices
+        want = note_parser.effective_less_walking(control_less, st.kw_hints.less_walking_hint, llm_less)
+        if rechoose is None or want == st.less_walking:
+            return
+        new = await asyncio.to_thread(rechoose, want)
+        if new is not None:  # 바꾼 설정으로 루트가 없으면 지금 설정 그대로
+            choices, st.less_walking = new, want
 
     async def decide(by_id: dict[str, float]) -> None:
         scores.update(by_id)
@@ -195,13 +215,18 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
 
     async def attempt() -> list[str]:
         st.llm_calls += 1
-        parser = llm.ItemStreamParser("scores")
+        parser = llm.ItemStreamParser("scores", "hints" if llm.wants_hints(user) else None)
         items: list[dict] = []
         errors: list[str] = ["json: 점수 배열이 닫히지 않음"]
         finished = False
+        hints_seen = False
         try:
             async for chunk in svc.llm.stream(svc.model, system, user):
                 items += parser.feed(chunk)
+                if parser.obj is not None and not hints_seen and not chosen:  # PS: 루트를 정하기 전에 온 hints만 쓴다
+                    hints_seen = True
+                    st.llm_hints = llm.parse_hints(parser.obj)
+                    await set_less_walking(st.llm_hints.less_walking)
                 if parser.closed and errors and errors[0].startswith("json:"):
                     st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
                     errors = llm.validate_scores(items, aliases)
@@ -249,12 +274,20 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         for p in chosen:
             p.ai_intro = intros.get(p.row.id)
         return chosen, scores
+    st.llm_hints = None  # AI 없는 대체: 걷기 싫음은 키워드 규칙만(실패한 시도의 hints는 쓰지 않는다)
+    await set_less_walking(None)
     await decide(rank_scores(cands))  # 대체 결과의 소개는 템플릿(정본 4번)
     return chosen, scores
 
 
 async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     emit(StageEvent(name="filtering"))
+    # PS: 후보를 고르기 전 키워드 규칙. 이후 req는 유효 조건(A안: 기본값 컨트롤만 문장 단서로 바꿈), control은 사용자가 보낸 값
+    control = req
+    st.kw_hints = note_parser.parse(req.note)
+    st.less_walking = note_parser.effective_less_walking(control.less_walking, st.kw_hints.less_walking_hint)
+    req = req.model_copy(update={"range": note_parser.effective_range(control.range, st.kw_hints, control.start_point),
+                                 "less_walking": st.less_walking})
     city = next((c for c in await asyncio.to_thread(svc.repo.cities) if c.code == req.city), None)
     if city is None:
         raise _Abort(ErrorCode.INTERNAL, "도시 정보가 없습니다")
@@ -296,13 +329,28 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         st.relaxed.append("radius")
     start = city.start_points[req.start_point]
     stations = await asyncio.to_thread(svc.repo.stations, req.city)  # R5 전철 추정(DB 없거나 비면 fixture)
-    walk_weight, walk_cap = routing.walking(req.less_walking)
-    choices = routing.choice_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
-                                   stations, walk_weight, walk_cap)
-    if not await asyncio.to_thread(routable, cands, choices, recommend.RANGES[req.range]):
+    pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands}
+    stage = recommend.RANGES[req.range]
+
+    tables: dict[bool, routing.Choices | None] = {}
+
+    def rechoose(less_walking: bool) -> routing.Choices | None:
+        """그 걷기 설정의 구간 수단, 점수와 상관없이 루트가 없으면 None(설정마다 한 번만 계산)."""
+        if less_walking not in tables:
+            ch = routing.choice_table(pts, stations, *routing.walking(less_walking))
+            tables[less_walking] = ch if routable(cands, ch, stage) else None
+        return tables[less_walking]
+
+    choices = await asyncio.to_thread(rechoose, st.less_walking)
+    if choices is None and st.less_walking != control.less_walking:  # 문장 단서 때문에 루트가 없으면 컨트롤 값으로
+        st.less_walking = control.less_walking
+        req = req.model_copy(update={"less_walking": st.less_walking})
+        choices = await asyncio.to_thread(rechoose, st.less_walking)
+    if choices is None:
         raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이동 범위를 넓히거나 테마를 하나 더 골라 보세요")
-    chosen, scores = await _select(req, svc, st, cands, choices, emit)
+    chosen, scores = await _select(req, svc, st, cands, choices, emit, rechoose, control.less_walking)
     st.picked_ids = [p.row.id for p in chosen]
+    walk_weight, walk_cap = routing.walking(st.less_walking)
 
     emit(StageEvent(name="routing"))
 
@@ -328,7 +376,10 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
          "intro": i.model_dump(exclude={"type"})} for pid, i in zip(plan.order, intros)],
         "scores": {pid: round(v, 2) for pid, v in scores.items()},
         # P2: 바꾸기가 같은 반경·상한을 지키게(반경 None = 도시 전체)
-        "limits": {"radius_m": radius, "leg_cap": st.leg_cap, "relaxed": st.relaxed}}
+        "limits": {"radius_m": radius, "leg_cap": st.leg_cap, "relaxed": st.relaxed,
+                   # PS: 문장 단서로 컨트롤과 달라졌을 때만(바꾸기가 같은 단계 λ·걷기 설정을 쓰게)
+                   **({"range": req.range} if req.range != control.range else {}),
+                   **({"less_walking": st.less_walking} if st.less_walking != control.less_walking else {})}}
     if req.lesser_known == "high":
         st.community_pick_ratio = sum(by_id[pid].row.is_community_pick for pid in plan.order) / len(plan.order)
 
@@ -339,7 +390,8 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
     rec_id = rec_id or new_rec_id()
     started_at = datetime.now(timezone.utc)
     t0 = time.monotonic()
-    st = _State(seed=req.seed if req.seed is not None else random.SystemRandom().randrange(2**31))
+    st = _State(seed=req.seed if req.seed is not None else random.SystemRandom().randrange(2**31),
+                less_walking=req.less_walking)
     queue: asyncio.Queue = asyncio.Queue()
     done_sentinel = object()
     first_place_ms: int | None = None
@@ -405,6 +457,14 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
                      "embed_status": st.embed_status, "embed_ms": st.embed_ms, "embed_tokens": st.embed_tokens,
                      "error_code": st.error_code or (None if status == "done" else "disconnected")},
         }
+        if req.note:  # PS: 단서는 코드·불린·개수만(원문·꼭 갈 곳 이름은 남기지 않음). note가 없으면 meta가 PS 전과 같다
+            applied = [k for k, on in (
+                ("range", note_parser.effective_range(req.range, st.kw_hints, req.start_point) != req.range),
+                ("less_walking", st.less_walking != req.less_walking)) if on]
+            rec["meta"]["note_hints"] = {**st.kw_hints.summary(),
+                                         "llm_start": st.llm_hints.start if st.llm_hints else None,
+                                         "llm_less_walking": st.llm_hints.less_walking if st.llm_hints else None,
+                                         "applied": applied}
         if on_finish:
             on_finish(rec)
         # 저장은 따로 띄운 작업으로: 연결이 끊겨 이 생성기가 취소돼도 끝까지 하고, 실패는 콜백이 로그로 남긴다
