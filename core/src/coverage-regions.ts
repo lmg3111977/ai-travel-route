@@ -1,7 +1,7 @@
 /**
  * 추천 범위 권역 목록 — 메인 화면 "추천 범위" 일본 지도(web-vue CoverageMap)가 이것만 그린다.
  * 범위를 바꿀 때는 여기 `included`만 고친다(그림의 칠한 곳과 글이 함께 바뀜).
- * 기준: 확정 권역 전부를 칠한다(민규 2026-12-09 "확정 권역 전부"). 권역은 딥리서치 `일본 전국 지역 묶음` 보고서의 8권역.
+ * 기준: 장소 데이터가 들어간 권역만 칠한다(민규 2026-12-09 "간사이만 칠하기", 앞선 "확정 권역 전부"를 바꿈). 데이터를 넣은 권역은 included만 켠다. 권역은 딥리서치 `일본 전국 지역 묶음` 보고서의 8권역.
  * D-072 ①: 근교 장소 데이터를 넣기 전에는 근교 도시 이름을 화면에 쓰지 않으므로 권역 이름만 둔다(도시 칸 없음).
  */
 export interface CoverageRegion {
@@ -13,14 +13,14 @@ export interface CoverageRegion {
 
 /** 북→남 순서(지도 읽는 순서). */
 export const COVERAGE_REGIONS: readonly CoverageRegion[] = [
-  { id: "hokkaido", nameKo: "홋카이도", included: true },
-  { id: "tohoku", nameKo: "도호쿠", included: true },
-  { id: "kanto", nameKo: "간토", included: true },
-  { id: "chubu", nameKo: "주부", included: true },
+  { id: "hokkaido", nameKo: "홋카이도", included: false },
+  { id: "tohoku", nameKo: "도호쿠", included: false },
+  { id: "kanto", nameKo: "간토", included: false },
+  { id: "chubu", nameKo: "주부", included: false },
   { id: "kansai", nameKo: "간사이", included: true },
-  { id: "chugoku-shikoku", nameKo: "주고쿠·시코쿠", included: true },
-  { id: "kyushu", nameKo: "규슈", included: true },
-  { id: "okinawa", nameKo: "오키나와", included: true },
+  { id: "chugoku-shikoku", nameKo: "주고쿠·시코쿠", included: false },
+  { id: "kyushu", nameKo: "규슈", included: false },
+  { id: "okinawa", nameKo: "오키나와", included: false },
 ];
 
 /** 요약 문구의 앞에 둘 권역(서비스가 처음 시작한 오사카가 있는 곳). */
