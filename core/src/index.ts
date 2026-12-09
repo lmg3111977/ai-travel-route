@@ -10,6 +10,7 @@ export * from "./turnstile";
 export * from "./replace";
 export * from "./static-map";
 export * from "./map-zoom";
+export * from "./scroll";
 export * from "./design-tokens";
 export * from "./legal";
 export * from "./feedback";

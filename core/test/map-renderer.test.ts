@@ -32,7 +32,11 @@ vi.mock("@googlemaps/js-api-loader", () => ({
       Polyline: class extends Fake { constructor(o: object) { super("polyline", o); } },
     },
     marker: {
-      AdvancedMarkerElement: class extends Fake { constructor(o: object) { super("marker", o); } },
+      AdvancedMarkerElement: class extends Fake {
+        on: Record<string, () => void> = {};
+        constructor(o: object) { super("marker", o); }
+        addEventListener(e: string, f: () => void) { this.on[e] = f; }
+      },
       PinElement: class extends Fake { constructor(o: object) { super("pin", o); } },
     },
     core: { LatLngBounds: class extends Fake { pts: unknown[] = []; constructor() { super("bounds"); } extend(p: unknown) { this.pts.push(p); } } },
@@ -126,6 +130,25 @@ describe("map renderer showRoute", () => {
     expect(moved.at(-1)).toBe(false);
     r.focus(null);
     expect(walk.opts.strokeOpacity).toBe(0.85);
+  });
+
+  it("onPick: place pins are clickable(keyboard too, gmpClickable) and report the place id; the title says the visit number", async () => {
+    const picked: string[] = [];
+    const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 }, onPick: (id) => picked.push(id) });
+    r.addPlace(place("a", 34.67));
+    r.addPlace(place("b", 34.70));
+    const start = { lat: 34.66, lng: 135.5 };
+    r.showRoute([{ to: "b", dashed: false, estimated: false, path: [start, { lat: 34.7, lng: 135.5 }] }], ["b", "a"], start);
+    const [a, b] = made.filter((m) => m.kind === "marker") as any[];
+    expect(a.opts.gmpClickable).toBe(true);
+    expect(b.title).toBe("1번 b");
+    expect(a.title).toBe("2번 a");
+    b.on["gmp-click"]();
+    expect(picked).toEqual(["b"]);
+    const startPin = made.find((m) => m.kind === "marker" && m.opts.title === "출발 지점") as any;
+    expect(startPin.opts.gmpClickable).toBeFalsy(); // 출발은 카드가 없어 누를 수 없음
+    // 오른쪽 아래 지도 전환 버튼과 겹치는 스트리트뷰 버튼은 끈다(스트리트뷰는 따로 과금되는 기능이기도 함)
+    expect(made.find((m) => m.kind === "map")!.opts.streetViewControl).toBe(false);
   });
 
   it("does not take a hand-dragged view as home when the home fit never settled", async () => {

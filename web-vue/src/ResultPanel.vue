@@ -38,10 +38,9 @@ const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려
 const REMOVED_KO = { closed: "영업하지 않아 뺐어요", time: "시간이 모자라 뺐어요" } as const;
 
 const rows = computed(() => buildTimeline(props.state, props.startTime));
-/** 정거장 아래로 이어지는 선의 모양: 다음 구간이 전철 추정이면 점선, 마지막 정거장은 선 없음. */
+/** 정거장 아래(머무는 동안) 선: 다음에 이동 구간이 있으면 가는 회색 선, 마지막 정거장은 선 없음. 이동 모양은 구간 줄이 그린다. */
 function railAfter(i: number) {
-  const next = rows.value[i + 1];
-  return next?.kind === "leg" ? (next.leg.mode === "transit_est" ? "est" : "") : "end";
+  return rows.value[i + 1]?.kind === "leg" ? "" : "end";
 }
 const endTime = computed(() => {
   const last = rows.value.at(-1);

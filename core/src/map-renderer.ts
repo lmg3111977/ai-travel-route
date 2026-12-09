@@ -48,6 +48,7 @@ export async function createMapRenderer(
     apiKey: string; mapId: string; center: google.maps.LatLngLiteral; zoom?: number;
     onAuthFailure?: () => void; // 키·리퍼러 문제는 importLibrary가 실패하지 않고 이 전역 콜백만 불린다
     onMoved?: (moved: boolean) => void; // 지도가 멈출 때마다: 전체 보기에서 벗어났는지(위치 초기화 버튼용)
+    onPick?: (placeId: string) => void; // 장소 번호 핀을 누르면(마우스·키보드, gmpClickable) — 카드를 누른 것과 같게
   },
 ): Promise<MapRenderer> {
   if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
@@ -57,8 +58,9 @@ export async function createMapRenderer(
     importLibrary("marker"),
     importLibrary("core"),
   ]);
-  const map = new GoogleMap(el, { center: opts.center, zoom: opts.zoom ?? 13, mapId: opts.mapId });
-  let markers = new Map<string, { marker: google.maps.marker.AdvancedMarkerElement; pin: HTMLElement }>();
+  // 스트리트뷰 버튼(기본 오른쪽 아래)은 화면의 지도 전환 버튼과 겹쳐 끈다(따로 과금되는 기능이기도 함)
+  const map = new GoogleMap(el, { center: opts.center, zoom: opts.zoom ?? 13, mapId: opts.mapId, streetViewControl: false });
+  let markers = new Map<string, { marker: google.maps.marker.AdvancedMarkerElement; pin: HTMLElement; name: string }>();
   let lines: { to: string; dashed: boolean; path: google.maps.LatLngLiteral[]; line: google.maps.Polyline }[] = [];
   let home: google.maps.LatLngBounds | undefined; // 루트 전체 보기 범위
   let homeCam: { zoom: number; lat: number; lng: number } | undefined;
@@ -108,11 +110,13 @@ export async function createMapRenderer(
 
   return {
     addPlace(p) {
-      const pin = pinEl(String(++added));
-      markers.set(p.id, {
-        pin,
-        marker: new AdvancedMarkerElement({ map, position: { lat: p.lat, lng: p.lng }, title: p.name_ko, content: pin }),
+      const n = String(++added);
+      const pin = pinEl(n);
+      const marker = new AdvancedMarkerElement({
+        map, position: { lat: p.lat, lng: p.lng }, title: `${n}번 ${p.name_ko}`, content: pin, gmpClickable: !!opts.onPick,
       });
+      if (opts.onPick) marker.addEventListener("gmp-click", () => opts.onPick!(p.id));
+      markers.set(p.id, { pin, name: p.name_ko, marker });
     },
     removePlace(id) {
       const m = markers.get(id);
@@ -123,7 +127,7 @@ export async function createMapRenderer(
       clearRoute();
       order.forEach((id, i) => {
         const m = markers.get(id);
-        if (m) m.pin.textContent = String(i + 1);
+        if (m) { m.pin.textContent = String(i + 1); m.marker.title = `${i + 1}번 ${m.name}`; }
       });
       const bounds = new LatLngBounds(start);
       routeMarkers.push(new AdvancedMarkerElement({ map, position: start, title: "출발 지점", content: pinEl(START_LABEL, true) }));

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import {
   addSeen, applyReplace, clampStartTime, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type LatLng, type MapFocus, LEGAL_DOCS, type LegalPath,
+  type LatLng, type MapFocus, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
   FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, feedbackErrorText, markFeedbackAsked, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
@@ -92,6 +92,12 @@ const staticFailed = ref(false);
 const staticSrc = computed(() => showMap.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY && lastStart.value
   ? staticMapUrl(state.value, lastStart.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY }) : "");
 const overlay = computed(() => (staticSrc.value && lastStart.value ? staticOverlay(state.value, lastStart.value) : { lines: [], pins: [] }));
+const canStatic = computed(() => !!staticSrc.value && !staticFailed.value); // 기본 지도(정적 이미지)를 보여 줄 수 있는지
+const placeNames = computed(() => Object.fromEntries(state.value.places.map((p) => [p.id, p.name_ko])));
+// 상세 지도에 마지막으로 그린 결과·강조(메모리에만). 기본↔상세를 오가도 같은 결과면 다시 그리지 않는다(구글 재요청 없음)
+let drawn: RouteState | undefined;
+let liveFocus: MapFocus | null = null;
+const same = (a: MapFocus | null, b: MapFocus | null) => a === b || sameFocus(a, b);
 // 결과 카드를 누르면 지도에서 강조(이동 카드 = 그 선만 진하게·확대, 장소 카드 = 그 위치로). 같은 카드·지도 밖을 누르면 해제
 const focus = ref<MapFocus | null>(null);
 const liveMoved = ref(false); // 라이브 지도가 전체 보기에서 벗어났는지(위치 초기화 버튼)
@@ -100,7 +106,19 @@ function onLayoutClick(e: MouseEvent) {
   const t = e.target as Element;
   if (focus.value && !t.closest(".map-wrap, [data-focus]")) focus.value = null;
 }
-watch(focus, (f) => { if (liveMap.value) renderer?.focus(f); });
+watch(focus, (f) => { if (liveMap.value && renderer) { renderer.focus(f); liveFocus = f; } });
+/** 지도(기본·상세)의 번호를 누름 = 카드를 누른 것과 같음. 고른 카드가 시간표 칸에서 잘려 있으면 잘린 만큼만 스크롤한다. */
+async function pickFromMap(id: string) {
+  pick({ kind: "place", id });
+  if (!focus.value) return; // 해제는 스크롤하지 않는다
+  await nextTick();
+  const box = document.querySelector<HTMLElement>(".panel-scroll");
+  const card = document.querySelector(`[data-place="${id}"]`);
+  if (!box || !card) return;
+  const top = minScrollDelta(box.getBoundingClientRect(), card.getBoundingClientRect());
+  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (top) box.scrollBy({ top, behavior: reduce ? "auto" : "smooth" });
+}
 
 // L7 의견(D-061): 결과 화면 별점(rec마다 한 번, 제출 뒤 못 바꿈)과 첫 결과 뒤 한 번 묻는 창(탭당 한 번, sessionStorage)
 const stars = ref(0);
@@ -161,6 +179,7 @@ async function loadMap() {
     renderer = await createMapRenderer(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: NAMBA,
       onMoved: (m) => { liveMoved.value = m; },
+      onPick: (id) => { void pickFromMap(id); },
       // 로드가 끝난 뒤에 와도 정적 지도로 돌아가게 liveMap도 끈다
       onAuthFailure: () => { authFailed = true; renderer = undefined; liveMap.value = false; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
@@ -171,12 +190,17 @@ async function loadMap() {
   }
 }
 
-/** 라이브 지도에 지금 결과를 처음부터 다시 그린다(열 때·바꾸기 뒤). */
+/** 라이브 지도를 지금 결과·강조에 맞춘다(열 때·바꾸기 뒤). 결과가 바뀌었을 때만 처음부터 다시 그린다. */
 function redrawLive() {
   if (!liveMap.value || !renderer || !lastStart.value) return;
   try {
-    drawState(renderer, state.value, lastStart.value);
-    if (focus.value) renderer.focus(focus.value);
+    const s = toRaw(state.value);
+    if (drawn !== s) {
+      drawState(renderer, s, lastStart.value);
+      drawn = s;
+      liveFocus = null; // 다시 그리면 전체 보기·강조 없음
+    }
+    if (!same(liveFocus, focus.value)) { renderer.focus(focus.value); liveFocus = focus.value; } // 기본 지도에서 바꾼 강조
     mapNote.value = "";
   } catch (err) {
     mapNote.value = `지도에 표시하지 못했습니다: ${(err as Error).message}`;
@@ -190,6 +214,11 @@ async function openLiveMap() {
   await mapLoading;
   if (!renderer) liveMap.value = false; // 불러오기 실패면 정적 지도로 돌아가고 안내 문구를 남긴다
   redrawLive();
+}
+// 전환 버튼 하나: 기본 지도로 돌아갈 때는 지도·이미지를 숨기기만 한다(v-show, 버리지 않아 다시 부르지 않음)
+function toggleMap() {
+  if (liveMap.value) liveMap.value = false;
+  else void openLiveMap();
 }
 
 onMounted(async () => {
@@ -363,6 +392,8 @@ async function run(excludeIds: string[] = []) {
   liveMap.value = false; // 새 추천은 늘 정적 지도로 시작하고, 대기 중에는 라이브 지도에 그리지 않는다
   staticFailed.value = false;
   renderer?.clear();
+  drawn = undefined;
+  liveFocus = null;
   const req = { ...form.value, themes: [...form.value.themes],
     turnstile_token: turnstileToken, exclude_ids: excludeIds };
   const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
@@ -440,13 +471,17 @@ async function run(excludeIds: string[] = []) {
       </ResultPanel>
     </section>
     <div v-show="showMap" class="map-wrap" data-testid="map-area">
-      <StaticMap v-if="!liveMap && staticSrc && !staticFailed" :src="staticSrc"
-                 :overlay="overlay" :focus="focus" :alt="mapAlt" @error="staticFailed = true" />
+      <!-- 기본 지도는 상세 지도를 보는 동안 숨기기만 한다(이미지를 다시 받지 않고, 확대·위치도 그대로) -->
+      <div v-show="!liveMap" class="static-wrap" data-testid="static-wrap">
+        <StaticMap v-if="canStatic" :src="staticSrc" :overlay="overlay" :focus="focus" :alt="mapAlt" :names="placeNames"
+                   @error="staticFailed = true" @pick="pickFromMap" />
+        <p v-if="staticFailed && !mapNote" class="map-note" data-testid="static-fail">
+          기본 지도 이미지를 받지 못했어요. [상세 지도 보기]로 볼 수 있어요.</p>
+      </div>
       <div v-show="liveMap" ref="mapEl" class="map" />
-      <p v-if="!liveMap && staticFailed && !mapNote" class="map-note" data-testid="static-fail">
-        기본 지도 이미지를 받지 못했어요. [상세 지도 보기]로 볼 수 있어요.</p>
-      <button v-if="!liveMap" type="button" class="map-btn live-btn" :class="{ alone: !staticSrc || staticFailed }"
-              data-testid="live-map" @click="openLiveMap">상세 지도 보기</button>
+      <!-- 전환 버튼 하나(같은 요소라 전환할 때 파동이 다시 돌지 않고, 결과 지도가 새로 보일 때만 돈다). 기본 지도가 없으면 상세 지도에서는 숨김 -->
+      <button v-if="!liveMap || canStatic" type="button" class="map-btn live-btn map-toggle" :class="{ alone: !liveMap && !canStatic }"
+              data-testid="map-toggle" @click="toggleMap">{{ liveMap ? "기본 지도 보기" : "상세 지도 보기" }}</button>
       <button v-if="liveMap && liveMoved" type="button" class="map-btn zoom-reset live" data-testid="live-reset"
               @click="renderer?.resetView()">위치 초기화</button>
       <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
@@ -614,8 +649,8 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .tl .tm { font-weight: 700; font-size: var(--font-size-md); text-align: right; padding-top: var(--space-xxs); }
 .tl .tm small { display: block; font-weight: 400; color: var(--color-muted); font-size: var(--font-size-xs); }
 .rail { position: relative; display: flex; justify-content: center; align-self: stretch; }
-.stop .rail::after { content: ""; position: absolute; top: var(--size-rail); bottom: 0; left: 50%; width: var(--size-line); margin-left: calc(var(--size-line) / -2); background: var(--color-route); }
-.stop .rail.est::after { background: repeating-linear-gradient(var(--color-est) 0 6px, transparent 6px 11px); }
+/* 장소 안(머무는 동안)의 선은 가는 회색, 이동 구간은 굵은 색 선 조각(구글 길찾기처럼 장소와 이동을 모양으로 나눔) */
+.stop .rail::after { content: ""; position: absolute; top: var(--size-rail); bottom: 0; left: 50%; width: var(--space-xxs); margin-left: calc(var(--space-xxs) / -2); background: var(--color-line-input); }
 .stop .rail.end::after { display: none; }
 .stopno { position: relative; z-index: 1; box-sizing: border-box; width: var(--size-rail); height: var(--size-rail); border-radius: 50%; background: var(--color-bg); border: 3px solid var(--color-route); color: var(--color-route); font-weight: 800; font-size: var(--font-size-sm); display: flex; align-items: center; justify-content: center; }
 .stopno.startno { border-radius: var(--radius-sm); width: auto; padding: 0 var(--space-xxs); white-space: nowrap; background: var(--color-ink); border-color: var(--color-ink); color: var(--color-on-dark); font-size: var(--font-size-xs); }
@@ -626,7 +661,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .pname.pick { display: block; width: 100%; }
 .pname small { font-weight: 400; color: var(--color-muted); font-size: var(--font-size-xs); margin-left: var(--space-xs); }
 .leg { min-height: var(--size-touch); }
-.leg .line { justify-self: center; width: var(--size-line); background: var(--color-route); }
+.leg .line { justify-self: center; width: var(--size-line); margin: var(--space-xs) 0; border-radius: var(--radius-pill); background: var(--color-route); }
 .leg.est .line { background: repeating-linear-gradient(var(--color-est) 0 6px, transparent 6px 11px); }
 .leg .what { font-size: var(--font-size-sm); color: var(--color-muted); align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-sm); }
 .leg .what a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--size-touch); min-width: var(--size-touch); } /* 감사 A10·A12: 모든 기기 44px */
@@ -736,7 +771,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .panel.wide { width: 100%; max-width: 760px; margin: 0 auto; border: 0; }
 
 /* 지도 칸(D-044·D-049·D-052): 정적 이미지 + SVG 핀·선, 라이브 지도는 [상세 지도 보기] 뒤 */
-.map-wrap { flex: 1; position: relative; order: -1; background: var(--color-map-bg); }
+.map-wrap { flex: 1; position: relative; order: -1; overflow: hidden; /* 버튼 파동이 칸 밖으로 나가 가로 스크롤을 만들지 않게 */ background: var(--color-map-bg); }
 .map { position: absolute; inset: 0; }
 .static-map { position: absolute; inset: 0; overflow: hidden; background: var(--color-map-bg); touch-action: none; cursor: grab; user-select: none; }
 .static-map:active { cursor: grabbing; }
@@ -744,6 +779,20 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .static-layer.anim { transition: transform .3s ease; }
 .static-layer img, .static-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
 .static-layer text { font-family: var(--font-family); }
+.static-wrap { display: contents; } /* 상자 없이 숨기기(v-show)만 하는 묶음 */
+/* 번호 핀 버튼: 투명 44px 누름 영역만 포인터를 받고(SVG는 pointer-events: none), 초점은 검은 고리(D-052 선택 파랑과 구분) */
+.static-layer .pin-btn { pointer-events: all; cursor: pointer; }
+.pin-btn:focus { outline: none; }
+.pin-ring { visibility: hidden; }
+.pin-btn:focus-visible .pin-ring { visibility: visible; }
+/* 지도 전환 버튼 파동(M6): 결과 지도가 보일 때 버튼 높이 절반 바깥의 빨간 테두리가 버튼 테두리로 줄어들며 사라짐 × 2회 */
+.map-toggle::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--color-err); border-radius: var(--radius-md); opacity: 0; pointer-events: none;
+  animation: map-pulse 900ms ease-out 400ms 2 both; }
+@keyframes map-pulse {
+  from { inset: calc(var(--size-touch) / -2); border-radius: calc(var(--radius-md) + var(--size-touch) / 2); opacity: 0; }
+  20% { opacity: 1; }
+  to { inset: -1px; border-radius: var(--radius-md); opacity: 0; }
+}
 .map-btn { min-height: var(--size-touch); padding: 0 var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-ink); font: inherit; font-size: var(--font-size-md); box-shadow: 0 1px 4px var(--color-shadow); cursor: pointer; }
 .map-btn:hover { background: var(--color-surface); }
 .zoom-ctl { position: absolute; left: var(--space-md); bottom: var(--space-xxl); display: flex; flex-direction: column; box-shadow: 0 1px 4px var(--color-shadow); border-radius: var(--radius-md); overflow: hidden; }
@@ -753,7 +802,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .zoom-ctl button + button { border-top: 1px solid var(--color-line); }
 .zoom-reset { position: absolute; right: var(--space-md); top: var(--space-md); }
 .zoom-reset.live { right: auto; left: 50%; transform: translateX(-50%); }
-.live-btn { position: absolute; right: var(--space-md); bottom: var(--space-xxl); }
+.live-btn { position: absolute; right: var(--space-xxl); bottom: var(--space-xxl); } /* 오른쪽·아래 24px: 22px 바깥에서 시작하는 파동이 칸 안에 다 보임 */
 .live-btn.alone { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
 .map-note { position: absolute; top: var(--space-md); left: var(--space-md); margin: 0; padding: var(--space-xs) var(--space-md); background: var(--color-scrim); border-radius: var(--radius-sm); font-size: var(--font-size-sm); }
 
