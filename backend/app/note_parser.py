@@ -73,7 +73,14 @@ _NEAR = re.compile(
 _FAR = re.compile(
     r"멀어도\s?(?:괜찮|돼|되|상관|좋)|멀리(?:까지)?\s?(?:가도|나가도)\s?(?:괜찮|돼|되|좋|상관)"
     r"|멀리\s?(?:가고|나가고)\s?싶|근교|교외|외곽|(?:넓게|여기저기|이곳저곳)\s?(?:다니|다녀|돌|둘러|가|구경)")
-_FAR_NOT = re.compile(r"(?:근교|교외|외곽)(?:는|은|엔|에는|까지는)?\s?(?:안|말고|빼|싫|제외)")  # "근교는 말고" = 넓히지 않음
+# near·far 단서는 같은 구절에 부정어가 없을 때만 쓴다(대칭). 부정 표현을 하나씩 나열하지 않고 부정어가 있으면 그 구절의 단서를
+# 버린다("근교는 말고"·"근교까지 가기 싫어요"·"근처만 말고", 이중 부정 "근교는 싫진 않아요"도 컨트롤을 따름) — 잘못 넓히거나
+# 좁히는 것보다 컨트롤 값이 안전하다. 구절은 문장부호·"-는데/-은데/-지만/-면서" 앞, "말고" 뒤, 문장 끝 "요 " 뒤에서 나눈다
+# ("근처만 말고 | 넓게 다니고 싶어요" = far, "근처만 돌래요 | 사람 많은 곳은 싫어요" = near). 단서 자체의 부정
+# ("멀리는 안 가요" = near)과 걷기 표현의 부정("걷기 싫어요")은 범위 부정이 아니라 빼고 본다. '안'·'못'은 낱말 첫 글자일
+# 때만("편안한"·"연못"은 아님), '안'으로 시작하는 흔한 낱말(안전·안내·안에서·안쪽·안심)은 빼고.
+_CLAUSE_SPLIT = re.compile(r"[.,!?~;\n]|[는은]데|지만|면서|(?<=말고)|(?<=요)\s")
+_NEG = re.compile(r"(?<![가-힣])(?:안(?![전내에쪽심녕])|못)|않|말고|마세|싫|빼|제외|별로")
 
 _ADV = r"(?:너무|정말|진짜|완전|좀|많이|별로)?\s?"
 _WALK_NOUN = r"걷(?:기|는\s?(?:거|게|건|걸|것))\s?(?:가|은|는|이|를|을|도)?\s?"
@@ -88,7 +95,8 @@ _WALK_NEG = re.compile(
     _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로)"
     r"|(?:덜|적게|조금만|최소한(?:으로)?|많이\s?안|많이\s?못|오래\s?못|오래\s?안)\s?(?:걷|걸)"
     r"|걷기(?:는|를)?\s?(?:적게|최소|조금)|걷지\s?않|도보\s?(?:최소|적게)"
-    r"|(?:다리|무릎|발|허리)(?:가|이)?\s?(?:아프|아파|아픈|안\s?좋|불편)|유모차|휠체어|거동")
+    r"|(?:무릎|(?:(?<![가-힣])|(?<=[왼른양손두]))(?:다리|발(?:목|바닥)?|허리))(?:가|이|도)?\s?(?:아프|아파|아픈|안\s?좋|불편)"
+    r"|유모차|휠체어|거동")  # '발'은 낱말 첫 글자(또는 왼·오른·양·손·두)일 때만: "출발이 불편"·"개발이 불편"은 아님
 
 _PARTICLE = r"(?:은|는|을|를|에서는|에서|에는|에|도|만|이랑|랑|하고)?"
 _MUST_VERB = r"(?:가|들르|들러|넣|보|방문|먹|타)"
@@ -108,6 +116,7 @@ class NoteHints:
     lodging_hint: str | None = None
     must_visit_names: tuple[str, ...] = ()
     less_walking_hint: bool | None = None
+    areas: tuple[str, ...] = ()  # 나온 지명 코드 전부(역할 무관, 처음 나온 순). near를 쓸지 판단용, summary에는 넣지 않음
 
     def summary(self) -> dict:
         """rec_log.meta용: 코드·불린·개수만(note 원문·꼭 갈 곳 이름은 남기지 않음)."""
@@ -138,10 +147,32 @@ def _blank(text: str, pattern: re.Pattern) -> tuple[str, bool]:
     return pattern.sub(sub, text), found
 
 
+def _clauses(text: str) -> list[tuple[int, int]]:
+    """구절 (시작, 끝) — _CLAUSE_SPLIT에서 나눈다."""
+    spans, s = [], 0
+    for m in _CLAUSE_SPLIT.finditer(text):
+        spans.append((s, m.start()))
+        s = m.end()
+    return [*spans, (s, len(text))]
+
+
+def _negated(text: str, s: int, e: int, cue: list[tuple[int, int]], walk: list[tuple[int, int]]) -> bool:
+    """구절 text[s:e]에서 단서(cue)·걷기 표현(walk)을 지운 나머지에 부정어가 있는지."""
+    seg = list(text[s:e])
+    for a, b in cue + walk:
+        seg[a - s:b - s] = " " * (b - a)
+    return bool(_NEG.search("".join(seg)))
+
+
 def _range(text: str, areas: list[tuple[int, int, str]]) -> str | None:
-    text, _ = _blank(text, _FAR_NOT)
-    near = bool(_NEAR.search(text)) or any(_AREA_NEAR_AFTER.match(text, e) for _, e, _ in areas)
-    far = bool(_FAR.search(text))
+    near = far = False
+    for s, e in _clauses(text):
+        walk = [m.span() for p in (_WALK_POS_NOT, _WALK_NEG_NOT, _WALK_POS, _WALK_NEG) for m in p.finditer(text, s, e)]
+        near_cue = [m.span() for m in _NEAR.finditer(text, s, e)] + [
+            (a, m.end()) for _, a, _ in areas if s <= a <= e and (m := _AREA_NEAR_AFTER.match(text, a, e))]
+        far_cue = [m.span() for m in _FAR.finditer(text, s, e)]
+        near = near or bool(near_cue) and not _negated(text, s, e, near_cue, walk)
+        far = far or bool(far_cue) and not _negated(text, s, e, far_cue, walk)
     return None if near == far else "near" if near else "far"
 
 
@@ -184,18 +215,18 @@ def parse(note: str | None) -> NoteHints:
         roles.setdefault(role, code)
     return NoteHints(range_hint=_range(text, areas), area_hint=roles.get("area"), start_hint=roles.get("start"),
                      lodging_hint=roles.get("lodging"), must_visit_names=_must_visit(note),
-                     less_walking_hint=_less_walking(text))
+                     less_walking_hint=_less_walking(text), areas=tuple(dict.fromkeys(c for _, _, c in areas)))
 
 
 def effective_range(control: str, hints: NoteHints, start_point: str | None = None) -> str:
     """A안: 이동 범위 컨트롤이 기본값('city')일 때만 문장의 near·far를 쓴다.
-    near는 출발점 둘레 반경이라, 문장이 가리키는 지역·숙소가 출발점과 다르면 쓰지 않는다
-    ("난바에서 출발, 우메다 근처만"이면 우메다가 빠지는 반대 결과가 됨). P4: 문장에 출발지가 없으면 숙소·near 지역이
-    출발점이 되므로(recommend.note_start) "우메다 위주로"·"숙소가 신사이바시라 그 근처 위주로"는 그 지역 둘레 near가 된다."""
+    near는 출발점 둘레 반경이라, 문장에 출발점이 아닌 지명이 하나라도 있으면(지역·출발지·숙소, 가지 않겠다는 곳도 포함 —
+    보수적으로 컨트롤) 쓰지 않는다("난바에서 출발, 우메다 근처만"·"난바랑 우메다 근처만"이면 우메다가 빠지는 반대 결과가 됨).
+    P4: 문장에 출발지가 없으면 숙소·near 지역이 출발점이 되므로(recommend.note_start) "우메다 위주로"·"숙소가 신사이바시라
+    그 근처 위주로"는 그 지역 둘레 near가 된다."""
     if control != "city" or hints.range_hint not in ("near", "far"):
         return control
-    anchor = hints.area_hint or hints.lodging_hint
-    if hints.range_hint == "near" and anchor is not None and anchor != start_point:
+    if hints.range_hint == "near" and any(code != start_point for code in hints.areas):
         return control
     return hints.range_hint
 

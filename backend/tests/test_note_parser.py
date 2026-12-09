@@ -25,7 +25,7 @@ def test_fixture_has_twenty_cases():
 @pytest.mark.parametrize("case", CASES, ids=[c["id"] for c in CASES])
 def test_keyword_rules_on_fixed_cases(case):
     h = note_parser.parse(case["note"])
-    got = {k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(h).items()}
+    got = {k: (list(v) if isinstance(v, tuple) else v) for k, v in vars(h).items() if k in FIELDS}  # areas는 아래 따로
     assert got == {**FIELDS, **case["expect"]}
 
 
@@ -55,6 +55,53 @@ def test_loose_wide_words_need_a_movement_verb():
     assert note_parser.parse("여기저기 다니고 싶어요").range_hint == "far"
 
 
+@pytest.mark.parametrize("note", [
+    "근교까지 가기 싫어요", "근교로는 안 가요", "외곽 쪽은 싫어요", "근교는 말고 시내만", "근교에 가고 싶지 않아요",
+    "근교는 안돼요", "외곽은 안되고 시내만", "근교로 가기 싫어요", "외곽으로 안 가요", "근교에도 가기 싫어요", "근교까지도 안 가요",
+    "외곽이 싫어요", "근교는 가지 마세요", "근교 여행은 싫어요", "멀어도 괜찮지 않아요",
+    "근교는 싫진 않아요"])  # 같은 구절에 부정어가 있으면(이중 부정 포함) 넓히지 않고 컨트롤을 따름
+def test_rejecting_outskirts_does_not_widen(note):
+    assert note_parser.parse(note).range_hint is None
+
+
+@pytest.mark.parametrize("note", [
+    "근교 가는데 걷기 싫어", "멀어도 괜찮아요, 걷기는 싫어요", "주말에 근교 가고 싶어요", "멀리 가도 돼요",
+    "근교 가고 싶은데 걷기 싫어요",  # "-은데"로 구절이 나뉨
+    "근교 좋아요 걷기 싫어요", "근교 가고 다리가 안 좋아요",  # 걷기 표현 안의 부정어는 범위 부정이 아님
+    "근교 편안한 온천", "근교에서 편안히 쉬고 싶어요", "근교 안내해 주세요",  # 낱말 속·흔한 낱말의 '안'은 부정어가 아님
+    "오사카 안에서 여기저기 다니고 싶어요", "멀리 가도 돼요 비싼 곳은 빼고",  # "요 " 뒤는 다른 문장
+    "근처만 말고 넓게 다니고 싶어요", "근처만 다니지 말고 여기저기 구경하고 싶어요"])  # "근처만 말고" = near 부정
+def test_negation_about_something_else_keeps_far(note):
+    assert note_parser.parse(note).range_hint == "far"
+
+
+@pytest.mark.parametrize("note", [
+    "근처만 돌고 싶고 걷기 싫어요", "멀리는 안 가요", "멀리 가기 싫어요", "근처만 다니고 멀리는 안 가요",
+    "근교는 말고 근처만 돌래요", "멀리 가지 말고 근처만", "난바 위주로, 걷기는 힘들어요", "편안하게 근처만 돌래요",
+    "근처만 돌래요 사람 많은 곳은 싫어요", "근처만 안전하게 다니고 싶어요", "근처 위주로 다니고 싶어요 피곤하지 않게"])
+def test_near_survives_negation_inside_its_own_cue_or_walking(note):
+    assert note_parser.parse(note).range_hint == "near"
+
+
+@pytest.mark.parametrize("note", ["근처만 넓게 다니고 싶어요", "근처만 말고", "근처만 돌고 싶진 않아요"])
+def test_near_and_far_together_or_negated_near_is_no_cue(note):
+    assert note_parser.parse(note).range_hint is None
+
+
+def test_syllable_bal_inside_other_words_is_not_foot_pain():
+    assert note_parser.parse("출발이 불편해요").less_walking_hint is None
+    assert note_parser.parse("개발이 불편해요").less_walking_hint is None
+    assert note_parser.parse("사다리가 불편해요").less_walking_hint is None
+    for note in ("발이 아파요", "왼발이 아파요", "오른발이 불편해요", "양발이 아파요", "두 발이 아파요", "발목이 아파요",
+                 "발도 아파요", "다리가 아파요", "손발이 아파요", "두다리가 아파요"):
+        assert note_parser.parse(note).less_walking_hint is True
+
+
+def test_areas_lists_every_place_code_once():
+    assert note_parser.parse("난바랑 우메다 근처만, 난바 숙소").areas == ("namba", "umeda")
+    assert "areas" not in note_parser.parse("난바 근처만").summary()  # rec_log에는 넣지 않음
+
+
 @pytest.mark.parametrize("note,names", [
     ("신세카이에서 꼭 먹고 싶어", ["신세카이"]), ("가족이랑 꼭 가고 싶어", []), ("한큐 백화점에 꼭 들르고 싶어요", []),
     ("海遊館 필수", ["海遊館"])])
@@ -82,7 +129,10 @@ def test_range_control_wins_unless_default(control, hint, expected):
     ("난바 근처만 돌고 싶어요", "namba", "near"), ("난바 근처만 돌고 싶어요", "umeda", "city"),
     ("우메다 위주로 보고 싶어요", "namba", "city"), ("우메다 위주로 보고 싶어요", "umeda", "near"),
     ("숙소가 신사이바시라 그 근처 위주로", "namba", "city"), ("한 동네에서만 놀래요", "umeda", "near"),
-    ("멀어도 괜찮아, 우메다도 가고 싶어", "namba", "far")])
+    ("멀어도 괜찮아, 우메다도 가고 싶어", "namba", "far"),
+    ("우메다에서 출발해서 근처만 돌래요", "namba", "city"), ("우메다에서 출발해서 근처만 돌래요", "umeda", "near"),
+    ("난바랑 우메다 근처만 돌래요", "namba", "city"), ("난바에서 출발, 우메다 근처만", "namba", "city"),
+    ("난바역에서 출발해서 근처만 돌래요", "namba", "near")])
 def test_near_cue_about_another_area_does_not_shrink_around_start(note, start, expected):
     """near는 출발 지점 둘레 반경이라 다른 지역을 가리키면 쓰지 않는다(그 지역 중심은 P4)."""
     assert note_parser.effective_range("city", note_parser.parse(note), start) == expected
@@ -182,6 +232,118 @@ def test_range_cue_applies_only_when_control_is_default():
     rec = repo.rec_logs[-1]
     assert "range" not in rec["result"]["limits"] and rec["result"]["limits"]["radius_m"] is None
     assert rec["meta"]["note_hints"]["applied"] == []
+
+
+def test_sentence_near_falls_back_to_control_range_when_candidates_run_short():
+    """문장 단서 near로 후보가 모자라면(반경 확대) 사용자가 고른 범위로: 고르지 않은 단계 기준의 완화 안내를 내지 않는다."""
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note="근처만 돌고 싶어요", themes=["cafe"]), services(repo=repo))
+    assert ev[-1].type == "done" and ev[-1].relaxed == []
+    rec = repo.rec_logs[-1]
+    assert "range" not in rec["result"]["limits"] and rec["result"]["limits"]["radius_m"] == recommend.radius_of(req())
+    assert rec["meta"]["note_hints"]["applied"] == []
+
+
+def near_blocked(original, *, fewer_ok=False):
+    """near 단계에서 루트가 없는 것처럼(fewer_ok면 방문 수를 MIN_PLACES로 줄여야만 되는 것처럼)."""
+    def fake(c, ch, stage, must_ids=(), low=recommend.MIN_PLACES):
+        if stage is recommend.RANGES["near"] and not (fewer_ok and low <= recommend.MIN_PLACES):
+            return False
+        return original(c, ch, stage, must_ids, low)
+    return fake
+
+
+def test_sentence_near_falls_back_to_control_range_when_no_route(monkeypatch):
+    monkeypatch.setattr(pipeline, "routable", near_blocked(pipeline.routable))
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note="난바 근처만 돌고 싶어요"), services(repo=repo))
+    assert ev[-1].type == "done"  # 문장 단서만으로 NOT_ENOUGH_CANDIDATES가 나지 않는다
+    rec = repo.rec_logs[-1]
+    assert "range" not in rec["result"]["limits"] and rec["meta"]["note_hints"]["applied"] == []
+    assert rec["result"]["limits"]["start_point"] == "namba"  # P4 출발점(문장 near 지역)은 그대로
+
+
+def test_sentence_near_falls_back_when_only_fewer_places_fit(monkeypatch):
+    """문장 범위에서 방문 수를 줄여야만 루트가 되면 컨트롤 범위로(사용자가 고르지 않은 단계 때문에 장소 수를 줄이지 않게)."""
+    monkeypatch.setattr(pipeline, "routable", near_blocked(pipeline.routable, fewer_ok=True))
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note="난바 근처만 돌고 싶어요"), services(repo=repo))  # 하루(full): 방문 수 하한 5곳
+    assert ev[-1].type == "done" and "count" not in ev[-1].relaxed
+    rec = repo.rec_logs[-1]
+    assert "range" not in rec["result"]["limits"] and rec["meta"]["note_hints"]["applied"] == []
+
+
+def test_sentence_near_with_must_visit_falls_back_before_dropping_the_cap(monkeypatch):
+    """P4 꼭 갈 곳: 문장 near에서 상한 안 루트가 없으면 상한 없이 고르기 전에 컨트롤 범위로 다시 고른다."""
+    monkeypatch.setattr(pipeline, "routable", near_blocked(pipeline.routable))
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note="난바 근처만 돌고 싶어요", must_visit=["pl_fx_06"]), services(repo=repo))
+    assert ev[-1].type == "done" and "pl_fx_06" in repo.rec_logs[-1]["result"]["order"]
+    limits = repo.rec_logs[-1]["result"]["limits"]
+    assert "range" not in limits and limits["leg_cap"] is not None
+
+
+def test_sentence_near_cap_relax_within_control_cap_is_not_announced(monkeypatch):
+    original = pipeline.route_for
+
+    def relaxed_near(cands, scores, choices, k_range, stage=recommend.RANGES["city"], must_ids=()):
+        r = original(cands, scores, choices, k_range, stage, must_ids)
+        if stage is recommend.RANGES["near"]:  # near 상한(15분)을 1.5배(22.5분)로 푼 것처럼
+            return pipeline.Routed(r.order, stage.leg_cap * recommend.LEG_CAP_RELAX, ["leg_cap"])
+        return r
+    monkeypatch.setattr(pipeline, "route_for", relaxed_near)
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note="난바 근처만 돌고 싶어요"), services(repo=repo))
+    assert ev[-1].type == "done" and ev[-1].relaxed == []  # 22.5분 < 사용자가 고른 시내 곳곳 상한 30분
+    assert repo.rec_logs[-1]["result"]["limits"]["range"] == "near"
+
+
+def test_sentence_range_count_cut_reroutes_with_control_range(monkeypatch):
+    """routable은 통과했지만 축소 목록 탐색이 방문 수를 줄이면, 같은 점수로 사용자가 고른 범위 단계로 다시 정한다(호출 없음)."""
+    original = pipeline.route_for
+
+    def cut_near(cands, scores, choices, k_range, stage=recommend.RANGES["city"], must_ids=()):
+        r = original(cands, scores, choices, k_range, stage, must_ids)
+        if stage is recommend.RANGES["near"]:
+            return pipeline.Routed(r.order[:recommend.MIN_PLACES], r.leg_cap, ["count"])
+        return r
+    monkeypatch.setattr(pipeline, "route_for", cut_near)
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note="난바 근처만 돌고 싶어요"), services(repo=repo))
+    assert ev[-1].type == "done" and "count" not in ev[-1].relaxed
+    rec = repo.rec_logs[-1]
+    assert len(rec["result"]["order"]) >= llm.PICK_RANGE["full"][0]
+    assert "range" not in rec["result"]["limits"] and rec["meta"]["note_hints"]["applied"] == []
+    assert rec["meta"]["llm_calls"] == 1
+
+
+def test_uncapped_must_visit_route_is_still_announced(monkeypatch):
+    """P4: 꼭 갈 곳 때문에 상한을 없앤 경우(leg_cap None)는 문장 범위여도 leg_cap 안내를 지우지 않는다."""
+    original = pipeline.route_for
+
+    def uncapped(cands, scores, choices, k_range, stage=recommend.RANGES["city"], must_ids=()):
+        r = original(cands, scores, choices, k_range, stage, must_ids)
+        return pipeline.Routed(r.order, None, ["leg_cap"])
+    monkeypatch.setattr(pipeline, "route_for", uncapped)
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note="난바 근처만 돌고 싶어요", must_visit=["pl_fx_06"]), services(repo=repo))
+    assert ev[-1].type == "done" and "leg_cap" in ev[-1].relaxed
+
+
+@pytest.mark.parametrize("note,start,applied", [
+    ("우메다 위주로 보고 싶어요", "umeda", ["range"]),        # P4: near 지역이 출발점 → 그 둘레 near
+    ("숙소가 신사이바시라 그 근처 위주로", "shinsaibashi", ["range"]),
+    ("난바랑 우메다 근처만 돌래요", "namba", []),             # 출발점이 아닌 지명(우메다)도 있으면 near를 쓰지 않음
+    ("근처만 말고 넓게 다니고 싶어요", None, ["range"])])     # far
+def test_p4_start_and_sentence_range_agree(note, start, applied):
+    repo = FixtureRepository(FIXTURE_PATH)
+    ev = run(req(note=note), services(repo=repo))
+    assert ev[-1].type == "done"
+    rec = repo.rec_logs[-1]
+    if start:
+        assert rec["result"]["limits"]["start_point"] == start
+    assert rec["meta"]["note_hints"]["applied"] == applied
+    assert ("range" in rec["result"]["limits"]) == ("range" in applied)
 
 
 def test_llm_hint_turns_on_less_walking_before_route():
