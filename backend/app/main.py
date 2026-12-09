@@ -10,15 +10,19 @@ from collections.abc import AsyncIterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app import db, embed, guard, jobs, llm, logs, pipeline, replace, routing
-from app.contract import City, ErrorCode, ErrorEvent, FeedbackRequest, ReplaceRequest, ReplaceResponse, RouteRequest
+from app import db, embed, guard, jobs, llm, logs, pipeline, recommend, replace, routing
+from app.contract import (
+    PLACE_QUERY_MAX, City, ErrorCode, ErrorEvent, FeedbackRequest, PlaceSearchItem, ReplaceRequest, ReplaceResponse,
+    RouteRequest,
+)
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import GooglePlaceStatus
 
@@ -120,7 +124,8 @@ FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간"
             "lesser_known": "덜 알려진 곳 비율", "seed": "seed", "turnstile_token": "확인 토큰",
             "exclude_ids": "이미 본 장소", "rec_id": "추천 번호", "replace_id": "바꿀 장소", "kept_ids": "지금 루트",
             "note": "하고 싶은 것", "kind": "의견 종류", "stars": "별점", "place_id": "신고할 장소", "reason": "신고 사유",
-            "base_city": "기준 도시", "range": "이동 범위", "less_walking": "걷기 적게"}
+            "base_city": "기준 도시", "range": "이동 범위", "less_walking": "걷기 적게",
+            "must_visit": "꼭 갈 곳", "q": "장소 이름", "limit": "검색 개수"}
 
 
 @app.exception_handler(RequestValidationError)
@@ -239,6 +244,32 @@ def get_guard() -> guard.Guard:
 
 
 get_guard()  # Cloud Run에서 TURNSTILE_SECRET이 비면 서버 시작에서 멈춘다
+
+
+@app.get("/api/places/search", responses={422: {}, 429: {}, 503: {}})
+async def places_search(request: Request, q: str = Query(min_length=1, max_length=PLACE_QUERY_MAX),
+                        city: Literal["osaka"] = "osaka", limit: int = Query(default=8, ge=1, le=10),
+                        svc: pipeline.Services = Depends(get_services),
+                        g: guard.Guard = Depends(get_guard)) -> list[PlaceSearchItem]:
+    """P4 꼭 갈 곳 고르기: 우리 장소(활성·위치 있음)를 이름(한글·현지어)·구역 부분 일치로 찾는다(recommend.search_places).
+    읽기만 하고 구글·Claude·임베딩을 부르지 않는다. IP 속도 제한은 별도 키(search:ip:…, 시간당 search_ip_cap), Turnstile 없음."""
+    key = "search:" + guard.ip_key(_request_ip(request), g.ip_hash_key)
+    try:
+        allowed = await asyncio.to_thread(g.limiter.take, key, guard.hour_start(datetime.now(timezone.utc)), 1,
+                                          g.search_ip_cap)
+    except Exception:  # 카운터를 못 세면 받지 않는다(닫힌 쪽)
+        log.exception("카운터 실패(%s)", "search:ip")
+        raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+    if not allowed:
+        raise Refused(429, ErrorCode.RATE_LIMITED, "검색이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요")
+    try:
+        rows = await asyncio.to_thread(svc.repo.places, city)
+    except Exception:
+        log.exception("장소 검색: 장소 읽기 실패")
+        raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+    return [PlaceSearchItem(id=r.id, name_ko=r.name_ko, name_local=r.name_local, theme=r.theme, area=r.area)
+            for r in recommend.search_places(rows, q, limit)]
+
 
 GOOGLE_CAP_HINT = "지도 서비스의 하루 사용량을 다 썼습니다. 한국 시간 오후 4~5시(미국 서부 자정)에 다시 열립니다"
 

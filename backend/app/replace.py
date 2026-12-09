@@ -9,6 +9,8 @@
 - P2: 추천 때 쓴 반경·한 번 이동 상한(rec_log result.limits, 완화 포함)과 그 단계의 λ·걷기 적게를 그대로 쓴다.
   상한을 넘는 구간이 생기는 후보는 고르지 않고, 모두 넘으면 409. limits가 없는 옛 rec은 그 단계 반경·상한 없음(P2 전과 같음).
   PS: 입력 문장 단서로 바뀐 유효 범위·걷기 적게(limits.range·limits.less_walking)가 있으면 요청 조건 대신 그 값을 쓴다.
+- P4: 추천 때 고른 출발점(limits.start_point 코드)을 그대로 쓰고 응답 route.start로 보낸다. 없는 옛 rec은 conditions의
+  start_point, 그것도 없으면 난바. 꼭 갈 곳도 사용자가 바꾸기를 누르면 바꾼다(남은 곳·출발점·상한은 그대로).
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
@@ -17,7 +19,7 @@ from datetime import date
 
 from app import recommend, routing, search
 from app.contract import ReplaceRequest, ReplaceResponse, RouteEvent, RouteRequest
-from app.pipeline import Pick, Services, _intro, _place_event
+from app.pipeline import Pick, Services, _intro, _place_event, start_event
 
 
 class NoCandidate(Exception):
@@ -57,19 +59,20 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     # PS: 문장 단서로 컨트롤과 달라진 유효 범위·걷기 적게가 limits에 있으면 그것(없으면 요청 조건 그대로)
     stage = recommend.RANGES[(limits or {}).get("range", cond.range)]
     walk_weight, walk_cap = routing.walking((limits or {}).get("less_walking", cond.less_walking))
+    code = (limits or {}).get("start_point") or rec["conditions"].get("start_point") or "namba"
+    start = recommend.start_point(code, city, "rec")
 
     theme = rows[req.replace_id].theme
     blocked = set(req.kept_ids) | set(req.exclude_ids)
-    pool = [r for r in recommend.filter_places(list(rows.values()), cond, city, radius=radius)
+    pool = [r for r in recommend.filter_places(list(rows.values()), cond, start.point, radius=radius)
             if r.id in candidate_ids and r.theme == theme and r.id not in blocked]
     if not pool:
         raise NoCandidate(theme)
     rank = {pid: n for n, pid in enumerate(rec["candidate_ids"])}
     pool.sort(key=lambda r: rank[r.id])
 
-    start = city.start_points[cond.start_point]
     kept = [rows[i] for i in req.kept_ids if i != req.replace_id]
-    choices = routing.choice_table({"start": (start["lat"], start["lng"])}
+    choices = routing.choice_table({"start": (start.lat, start.lng)}
                                    | {r.id: (r.lat, r.lng) for r in [*kept, *pool]}, stations, walk_weight, walk_cap)
     minutes = routing.cost_table(choices, leg_cap)
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in [*kept, *pool]}
@@ -87,9 +90,9 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
         if getattr(svc.walker, "real_calls", False):
             usage["routes"] = n
 
-    plan = await routing.plan(start, [rows[pid] for pid in order], svc.walker,
+    plan = await routing.plan(start.point, [rows[pid] for pid in order], svc.walker,
                               walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
                               stations=stations, walk_weight=walk_weight, walk_cap=walk_cap)
     pick = Pick(chosen_row, None)
     return ReplaceResponse(rec_id=rec["id"], replaced_id=req.replace_id, place=_place_event(pick), intro=_intro(pick),
-                           route=RouteEvent(order=plan.order, legs=plan.legs))
+                           route=RouteEvent(order=plan.order, legs=plan.legs, start=start_event(start)))

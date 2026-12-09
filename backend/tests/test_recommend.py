@@ -13,6 +13,7 @@ from app.repo import FixtureRepository
 FIXTURE = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "osaka_places.json"
 REPO = FixtureRepository(FIXTURE)
 CITY = REPO.cities()[0]
+START = CITY.start_points["namba"]  # P4: 필터는 고른 출발점 좌표를 받는다
 ROWS = REPO.places("osaka")
 
 
@@ -40,12 +41,12 @@ def test_closed_day_excludes_place_on_that_weekday():
     monday = req(trip_date=next_weekday(1))
     tuesday = req(trip_date=next_weekday(2))
     # pl_fx_07 덴노지 공원: closed_days [1](월)
-    assert "pl_fx_07" not in ids(recommend.filter_places(ROWS, monday, CITY))
-    assert "pl_fx_07" in ids(recommend.filter_places(ROWS, tuesday, CITY))
+    assert "pl_fx_07" not in ids(recommend.filter_places(ROWS, monday, START))
+    assert "pl_fx_07" in ids(recommend.filter_places(ROWS, tuesday, START))
 
 
 def test_unknown_closed_days_pass_and_are_marked():
-    rows = recommend.filter_places(ROWS, req(), CITY)
+    rows = recommend.filter_places(ROWS, req(), START)
     row = next(r for r in rows if r.id == "pl_fx_22")  # closed_days NULL
     assert recommend.closed_unknown(row)
     assert not recommend.closed_unknown(next(r for r in rows if r.id == "pl_fx_13"))
@@ -53,29 +54,29 @@ def test_unknown_closed_days_pass_and_are_marked():
 
 @pytest.mark.parametrize("budget, max_band", [("low", 1), ("mid", 2), ("high", 3)])
 def test_budget_filter_keeps_null_price(budget, max_band):
-    rows = recommend.filter_places(ROWS, req(budget=budget), CITY)
+    rows = recommend.filter_places(ROWS, req(budget=budget), START)
     assert all(r.price_band is None or r.price_band <= max_band for r in rows)
     assert any(r.price_band is None for r in rows)  # 가격 미확인은 통과
 
 
 def test_theme_filter():
-    rows = recommend.filter_places(ROWS, req(themes=["cafe"]), CITY)
+    rows = recommend.filter_places(ROWS, req(themes=["cafe"]), START)
     assert rows and {r.theme for r in rows} == {"cafe"}
 
 
 @pytest.mark.parametrize("duration, km", [("half", 3.0), ("full", 6.0)])
 def test_distance_from_start_point(duration, km):
     start = CITY.start_points["namba"]
-    rows = recommend.filter_places(ROWS, req(duration=duration), CITY)
+    rows = recommend.filter_places(ROWS, req(duration=duration), START)
     assert all(recommend.distance_m(start, (r.lat, r.lng)) <= km * 1000 for r in rows)
-    far = ids(ROWS) - ids(recommend.filter_places(ROWS, req(duration=duration), CITY))
+    far = ids(ROWS) - ids(recommend.filter_places(ROWS, req(duration=duration), START))
     assert "pl_fx_12" in far  # 덴포잔(난바에서 약 7km)
 
 
 # --- 2번 후보 20곳 ---
 
 def test_candidates_are_twenty_and_respect_lesser_known_quota():
-    pool = recommend.filter_places(ROWS, req(), CITY)
+    pool = recommend.filter_places(ROWS, req(), START)
     for level, quota in [("low", 4), ("mid", 10), ("high", 14)]:
         cands = recommend.select_candidates(pool, req(lesser_known=level), random.Random(1))
         assert len(cands) == 20 and len(ids(cands)) == 20
@@ -87,7 +88,7 @@ def test_candidates_are_twenty_and_respect_lesser_known_quota():
 
 
 def test_candidates_split_themes_evenly_when_enough():
-    pool = recommend.filter_places(ROWS, req(themes=["sight", "food"]), CITY)
+    pool = recommend.filter_places(ROWS, req(themes=["sight", "food"]), START)
     cands = recommend.select_candidates(pool, req(themes=["sight", "food"]), random.Random(3))
     by = {t: sum(r.theme == t for r in cands) for t in ("sight", "food")}
     assert by["sight"] + by["food"] == len(cands)
@@ -120,7 +121,7 @@ def test_allocation_front_follows_lesser_known_quota(level, lo, hi):
 
 
 def test_candidates_same_seed_same_result_different_seed_differs():
-    pool = recommend.filter_places(ROWS, req(), CITY)
+    pool = recommend.filter_places(ROWS, req(), START)
     a = recommend.select_candidates(pool, req(), random.Random(7))
     b = recommend.select_candidates(pool, req(), random.Random(7))
     c = recommend.select_candidates(pool, req(), random.Random(8))
@@ -129,7 +130,7 @@ def test_candidates_same_seed_same_result_different_seed_differs():
 
 
 def test_candidates_short_pool_returns_all_and_under_twelve_raises():
-    pool = recommend.filter_places(ROWS, req(), CITY)[:15]
+    pool = recommend.filter_places(ROWS, req(), START)[:15]
     assert len(recommend.select_candidates(pool, req(), random.Random(1))) == 15
     with pytest.raises(recommend.NotEnoughCandidates):
         recommend.select_candidates(pool[:11], req(), random.Random(1))
@@ -168,6 +169,66 @@ def test_ai_intro_rejects_fact_claims(text, ok):
 
 def test_exclude_ids_are_filtered_out():
     seen = ["pl_fx_01", "pl_fx_02", "pl_fx_10"]
-    rows = recommend.filter_places(ROWS, req(exclude_ids=seen), CITY)
+    rows = recommend.filter_places(ROWS, req(exclude_ids=seen), START)
     assert not ids(rows) & set(seen)
-    assert ids(rows) == ids(recommend.filter_places(ROWS, req(), CITY)) - set(seen)
+    assert ids(rows) == ids(recommend.filter_places(ROWS, req(), START)) - set(seen)
+
+
+# --- P4 출발점·꼭 갈 곳 이름·장소 검색 ---
+
+@pytest.mark.parametrize("note, ctrl, want", [
+    ("난바에서 출발, 숙소는 우메다", "city", ("namba", "note_start")),      # ① 출발지가 숙소보다 먼저
+    ("숙소는 우메다, 덴노지 위주로", "city", ("umeda", "note_lodging")),    # ② 숙소가 지역보다 먼저
+    ("덴노지 위주로", "city", ("tennoji", "note_area")),                    # ③ 문장이 near면 지역
+    ("덴노지 좋아요", "city", None),                                        # 시내 곳곳의 지역 언급은 출발점 아님 → ④ 자동
+    ("덴노지 좋아요", "near", ("tennoji", "note_area")),
+])
+def test_note_start_priority(note, ctrl, want):
+    from app import note_parser
+    assert recommend.note_start(note_parser.parse(note), ctrl) == want
+
+
+def test_start_point_uses_city_points_then_area_coords():
+    from app import note_parser
+    assert recommend.start_point("umeda", CITY).point == {"lat": CITY.start_points["umeda"]["lat"],
+                                                          "lng": CITY.start_points["umeda"]["lng"]}
+    s = recommend.start_point("tennoji", CITY, "note_area")
+    assert (s.lat, s.lng) == note_parser.AREA_COORDS["tennoji"] and s.name_ko == "텐노지" and s.source == "note_area"
+
+
+@pytest.mark.parametrize("name, want", [("오사카성", "pl_fx_01"), ("도톤보리", "pl_fx_02"), ("호젠지", "pl_fx_09"),
+                                        ("天王寺公園", "pl_fx_07"), ("구로몬시장", "pl_fx_13"), ("가", None),
+                                        ("엉터리상점", None), ("도톤보리스시집", "pl_fx_24")])  # 들어간 이름 중 가장 긴 것
+def test_match_name_exact_before_partial(name, want):
+    r = recommend.match_name(name, ROWS)
+    assert (r and r.id) == want
+
+
+def test_search_places_ranks_exact_prefix_inside_area():
+    assert [r.id for r in recommend.search_places(ROWS, "도톤보리", 8)] == ["pl_fx_02", "pl_fx_24"]
+    # 앞부분(덴노지 공원) → 이름 안(시텐노지) → 구역(덴노지구)
+    assert [r.id for r in recommend.search_places(ROWS, "덴노지", 8)] == ["pl_fx_07", "pl_fx_03", "pl_fx_48", "pl_fx_38"]
+    hits = recommend.search_places(ROWS, "후쿠시마구", 8)
+    assert hits and all(r.area == "후쿠시마구" for r in hits)
+    assert recommend.search_places(ROWS, " ", 8) == []
+
+
+@pytest.mark.parametrize("level", ["low", "mid", "high"])
+def test_must_places_take_slots_without_breaking_quota_or_theme_split(level):
+    """꼭 갈 곳 3곳이 앞 칸을 차지하면 나머지 17칸을 같은 규칙(몫·테마 칸)으로 채운다 — 잘라서 몫이 깨지지 않게."""
+    pool = _rich_pool()
+    must = [replace(ROWS[0], id=f"pl_must_{i}", lesser_known=False) for i in range(3)]
+    for seed in range(20):
+        cands = recommend.select_candidates(pool, req(lesser_known=level), random.Random(seed), must=must)
+        rest = cands[3:]
+        assert cands[:3] == must and len(cands) == 20
+        assert [sum(r.theme == t for r in rest) for t in ("sight", "food", "cafe")] == [6, 6, 5]
+        assert sum(r.lesser_known for r in rest) == recommend.LESSER_KNOWN_QUOTA[level]
+
+
+def test_widen_pool_counts_must_places():
+    r = req(range="near", duration="half", themes=["cafe"])  # 반경 안 카페 12곳 미만 → 넓힘
+    assert recommend.widen_pool(ROWS, r, START)[2] is True
+    must = [f"pl_must_{i}" for i in range(recommend.MIN_CANDIDATES)]  # 꼭 갈 곳을 더하면 12곳 이상
+    _, radius, with_must = recommend.widen_pool(ROWS, r, START, must)
+    assert with_must is False and radius == recommend.radius_of(r)

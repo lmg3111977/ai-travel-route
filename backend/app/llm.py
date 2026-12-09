@@ -170,12 +170,15 @@ def _unescape(s: str) -> str:
     return s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
 
-def build_user_prompt(candidates: Sequence[Candidate], req: RouteRequest) -> str:
+def build_user_prompt(candidates: Sequence[Candidate], req: RouteRequest, start: str | None = None) -> str:
+    """start(P4): 서버가 고른 출발점 코드(note_parser.AREAS). 없으면 조건에서 뺀다."""
     conditions = {
-        "duration": req.duration, "start_point": req.start_point,
+        "duration": req.duration, "start_point": start,
         "budget": req.budget, "companion": req.companion, "themes": req.themes,
         "lesser_known": req.lesser_known,
     }
+    if start is None:
+        del conditions["start_point"]
     if req.companion is None:  # 동행을 고르지 않음(D-062, null): 조건에서 빼 입력 문장과 부딪히지 않게
         del conditions["companion"]
     rows = [c.model_dump(exclude_none=True) for c in candidates]

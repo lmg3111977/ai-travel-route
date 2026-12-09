@@ -3,6 +3,7 @@
 모두 스트림을 열기 전에 검사한다(429·403, 본문은 ErrorEvent). 카운터는 rate_limit 표 한 곳에 키 이름공간으로 센다:
 - `replace:ip:<HMAC>` 한 시간 창. R2b 바꾸기(Claude 안 부름)만 따로 센다.
 - `feedback:ip:<HMAC>` 한 시간 창. L7 의견(별점·신고)만 따로 센다.
+- `search:ip:<HMAC>` 한 시간 창. P4 장소 검색(꼭 갈 곳 고르기, 우리 DB만)만 따로 센다.
 - `ip:<HMAC>`      한 시간 창. IP는 X-Forwarded-For의 맨 오른쪽 값(Cloud Run 앞단이 붙인 값), IPv6는 /64로 자른 뒤
                    HMAC-SHA256(키는 JOB_SECRET에서 파생). 키 없는 해시는 IPv4 전수 대입으로 되돌려져 IP 저장과 같다.
 - `global:rec`     JST 자정 하루. 실제 Claude를 부른 서비스 요청 수(DAILY_REC_CAP). 시험(is_test)은 엔드포인트를 거치지 않는다.
@@ -32,6 +33,7 @@ LA = ZoneInfo("America/Los_Angeles")
 DEFAULT_DAILY_REC_CAP = 15
 DEFAULT_IP_CAP = 10                 # [제안] IP당 한 시간 10회(S4 확인 스크립트 9회가 들어가는 값)
 DEFAULT_REPLACE_IP_CAP = 30         # [제안] R2b 바꾸기: IP당 한 시간 30회(키 `replace:ip:…`, 추천과 따로 셈)
+DEFAULT_SEARCH_IP_CAP = 60          # [제안] P4 장소 검색: IP당 한 시간 60회(키 `search:ip:…`, 글자를 칠 때마다가 아니라 화면이 멈춘 뒤 부름)
 DEFAULT_FEEDBACK_IP_CAP = 30        # [제안] L7 의견: IP당 한 시간 30회(키 `feedback:ip:…`, 추천 10회 × 표 1 + 신고 몇 건이 들어가는 값)
 DEFAULT_GOOGLE_PLACE_CAP = 150      # 콘솔 일일 쿼터 GetPlace 150과 같게
 DEFAULT_GOOGLE_ROUTES_CAP = 300     # 콘솔 일일 쿼터 ComputeRoutes 300과 같게
@@ -204,6 +206,7 @@ class Guard:
     ip_cap: int = DEFAULT_IP_CAP
     replace_ip_cap: int = DEFAULT_REPLACE_IP_CAP
     feedback_ip_cap: int = DEFAULT_FEEDBACK_IP_CAP
+    search_ip_cap: int = DEFAULT_SEARCH_IP_CAP
     google_place_cap: int = DEFAULT_GOOGLE_PLACE_CAP
     google_routes_cap: int = DEFAULT_GOOGLE_ROUTES_CAP
     job_secret: str = ""  # 같으면 Turnstile만 건너뜀(배포 확인 스크립트). 비면 우회 없음

@@ -156,9 +156,9 @@ def hinted(less: str, start: str = "none"):
     return make
 
 
-def walk_over_cap(repo, rec, r):
+def walk_over_cap(repo, rec):
     by_id = {p.id: p for p in repo.places("osaka")}
-    start = repo.cities()[0].start_points[r.start_point]
+    start = recommend.start_point(rec["result"]["limits"]["start_point"], repo.cities()[0]).point  # P4: 고른 출발점
     order = rec["result"]["order"]
     pts = {"start": (start["lat"], start["lng"])} | {i: (by_id[i].lat, by_id[i].lng) for i in order}
     ch = routing.choice_table(pts, repo.stations("osaka"), *routing.walking(True))
@@ -193,7 +193,7 @@ def test_llm_hint_turns_on_less_walking_before_route():
     assert rec["result"]["limits"]["less_walking"] is True
     hints = rec["meta"]["note_hints"]
     assert (hints["llm_start"], hints["llm_less_walking"], hints["applied"]) == ("umeda", True, ["less_walking"])
-    assert walk_over_cap(repo, rec, r) == []
+    assert walk_over_cap(repo, rec) == []
 
 
 def test_llm_hint_overrides_keyword_but_not_control():
@@ -215,7 +215,7 @@ def test_ai_fallback_uses_keyword_rules():
     assert ev[-1].type == "done" and ev[-1].fallback
     rec = repo.rec_logs[-1]
     assert rec["result"]["limits"]["less_walking"] is True and rec["meta"]["note_hints"]["llm_less_walking"] is None
-    assert walk_over_cap(repo, rec, r) == []
+    assert walk_over_cap(repo, rec) == []
 
 
 def test_invalid_attempt_hints_are_dropped_on_fallback():
@@ -232,17 +232,20 @@ def test_note_without_cues_keeps_controls_and_rec_log_has_no_note_text():
     note = "오사카성은 꼭 가고 싶어요"
     run(req(note=note), services(repo=repo))
     rec = repo.rec_logs[-1]
-    assert set(rec["result"]["limits"]) == {"radius_m", "leg_cap", "relaxed"}
+    assert set(rec["result"]["limits"]) == {"radius_m", "leg_cap", "relaxed", "start_point"}
     dumped = json.dumps(rec, ensure_ascii=False, default=str)
-    assert "오사카성" not in dumped and note not in dumped
-    assert rec["meta"]["note_hints"]["must_visit"] == 1
+    assert note not in dumped
+    # P4: 꼭 갈 곳은 루트에 들어가 장소 자체(id·소개)는 result에 남지만, 문장의 이름은 meta·conditions에 남지 않는다(개수만)
+    assert "오사카성" not in json.dumps({k: rec[k] for k in ("meta", "conditions")}, ensure_ascii=False)
+    assert rec["meta"]["note_hints"]["must_visit"] == 1 and rec["meta"]["must_visit"]["matched"] == 1
 
 
 def test_no_note_rec_log_is_same_as_before_ps():
     repo = FixtureRepository(FIXTURE_PATH)
     run(req(), services(repo=repo))
     rec = repo.rec_logs[-1]
-    assert "note_hints" not in rec["meta"] and set(rec["result"]["limits"]) == {"radius_m", "leg_cap", "relaxed"}
+    assert "note_hints" not in rec["meta"] and "must_visit" not in rec["meta"]
+    assert set(rec["result"]["limits"]) == {"radius_m", "leg_cap", "relaxed", "start_point"}  # P4: 고른 출발점 코드
 
 
 # --- 바꾸기가 유효 조건을 따른다 ---------------------------------------------------
@@ -264,7 +267,6 @@ def test_replace_follows_sentence_range_and_less_walking(client_svc):
     rec = svc.repo.rec_logs[-1]
     limits = rec["result"]["limits"]
     assert limits["range"] == "near" and limits["less_walking"] is True
-    r0 = req(start_point=BODY["start_point"])
     for rid in rec["result"]["order"][:2]:
         r = client.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": rid,
                                                      "kept_ids": rec["result"]["order"], "exclude_ids": []})
@@ -272,5 +274,5 @@ def test_replace_follows_sentence_range_and_less_walking(client_svc):
             continue
         assert r.status_code == 200, r.text
         new = {**rec, "result": {**rec["result"], "order": r.json()["route"]["order"]}}
-        assert walk_over_cap(svc.repo, new, r0) == []
+        assert walk_over_cap(svc.repo, new) == []
         assert all(lg["minutes"] <= limits["leg_cap"] or lg["estimated"] is False for lg in r.json()["route"]["legs"])
