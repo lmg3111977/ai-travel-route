@@ -39,7 +39,7 @@ describe("createSseParser", () => {
 });
 
 const REQ: RouteRequest = {
-  duration: "full", start_point: "namba", budget: "mid",
+  duration: "full", budget: "mid",
   companion: "solo", themes: ["sight"], lesser_known: "mid",
 };
 

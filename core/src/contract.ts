@@ -12,7 +12,6 @@ export interface RouteRequest {
   city?: "osaka";
   trip_date?: string; // YYYY-MM-DD(JST), 생략하면 내일
   duration: "half" | "full";
-  start_point: "namba" | "umeda";
   budget: "low" | "mid" | "high";
   // 메인페이지(D-055·D-062): 동행을 고르지 않았으면 null로 보낸다(입력 문장 유무와 관계없이). 비면 서버가 프롬프트 조건에서 뺀다
   companion?: Companion | null;
@@ -25,12 +24,38 @@ export interface RouteRequest {
   base_city?: BaseCity; // 기준 도시(auto = 서버가 고름)
   range?: Range; // 이동 범위: 한 동네 위주 · 시내 곳곳 · 멀어도 괜찮아요
   less_walking?: boolean; // 걷기 적게
+  // P4(D-065): 꼭 갈 곳(우리 장소 id, 장소 검색으로 고름, 최대 MUST_VISIT_MAX = 3). 출발점은 서버가 고른다(route.start)
+  must_visit?: string[];
   note?: string | null; // R3 자유 입력 1줄(선호). 서버가 제어문자는 공백으로, URL은 지우고 정리 후 80자(NOTE_MAX) 초과면 422, 비면 null
 }
 
 export interface LatLng {
   lat: number;
   lng: number;
+}
+
+/** P4: 서버가 고른 출발점(구간 "start"의 위치). code = 지명 코드(예: namba·umeda·shinsaibashi) */
+export interface StartPoint {
+  code: string;
+  name_ko: string;
+  lat: number;
+  lng: number;
+}
+
+/** P4 done.must_visit_closed 항목: 여행 날짜 요일에 쉬는 꼭 갈 곳(루트에는 그대로 있음). weekday = ISO 1=월~7=일 */
+export interface MustVisitClosed {
+  id: string;
+  name_ko: string;
+  weekday: number;
+}
+
+/** P4 GET /api/places/search 항목(꼭 갈 곳 고르기) */
+export interface PlaceSearchItem {
+  id: string;
+  name_ko: string;
+  name_local: string;
+  theme: Theme;
+  area: string | null;
 }
 
 /** GET /api/cities 항목 */
@@ -88,13 +113,17 @@ export type RouteEvent =
   | Place
   | { type: "place_removed"; id: string; reason: "closed" }
   // P1c(D-071 ⑩): 시각 없는 순서표 — 도착·출발 시각(timeline)·체류(stay_min)·출발 시각(start_time)은 계약에서 빠짐
-  | { type: "route"; order: string[]; legs: Leg[] }
+  | { type: "route"; order: string[]; legs: Leg[]; start?: StartPoint | null }
   | {
       type: "intro"; id: string; text: string; basis: "wikivoyage" | "template";
       attribution: { url: string; license: string; modified: boolean } | null;
     }
   // note_unused(R1, D-058): 메모가 있었지만 후보 고르기에 쓰지 못함. 예전 서버는 보내지 않는다
-  | { type: "done"; rec_id: string; fallback: boolean; note_unused?: boolean; relaxed?: Relaxed[] }
+  // must_visit_closed·must_visit_unmatched(P4): 꼭 갈 곳 안내(없으면 빈 목록, 예전 서버는 보내지 않는다)
+  | {
+      type: "done"; rec_id: string; fallback: boolean; note_unused?: boolean; relaxed?: Relaxed[];
+      must_visit_closed?: MustVisitClosed[]; must_visit_unmatched?: string[];
+    }
   | { type: "error"; code: ErrorCode; hint: string; cap?: CapKind | null };
 
 /** R2b POST /api/routes/replace 요청. kept_ids = 지금 루트 순서의 id(replace_id 포함). */

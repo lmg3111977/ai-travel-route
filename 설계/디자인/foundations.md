@@ -209,7 +209,7 @@ CSS 변수 이름 규칙: `--{그룹}-{키(kebab-case)}`. 그룹 이름은 `colo
 
 ### 6.1 지도에 쓰는 토큰
 
-지도 전용 토큰 그룹은 없다. 정적 지도 SVG 덧그림(`StaticMap.vue`·`static-map.ts`)과 상세 지도(JS, `map-renderer.ts`)는 위 2절 색 토큰을 `design-tokens.ts`에서 직접 읽는다. 상세 지도는 위 표 외에 출발 핀 바탕 `color.ink`·글자 `color.onDark`, "추정" 배지 글자 `color.estText`도 읽는다.
+지도 전용 토큰 그룹은 없다. 정적 지도 SVG 덧그림(`StaticMap.vue`·`static-map.ts`)과 상세 지도(JS, `map-renderer.ts`)는 위 2절 색 토큰을 `design-tokens.ts`에서 직접 읽는다. 아래 표 외에 출발 핀 바탕 `color.ink`·글자 `color.onDark`은 정적 지도 SVG와 상세 지도가, "추정" 배지 글자 `color.estText`는 상세 지도가 읽는다.
 
 | 지도 요소 | 쓰는 토큰 | 값 | 근거 |
 |---|---|---|---|

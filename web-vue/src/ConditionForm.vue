@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
-  NOTE_MAX, RANGE_STEPS, addDays, baseCityRowText, defaultTripDate, formatTripDate, maxTripDate, minTripDate, rangeRowText,
-  type City, type Companion, type ConditionValues, type Theme,
+  MUST_VISIT_MAX, NOTE_MAX, PLACE_QUERY_MAX, RANGE_STEPS, addDays, baseCityRowText, defaultTripDate, formatTripDate, maxTripDate, minTripDate,
+  mustVisitRowText, rangeRowText,
+  type City, type Companion, type ConditionValues, type PlaceSearchItem, type Theme,
 } from "@ai-travel/core";
 import DateSegments from "./DateSegments.vue";
 import CoverageMap from "./CoverageMap.vue";
@@ -10,15 +11,18 @@ import CoverageMap from "./CoverageMap.vue";
 // 메인(조건) 화면 — 시안 v5·설계/디자인/screens/메인.md. 맨 위 제목 + 자연어 입력칸(note, D-055), 조건 줄 6개는
 // 처음에 기본값으로 접혀 있고(D-055) 누른 줄만 그 자리에서 큰 질문으로 열린다(D-054). 고르면 아직 기본값인 다음 줄이 열린다.
 // 확정은 [루트 만들기] 하나(D-055). 도시는 조건 줄 첫 줄(D-059). 테마 아래 줄 둘(P2): 이동 범위(걷기 적게 포함)·기준 도시.
-const props = defineProps<{ cities: City[]; disabled: boolean; submitting: boolean }>();
+// P4: 기간 아래 줄은 꼭 갈 곳(장소 이름 검색 콤보박스 + 칩, 최대 3곳, 메인.md 3절). 눌러야만 열리고 순차 열림에서 건너뛴다.
+const props = defineProps<{
+  cities: City[]; disabled: boolean; submitting: boolean;
+  searchPlaces: (city: string, q: string, signal?: AbortSignal) => Promise<PlaceSearchItem[]>;
+}>();
 const form = defineModel<ConditionValues>({ required: true });
-/** 사용자가 고른 조건 줄(city·trip_date·duration·start_point·themes). 없으면 "· 기본"을 보인다. */
+/** 사용자가 고른 조건 줄(city·trip_date·duration·themes). 없으면 "· 기본"을 보인다. */
 const chosen = defineModel<string[]>("chosen", { required: true });
+/** 고른 꼭 갈 곳(이름까지). 접힌 줄·칩이 이름을 보여야 해서 화면을 오가도 App이 들고 있다. form.must_visit = 이 순서의 id. */
+const places = defineModel<PlaceSearchItem[]>("places", { required: true });
 const emit = defineEmits<{ submit: []; example: [] }>();
 
-const START_KO: Record<string, [string, string]> = {
-  namba: ["난바", "도톤보리·신사이바시 쪽"], umeda: ["우메다", "오사카역·키타 쪽"],
-};
 const THEMES: [Theme, string][] = [["sight", "관광지"], ["food", "맛집"], ["cafe", "카페"]];
 const BUDGET: [ConditionValues["budget"], string][] = [["low", "아껴서"], ["mid", "보통"], ["high", "넉넉히"]];
 const COMPANION: [Companion, string][] = [["solo", "혼자"], ["friends", "친구"], ["couple", "연인"], ["family", "가족"]];
@@ -32,8 +36,6 @@ const cur = ref(-1); // -1 = 모두 접힘, 0~4 = 열린 질문, MORE = 더 보�
 
 const tomorrow = defaultTripDate();
 const cityName = computed(() => props.cities.find((c) => c.code === form.value.city)?.name_ko ?? "오사카");
-const startPoints = computed(() => Object.keys(props.cities.find((c) => c.code === form.value.city)?.start_points
-  ?? { namba: 0, umeda: 0 }));
 const themesText = computed(() => THEMES.filter(([t]) => form.value.themes.includes(t)).map(([, l]) => l).join(", "));
 const label = <T,>(list: [T, string][], v: T) => list.find(([k]) => k === v)?.[1] ?? "";
 
@@ -41,20 +43,22 @@ const STEPS = [
   { key: "city", k: "도시", q: "어느 도시로 가나요?" },
   { key: "trip_date", k: "여행 날짜", q: "언제 가나요?" },
   { key: "duration", k: "기간", q: "얼마나 다니나요?" },
-  { key: "start_point", k: "출발", q: "어디서 출발하나요?" },
+  { key: "must_visit", k: "꼭 갈 곳", q: "꼭 가고 싶은 곳이 있나요?" },
   { key: "themes", k: "테마", q: "무엇을 하고 싶나요?", hint: "여러 개 고를 수 있어요." },
   { key: "range", k: "이동 범위", q: "얼마나 넓게 다닐까요?" },
   { key: "base_city", k: "기준 도시", q: "어디를 중심으로 찾을까요?" },
 ] as const;
 const BASE_CITIES: [ConditionValues["base_city"], string, string?][] = [["auto", "자동", "알아서 정해요."], ["osaka", "오사카"]];
 const MORE = STEPS.length;
+const MUST = STEPS.findIndex((s) => s.key === "must_visit");
 const stepValue = computed(() => [
   cityName.value, formatTripDate(form.value.trip_date), form.value.duration === "half" ? "반나절" : "하루",
-  START_KO[form.value.start_point]?.[0] ?? form.value.start_point, themesText.value,
+  mustVisitRowText(places.value.map((p) => p.name_ko)), themesText.value,
   rangeRowText(form.value).text, baseCityRowText(form.value.base_city).text,
 ]);
-/** 접힌 줄에 "· 기본"을 붙일지: 이동 범위·기준 도시는 값이 기본일 때(둘 다 기본/자동), 나머지는 아직 안 골랐을 때 */
-const stepDflt = computed(() => STEPS.map((s) => s.key === "range" ? rangeRowText(form.value).dflt
+/** 접힌 줄에 "· 기본"을 붙일지: 이동 범위·기준 도시는 값이 기본일 때(둘 다 기본/자동), 나머지는 아직 안 골랐을 때.
+ * 꼭 갈 곳은 값("없음")이 이미 기본 상태를 말해 붙이지 않는다(메인.md T9). */
+const stepDflt = computed(() => STEPS.map((s) => s.key === "must_visit" ? false : s.key === "range" ? rangeRowText(form.value).dflt
   : s.key === "base_city" ? baseCityRowText(form.value.base_city).dflt : !chosen.value.includes(s.key)));
 const more = computed(() => {
   const f = form.value;
@@ -82,10 +86,12 @@ async function collapse(i: number) {
 }
 function mark(key: string) { if (!chosen.value.includes(key)) chosen.value = [...chosen.value, key]; }
 function pick<K extends keyof ConditionValues>(i: number, key: K, v: ConditionValues[K]) {
+  const cityChanged = key === "city" && v !== form.value.city;
   form.value[key] = v;
   if (key === "city") form.value.base_city = "auto"; // 도시를 고르면 기준 도시는 자동으로 돌아간다
+  if (cityChanged) clearForCity();
   mark(key);
-  go(STEPS.findIndex((s, n) => n > i && !chosen.value.includes(s.key)));
+  go(STEPS.findIndex((s, n) => n > i && s.key !== "must_visit" && !chosen.value.includes(s.key))); // 꼭 갈 곳은 눌러야만 열린다
 }
 function toggleTheme(t: Theme) {
   const has = form.value.themes.includes(t);
@@ -128,6 +134,151 @@ function onSubmit() {
 function onFormEnter(e: KeyboardEvent) {
   if ((e.target as Element).tagName === "INPUT") e.preventDefault();
 }
+
+// ───── 꼭 갈 곳(P4, 메인.md 3절): 장소 이름 검색 콤보박스 + 고른 칩 ─────
+const SEARCH_DELAY_MS = 250;
+const MSG_CAP = `${MUST_VISIT_MAX}곳까지 고를 수 있어요. 더 고르려면 하나를 빼 주세요.`;
+const MSG_ERROR = "장소를 불러오지 못했어요. 잠시 뒤 다시 입력해 주세요.";
+const MSG_CLEARED = "도시를 바꿔서 꼭 갈 곳을 비웠어요.";
+const THEME_NAME: Record<Theme, string> = { sight: "관광지", food: "맛집", cafe: "카페" };
+const query = ref("");
+const results = ref<PlaceSearchItem[]>([]);
+const searched = ref(""); // 마지막으로 끝난 검색어(0건 안내에 그대로 쓴다)
+const phase = ref<"idle" | "loading" | "ok" | "empty" | "error">("idle");
+const listOpen = ref(false);
+const active = ref(-1);
+const announce = ref(""); // 눈에 안 보이는 role="status" 한 곳(같은 문구를 두 번 읽지 않게 알림은 여기서만)
+const cityCleared = ref(false);
+const composing = ref(false);
+// v-for 안이라 문자열 ref는 배열이 되므로 함수 ref로 잡는다
+let mvBox: HTMLElement | undefined;
+let mvInput: HTMLInputElement | undefined;
+const cache = new Map<string, PlaceSearchItem[]>(); // 화면 메모리에만(저장 없음)
+let timer: ReturnType<typeof setTimeout> | undefined;
+let ctl: AbortController | undefined;
+let seq = 0;
+
+const isPicked = (id: string) => places.value.some((p) => p.id === id);
+const atCap = computed(() => places.value.length >= MUST_VISIT_MAX);
+/** 보이는 안내 한 줄(role 없음): 오류 > 0건 > 3개 상한. */
+const mvMessage = computed(() => phase.value === "error" ? MSG_ERROR
+  : phase.value === "empty" ? `'${searched.value}'에 맞는 등록된 장소가 없어요. 이름을 짧게 쓰거나 다르게 써 보세요.`
+  : atCap.value ? MSG_CAP : "");
+const subLine = (p: PlaceSearchItem) => `${THEME_NAME[p.theme]}${p.area ? ` · ${p.area}` : ""}`;
+
+function setPlaces(list: PlaceSearchItem[]) {
+  places.value = list;
+  form.value.must_visit = list.map((p) => p.id);
+}
+function cancelSearch() {
+  clearTimeout(timer);
+  ctl?.abort();
+  ctl = undefined;
+  seq++; // 이미 떠난 요청의 늦은 응답은 버린다
+}
+function resetSearch() {
+  cancelSearch();
+  query.value = "";
+  results.value = [];
+  searched.value = "";
+  phase.value = "idle";
+  listOpen.value = false;
+  active.value = -1;
+}
+/** 도시가 바뀌면 옛 도시의 장소 id는 새 도시에 못 보내니 비운다(고른 것이 있었을 때만 안내, 메인.md 상태 ⑥). */
+function clearForCity() {
+  resetSearch();
+  if (!places.value.length) return;
+  setPlaces([]);
+  cityCleared.value = true;
+  announce.value = MSG_CLEARED;
+}
+// 다른 조건을 바꾸면 ⑥ 안내는 사라진다(도시·꼭 갈 곳·메모는 제외). 동기로 돌려 pick()이 곧바로 켜는 안내를 지우지 않게 한다
+watch(() => { const { city: _c, must_visit: _m, note: _n, ...rest } = form.value; return JSON.stringify(rest); },
+  () => { cityCleared.value = false; }, { flush: "sync" });
+
+function onMvInput(e: Event) {
+  query.value = (e.target as HTMLInputElement).value;
+  if (!composing.value) schedule();
+}
+function onCompositionEnd(e: Event) {
+  composing.value = false;
+  query.value = (e.target as HTMLInputElement).value;
+  schedule();
+}
+function schedule() {
+  cancelSearch();
+  const q = query.value.trim();
+  if (!q) {
+    results.value = [];
+    phase.value = "idle";
+    listOpen.value = false;
+    active.value = -1;
+    return;
+  }
+  timer = setTimeout(() => void search(q), SEARCH_DELAY_MS);
+}
+function show(items: PlaceSearchItem[], q: string) {
+  results.value = items;
+  searched.value = q;
+  active.value = -1;
+  phase.value = items.length ? "ok" : "empty";
+  listOpen.value = items.length > 0;
+  announce.value = items.length ? `검색 결과 ${items.length}곳` : mvMessage.value;
+}
+async function search(q: string) {
+  const key = `${form.value.city}\0${q}`;
+  const hit = cache.get(key);
+  if (hit) { show(hit, q); return; }
+  const my = ++seq;
+  ctl = new AbortController();
+  phase.value = "loading"; // ② "찾는 중…"(이전 결과는 그대로 두고 아래에 붙인다, 화면 읽기에는 알리지 않음)
+  try {
+    const items = await props.searchPlaces(form.value.city, q, ctl.signal);
+    if (my !== seq) return;
+    cache.set(key, items);
+    show(items, q);
+  } catch {
+    if (my !== seq) return; // 취소됐거나 옛 응답
+    phase.value = "error";
+    announce.value = MSG_ERROR;
+  }
+}
+function addPlace(item: PlaceSearchItem) {
+  if (isPicked(item.id)) return; // 이미 고른 곳은 반응 없음(빼려면 칩의 ×)
+  if (atCap.value) { announce.value = MSG_CAP; return; }
+  const next = [...places.value, item];
+  setPlaces(next);
+  announce.value = `${item.name_ko}, 꼭 갈 곳에 넣었어요. (${next.length}/${MUST_VISIT_MAX})`; // 부모가 다시 그리기 전이라 places는 아직 옛 값
+}
+async function removePlace(i: number) {
+  const gone = places.value[i];
+  const next = places.value.filter((_, n) => n !== i);
+  setPlaces(next);
+  announce.value = `${gone.name_ko}, 꼭 갈 곳에서 뺐어요. (${next.length}/${MUST_VISIT_MAX})`;
+  await nextTick(); // 초점: 다음 칩 × → 마지막이었으면 앞 칩 × → 칩이 없으면 검색 입력칸
+  const xs = mvBox?.querySelectorAll<HTMLElement>("[data-chip-x]");
+  (xs?.[Math.min(i, next.length - 1)] ?? mvInput)?.focus();
+}
+function onMvKey(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!results.value.length) return;
+    e.preventDefault();
+    const last = results.value.length - 1;
+    active.value = !listOpen.value ? 0 : e.key === "ArrowDown" ? Math.min(active.value + 1, last) : Math.max(active.value - 1, 0);
+    listOpen.value = true;
+  } else if (e.key === "Enter") {
+    e.preventDefault(); // 폼 제출 막음
+    const item = listOpen.value ? results.value[active.value] : undefined;
+    if (item) addPlace(item);
+  } else if (e.key === "Escape" && listOpen.value) {
+    e.stopPropagation(); // 목록만 닫는다(입력 글자는 그대로). 닫혀 있으면 질문 접기가 이어서 처리
+    listOpen.value = false;
+    active.value = -1;
+  }
+}
+onBeforeUnmount(cancelSearch);
 </script>
 
 <template>
@@ -171,10 +322,29 @@ function onFormEnter(e: KeyboardEvent) {
                       class="opt" :class="{ on: form.duration === v }" :aria-pressed="form.duration === v" :data-testid="`opt-${v}`"
                       @click="pick(i, 'duration', v)"><span class="a">{{ a }}</span><span class="b">{{ b }}</span></button>
             </div>
-            <div v-else-if="s.key === 'start_point'" class="opts two" role="group" aria-labelledby="q">
-              <button v-for="sp in startPoints" :key="sp" type="button" class="opt" :class="{ on: form.start_point === sp }"
-                      :aria-pressed="form.start_point === sp" @click="pick(i, 'start_point', sp as 'namba' | 'umeda')">
-                <span class="a">{{ START_KO[sp]?.[0] ?? sp }}</span><span class="b">{{ START_KO[sp]?.[1] }}</span></button>
+            <div v-else-if="s.key === 'must_visit'" :ref="(el) => { mvBox = (el ?? undefined) as HTMLElement | undefined; }" class="mv" role="group" aria-labelledby="q">
+              <div v-if="places.length" class="mv-chips" role="group" aria-label="고른 꼭 갈 곳">
+                <span v-for="(p, n) in places" :key="p.id" class="mv-chip" data-testid="mv-chip">
+                  <span class="mv-chip-name">{{ p.name_ko }}</span>
+                  <button type="button" class="mv-chip-x" data-chip-x data-testid="mv-chip-x" :aria-label="`${p.name_ko} 빼기`"
+                          @click="removePlace(n)"><span aria-hidden="true">×</span></button>
+                </span>
+              </div>
+              <input :ref="(el) => { mvInput = (el ?? undefined) as HTMLInputElement | undefined; }" class="mv-input" type="text" role="combobox" autocomplete="off" :value="query" :maxlength="PLACE_QUERY_MAX"
+                     placeholder="장소 이름으로 찾기" aria-label="꼭 갈 곳 장소 이름 검색" aria-autocomplete="list"
+                     :aria-expanded="listOpen" aria-controls="mv-list"
+                     :aria-activedescendant="listOpen && active >= 0 ? `mv-opt-${active}` : undefined" data-testid="mv-input"
+                     @input="onMvInput" @compositionstart="composing = true" @compositionend="onCompositionEnd" @keydown="onMvKey">
+              <ul v-if="listOpen && results.length" id="mv-list" class="mv-list" role="listbox" aria-multiselectable="true" aria-label="검색 결과">
+                <li v-for="(r, n) in results" :id="`mv-opt-${n}`" :key="r.id" class="mv-opt" role="option" data-testid="mv-option"
+                    :class="{ on: isPicked(r.id), cur: n === active, off: atCap && !isPicked(r.id) }" :aria-selected="isPicked(r.id)"
+                    :aria-disabled="atCap && !isPicked(r.id) ? 'true' : undefined" @mousedown.prevent @click="addPlace(r)">
+                  <span class="mv-opt-text"><span class="mv-opt-name">{{ r.name_ko }}</span><span class="mv-opt-sub">{{ subLine(r) }}</span></span>
+                  <span v-if="isPicked(r.id)" class="mv-opt-on">✓ 선택됨</span>
+                </li>
+              </ul>
+              <p v-if="phase === 'loading'" class="mv-line" data-testid="mv-loading">찾는 중…</p>
+              <p v-if="mvMessage" class="mv-line" data-testid="mv-msg">{{ mvMessage }}</p>
             </div>
             <div v-else-if="s.key === 'range'" class="opts one" role="group" aria-labelledby="q">
               <!-- 걷기 적게: 단계 위에 켜고 끄는 상자(질문을 닫지 않음) -->
@@ -200,9 +370,13 @@ function onFormEnter(e: KeyboardEvent) {
                   :class="{ dflt: stepDflt[i] }" :aria-expanded="false"
                   data-testid="cond-row" @click="go(i)">
             <span class="k">{{ s.k }}</span>
-            <span class="v">{{ stepValue[i] }}<span v-if="stepDflt[i]" class="d"> · 기본</span></span>
+            <!-- 꼭 갈 곳: 이름만 말줄임, " 외 N곳"은 줄지 않는다(375 넘침 방지) -->
+            <span v-if="s.key === 'must_visit' && places.length" class="v mv-val"><span class="mv-val-name">{{ places[0].name_ko }}</span><span
+              v-if="places.length > 1" class="mv-val-more"> 외 {{ places.length - 1 }}곳</span></span>
+            <span v-else class="v">{{ stepValue[i] }}<span v-if="stepDflt[i]" class="d"> · 기본</span></span>
             <span class="chev" aria-hidden="true">›</span>
           </button>
+          <p v-if="s.key === 'must_visit' && cityCleared" class="mv-cleared" data-testid="mv-cleared">{{ MSG_CLEARED }}</p>
         </template>
         <button type="button" class="row" :class="{ dflt: more.dflt }" :aria-expanded="cur === MORE" aria-controls="more-panel"
                 data-testid="cond-row" @click="go(cur === MORE ? -1 : MORE)">
@@ -235,9 +409,43 @@ function onFormEnter(e: KeyboardEvent) {
       </div>
     </div>
 
+    <!-- 꼭 갈 곳 알림은 눈에 안 보이는 이 한 곳에서만 읽는다(보이는 안내 줄에는 role을 달지 않음) -->
+    <p class="sr" role="status" data-testid="mv-status">{{ announce }}</p>
     <slot name="check" />
     <button ref="make" class="primary" type="submit" :disabled="!canSubmit" data-testid="submit">
       {{ submitting ? "루트 만드는 중…" : "루트 만들기" }}</button>
     <CoverageMap />
   </form>
 </template>
+
+<style scoped>
+/* 꼭 갈 곳 줄(메인.md 3절): 375에서 가로 스크롤 0, 누르는 곳은 모두 44px 이상 */
+.row .k { white-space: nowrap; }
+.row .chev { flex: none; }
+.row .v.mv-val { display: flex; justify-content: flex-end; min-width: 0; }
+.mv-val-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-val-more { flex: none; white-space: nowrap; }
+.mv-cleared { margin: 0; padding: var(--space-sm) var(--space-lg); font-size: var(--font-size-sm); color: var(--color-muted); background: var(--color-bg); }
+.mv { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
+.mv-chips { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+.mv-chip { display: inline-flex; align-items: center; max-width: 100%; min-height: var(--size-touch); box-sizing: border-box;
+  padding-left: var(--space-md); border: 1px solid var(--color-route); background: var(--color-route-soft); border-radius: var(--radius-lg);
+  font-size: var(--font-size-base); font-weight: 600; }
+.mv-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-chip-x { flex: none; width: var(--size-touch); height: var(--size-touch); border: 0; background: transparent; cursor: pointer;
+  font-size: var(--font-size-xxl); line-height: 1; color: var(--color-route-ink); }
+.mv-input { width: 100%; box-sizing: border-box; min-height: var(--size-touch); padding: 0 var(--space-md); border: 1px solid var(--color-line-input);
+  border-radius: var(--radius-lg); font: inherit; font-size: var(--font-size-lg); background: var(--color-bg); color: var(--color-ink); }
+.mv-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--color-line); border-radius: var(--radius-lg); overflow: hidden; }
+.mv-list > * + * { border-top: 1px solid var(--color-line); }
+.mv-opt { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); min-height: var(--size-touch);
+  box-sizing: border-box; padding: var(--space-sm) var(--space-md); cursor: pointer; background: var(--color-bg); text-align: left; }
+.mv-opt:hover, .mv-opt.cur { background: var(--color-surface); }
+.mv-opt.cur { outline: 2px solid var(--color-ink); outline-offset: -2px; }
+.mv-opt.off { color: var(--color-muted); cursor: default; }
+.mv-opt-text { display: flex; flex-direction: column; min-width: 0; }
+.mv-opt-name { font-size: var(--font-size-base); font-weight: 600; overflow-wrap: anywhere; }
+.mv-opt-sub { font-size: var(--font-size-sm); color: var(--color-muted); overflow-wrap: anywhere; }
+.mv-opt-on { flex: none; font-size: var(--font-size-sm); font-weight: 600; color: var(--color-route-ink); white-space: nowrap; }
+.mv-line { margin: 0; font-size: var(--font-size-md); color: var(--color-muted); overflow-wrap: anywhere; }
+</style>

@@ -7,8 +7,8 @@ import { START_COLOR, START_LABEL, TRANSIT_COLOR, WALK_COLOR, type MapFocus } fr
 export interface MapRenderer {
   addPlace(p: Place): void;
   removePlace(id: string): void;
-  /** 동선: 핀 번호를 방문 순서로 바꾸고, 출발 지점 핀과 구간 선(도보 실선·전철 추정 점선 + "추정" 표시)을 그린다. */
-  showRoute(paths: LegPath[], order: string[], start: LatLng): void;
+  /** 동선: 핀 번호를 방문 순서로 바꾸고, 출발 지점 핀(start가 있을 때만, 말풍선 "{이름} 출발")과 구간 선(도보 실선·전철 추정 점선 + "추정" 표시)을 그린다. */
+  showRoute(paths: LegPath[], order: string[], start: LatLng | null, startName?: string): void;
   /** 카드 강조: 구간이면 다른 선을 연하게 하고 그 선에 맞춰 확대, 장소면 그 위치로 이동, null이면 원래 색·전체 보기. */
   focus(f: MapFocus | null): void;
   /** 루트 전체 보기(showRoute가 맞춘 시점)로 돌아간다. 강조는 그대로. */
@@ -123,14 +123,19 @@ export async function createMapRenderer(
       if (m) m.marker.map = null;
       markers.delete(id);
     },
-    showRoute(paths, order, start) {
+    showRoute(paths, order, start, startName) {
       clearRoute();
       order.forEach((id, i) => {
         const m = markers.get(id);
         if (m) { m.pin.textContent = String(i + 1); m.marker.title = `${i + 1}번 ${m.name}`; }
       });
-      const bounds = new LatLngBounds(start);
-      routeMarkers.push(new AdvancedMarkerElement({ map, position: start, title: "출발 지점", content: pinEl(START_LABEL, true) }));
+      const bounds = new LatLngBounds();
+      if (start) {
+        bounds.extend(start);
+        routeMarkers.push(new AdvancedMarkerElement({
+          map, position: start, title: startName ? `${startName} 출발` : "출발 지점", content: pinEl(START_LABEL, true),
+        }));
+      }
       for (const p of paths) {
         p.path.forEach((pt) => bounds.extend(pt));
         lines.push({ to: p.to, dashed: p.dashed, path: p.path, line: p.dashed

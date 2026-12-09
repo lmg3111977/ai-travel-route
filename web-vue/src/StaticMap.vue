@@ -8,7 +8,8 @@ import {
 } from "@ai-travel/core";
 
 // names: 장소 id → 이름(번호 핀 버튼 이름 "{n}번 {이름}"용)
-const props = withDefaults(defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null; names?: Record<string, string> }>(),
+// startTitle: 출발 핀 말풍선("{이름} 출발", 핀은 aria-hidden이라 눈으로 보는 보조)
+const props = withDefaults(defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null; names?: Record<string, string>; startTitle?: string }>(),
   { names: () => ({}) });
 // pick: 장소 번호 핀을 눌렀다(마우스·터치·Enter·Space) — 화면이 카드를 누른 것과 같게 처리
 const emit = defineEmits<{ error: []; pick: [id: string] }>();
@@ -167,6 +168,7 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
              장소 번호는 버튼: 누르거나 Enter·Space면 그 카드를 고른 것과 같다(44px 투명 누름 영역, 초점은 검은 고리) -->
         <template v-for="p in pins" :key="p.id">
           <g v-if="p.start" data-testid="static-pin" aria-hidden="true">
+            <title v-if="startTitle">{{ startTitle }}</title>
             <rect :x="p.x - 17 * u" :y="p.y - 12 * u" :width="34 * u" :height="24 * u" :rx="5 * u" :fill="START_COLOR" />
             <text :x="p.x" :y="p.y" :font-size="11 * u" :fill="color.onDark"
                   font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>

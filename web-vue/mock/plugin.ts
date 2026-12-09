@@ -7,6 +7,8 @@ import { createMockApi } from "./api.ts";
 
 const GOOGLE_STATIC = "https://maps.googleapis.com/maps/api/staticmap?";
 const PLACEHOLDER = "/__mock/staticmap";
+// 장소 검색어 글자 수 상한(core PLACE_QUERY_MAX와 같게). 이 파일은 vite 설정에서 Node가 바로 읽어 core를 값으로 가져올 수 없다
+const PLACE_QUERY_MAX = 50;
 const STEP_MS = 300; // 이벤트 사이 간격(대기 화면이 보이게)
 
 const BADGE_STYLE = "position:fixed;top:6px;left:6px;z-index:2147483647;pointer-events:none;padding:2px 8px;border-radius:999px;"
@@ -53,11 +55,24 @@ async function handle(api: ReturnType<typeof createMockApi>, req: IncomingMessag
   if (!path.startsWith("/api/")) return false;
   const route = `${req.method} ${path}`;
   if (route === "GET /api/cities") json(res, 200, api.cities());
+  else if (route === "GET /api/places/search") searchPlaces(api, req, res);
   else if (route === "POST /api/routes") await stream(res, api.routeEvents(await body(req)));
   else if (route === "POST /api/routes/replace") json(res, 200, api.replace(await body(req)));
   else if (route === "POST /api/feedback") { await body(req); res.writeHead(204).end(); }
   else json(res, 404, { type: "error", code: "INVALID_REQUEST", hint: `목업에 없는 주소: ${route}` });
   return true;
+}
+
+/** 실제 서버처럼: q가 비거나 50자(PLACE_QUERY_MAX)를 넘으면 422, limit은 1~10(기본 8). */
+function searchPlaces(api: ReturnType<typeof createMockApi>, req: IncomingMessage, res: ServerResponse) {
+  const params = new URL(req.url ?? "", "http://mock").searchParams;
+  const q = params.get("q") ?? "";
+  const limit = Number(params.get("limit") ?? 8);
+  if (!q.trim() || q.length > PLACE_QUERY_MAX || !Number.isInteger(limit) || limit < 1 || limit > 10) {
+    json(res, 422, { type: "error", code: "INVALID_REQUEST", hint: "검색어를 확인해 주세요" });
+    return;
+  }
+  json(res, 200, api.searchPlaces(params.get("city") ?? "osaka", q, limit));
 }
 
 async function body(req: IncomingMessage) {
