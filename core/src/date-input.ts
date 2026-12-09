@@ -39,15 +39,35 @@ export function parseDateText(text: string): DateSegs | null {
   return flowDigits(["", "", ""], 0, t).values;
 }
 
-/** 세 칸이 다 차면 검사한다. 덜 찼으면 {}. min·max는 YYYY-MM-DD(일본 시간, conditions.ts minTripDate·maxTripDate). */
-export function checkDate([y, m, d]: DateSegs, min: string, max: string): { date?: string; error?: string } {
+/** 세 칸이 다 차면 검사한다. 덜 찼으면 {}. min·max는 YYYY-MM-DD(일본 시간, conditions.ts minTripDate·maxTripDate).
+ * bad = 문제 칸(없는 날짜: 월이 1~12 밖이면 월 칸 아니면 일 칸, 범위 밖: 연도 칸). */
+export function checkDate([y, m, d]: DateSegs, min: string, max: string): { date?: string; error?: string; bad?: number } {
   if (y.length < 4 || m.length < 2 || d.length < 2) return {};
   const Y = +y, M = +m, D = +d;
   const dt = new Date(Date.UTC(Y, M - 1, D));
   if (M < 1 || M > 12 || dt.getUTCMonth() !== M - 1 || dt.getUTCDate() !== D) {
-    return { error: "없는 날짜예요. 월과 일을 확인해 주세요." };
+    return { error: "없는 날짜예요. 월과 일을 확인해 주세요.", bad: M < 1 || M > 12 ? 1 : 2 };
   }
   const date = `${y}-${m}-${d}`;
-  if (date < min || date > max) return { error: `${min}부터 ${max}까지 고를 수 있어요.` };
+  if (date < min || date > max) return { error: `${min}부터 ${max}까지 고를 수 있어요.`, bad: 0 };
   return { date };
+}
+
+const SEG_NAMES = ["연도", "월", "일"];
+
+/** [루트 만들기] 때 검사(screens/메인.md 3절 "제출 때 검사"). 세 칸이 모두 비면 null(그 전 날짜로 보냄).
+ * 한 자리 월·일은 0을 붙여 찬 것으로 본다(values). bad = aria-invalid를 붙일 칸(앞에서부터, 첫 칸에 초점). */
+export function submitDate(segs: DateSegs, min: string, max: string):
+  { values: DateSegs; date?: string; error?: string; bad: number[] } | null {
+  if (segs.every((v) => !v)) return null;
+  const values = segs.map((v, k) => padSegment(v, k)) as DateSegs;
+  const bad = [0, 1, 2].filter((k) => values[k].length < SEG_LEN[k]);
+  if (bad.length) {
+    const last = bad[bad.length - 1];
+    const error = values[0] && bad[0] === 0 ? "연도는 4자리로 입력해 주세요."
+      : `${bad.map((k) => SEG_NAMES[k]).join("·")}${last === 0 ? "를" : "을"} 입력해 주세요.`;
+    return { values, error, bad };
+  }
+  const r = checkDate(values, min, max);
+  return r.date ? { values, date: r.date, bad: [] } : { values, error: r.error, bad: [r.bad!] };
 }

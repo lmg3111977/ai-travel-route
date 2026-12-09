@@ -101,7 +101,7 @@ function legText(l: Leg) {
               출처 위키보이지({{ r.intro.attribution.license }}, 변경함)</a>
             <div class="meta">{{ r.arrive }}–{{ r.depart }} · 영업시간 미확인<span v-if="r.place.price_band === null"> · 가격 미확인</span></div>
             <div class="acts">
-              <a class="act" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener">구글 지도에서 열기</a>
+              <a class="act" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener" data-testid="place-map">구글 지도<span class="sr">에서 열기(새 창)</span></a>
               <button type="button" class="act" data-testid="replace" :disabled="!!replacing || !state.recId"
                       @click="$emit('replace', r.place.id)">{{ replacing === r.place.id ? "바꾸는 중…" : "다른 곳으로 바꾸기" }}</button>
               <button type="button" class="act" data-testid="report" :disabled="!state.recId"

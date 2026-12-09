@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { SEG_LEN, checkDate, flowDigits, padSegment, parseDateText, type DateSegs } from "@ai-travel/core";
+import { SEG_LEN, checkDate, flowDigits, padSegment, parseDateText, submitDate, type DateSegs } from "@ai-travel/core";
 
 // '다른 날짜' 연·월·일 세 칸(설계/디자인/screens/메인.md 3절). 계산은 core date-input.ts, 여기는 초점·커서만.
 // 칸에 maxlength를 걸지 않는다(빠르게 친 여러 숫자가 한 입력에 묶여 들어오면 넘친 숫자를 버리므로).
@@ -8,6 +8,7 @@ const props = defineProps<{ min: string; max: string }>();
 const emit = defineEmits<{ pick: [date: string] }>();
 const segs = ref<HTMLInputElement[]>([]);
 const error = ref("");
+const invalid = ref<number[]>([]); // aria-invalid를 붙일 칸
 const NAMES = ["연도", "월", "일"];
 
 const values = (): DateSegs => segs.value.map((s) => s.value) as DateSegs;
@@ -21,8 +22,23 @@ function to(k: number, end: boolean) {
 function check() {
   const r = checkDate(values(), props.min, props.max);
   error.value = r.error ?? "";
+  invalid.value = r.bad === undefined ? [] : [r.bad];
   if (r.date) emit("pick", r.date);
 }
+
+/** [루트 만들기] 때 검사: null = 세 칸이 비어 그 전 날짜로 보냄, false = 막음(안내·aria-invalid·첫 문제 칸 초점), 문자열 = 보낼 날짜.
+ * 한 자리 월·일은 0을 붙여 칸에도 적는다. 맞아도 pick을 내지 않는다(다음 질문을 열지 않게). */
+function validate(): string | null | false {
+  const r = submitDate(values(), props.min, props.max);
+  if (!r) return null;
+  setValues(r.values);
+  error.value = r.error ?? "";
+  invalid.value = r.bad;
+  if (r.date) return r.date;
+  to(r.bad[0], true);
+  return false;
+}
+defineExpose({ validate });
 
 function onInput(e: Event, k: number) {
   const s = segs.value[k];
@@ -79,7 +95,7 @@ function onBoxClick(e: MouseEvent) {
       <template v-for="(n, k) in NAMES" :key="n">
         <span v-if="k" class="sep" aria-hidden="true">-</span>
         <input :ref="(el) => { if (el) segs[k] = el as HTMLInputElement; }" :class="['num', { y: k === 0 }]" :aria-label="n"
-               :placeholder="n" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-describedby="d-err"
+               :placeholder="n" :aria-invalid="invalid.includes(k) ? 'true' : undefined" inputmode="numeric" pattern="[0-9]*" autocomplete="off" aria-describedby="d-err"
                @input="onInput($event, k)" @keydown="onKeydown($event, k)" @paste="onPaste" />
       </template>
     </span>

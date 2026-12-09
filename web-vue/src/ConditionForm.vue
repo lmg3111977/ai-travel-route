@@ -52,10 +52,13 @@ const stepValue = computed(() => [
 const more = computed(() => {
   const f = form.value;
   return {
-    text: `출발 ${f.start_time} · 예산 ${label(BUDGET, f.budget)} · ${label(COMPANION, f.companion ?? "solo")}`,
+    text: `출발 ${f.start_time} · 예산 ${label(BUDGET, f.budget)}${f.companion ? ` · ${label(COMPANION, f.companion)}` : ""}`, // 동행은 고른 때만(기본값 없음)
     dflt: f.start_time === "10:00" && f.budget === "mid" && f.companion === null && f.lesser_known === "mid",
   };
 });
+const dateSeg = ref<InstanceType<typeof DateSegments>>();
+// v-for 안이라 문자열 ref는 배열이 되므로 함수 ref로 하나만 잡는다
+const setDateSeg = (el: unknown) => { dateSeg.value = (el ?? undefined) as InstanceType<typeof DateSegments> | undefined; };
 const canSubmit = computed(() => !props.disabled && !props.submitting && form.value.themes.length > 0 && !!form.value.trip_date);
 
 async function go(i: number) {
@@ -104,6 +107,15 @@ function onAskKey(e: KeyboardEvent) {
     make.value?.focus();
   }
 }
+/** [루트 만들기]: 날짜 질문이 열려 있으면 '다른 날짜' 세 칸을 먼저 검사한다(screens/메인.md 3절 "제출 때 검사").
+ * 막히면 보내지 않는다(사람 확인도 돌리지 않음). 맞으면 그 날짜로 정하되 다음 질문은 열지 않는다. */
+function onSubmit() {
+  if (!canSubmit.value) return;
+  const r = cur.value === STEPS.findIndex((s) => s.key === "trip_date") ? dateSeg.value?.validate() : null;
+  if (r === false) return;
+  if (r) { form.value.trip_date = r; mark("trip_date"); }
+  emit("submit");
+}
 /** 칸(시간 입력 등)에서 Enter로 폼이 제출되지 않게: 제출은 [루트 만들기]로만. */
 function onFormEnter(e: KeyboardEvent) {
   if ((e.target as Element).tagName === "INPUT") e.preventDefault();
@@ -111,7 +123,7 @@ function onFormEnter(e: KeyboardEvent) {
 </script>
 
 <template>
-  <form class="conditions" data-testid="condition-form" @submit.prevent="canSubmit && emit('submit')" @keydown.enter="onFormEnter">
+  <form class="conditions" data-testid="condition-form" @submit.prevent="onSubmit" @keydown.enter="onFormEnter">
     <h1 id="title" class="title">어떤 하루를 보낼까요?</h1>
     <div class="ask" @click="ask?.focus()">
       <textarea ref="ask" :value="form.note ?? ''" rows="1" :maxlength="NOTE_MAX" aria-labelledby="title"
@@ -140,7 +152,7 @@ function onFormEnter(e: KeyboardEvent) {
               <button v-for="[n, d] in [['내일', tomorrow], ['모레', addDays(tomorrow, 1)]]" :key="n" type="button" class="opt"
                       :class="{ on: form.trip_date === d }" :aria-pressed="form.trip_date === d" @click="pick(i, 'trip_date', d)">
                 <span class="a">{{ n }}</span><span class="b">{{ formatTripDate(d) }}</span></button>
-              <DateSegments :min="minTripDate()" :max="maxTripDate()" @pick="pick(i, 'trip_date', $event)" />
+              <DateSegments :ref="setDateSeg" :min="minTripDate()" :max="maxTripDate()" @pick="pick(i, 'trip_date', $event)" />
             </div>
             <div v-else-if="s.key === 'duration'" class="opts two" role="group" aria-labelledby="q">
               <button v-for="[v, a, b] in [['half', '반나절', '약 4시간'], ['full', '하루', '약 8시간']] as const" :key="v" type="button"
@@ -189,8 +201,8 @@ function onFormEnter(e: KeyboardEvent) {
           <div class="field">
             <span id="lab-companion" class="lab">동행</span>
             <div class="seg" role="group" aria-labelledby="lab-companion">
-              <button v-for="[v, l] in COMPANION" :key="v" type="button" :aria-pressed="(form.companion ?? 'solo') === v"
-                      :data-testid="`companion-${v}`" @click="form.companion = v">{{ l }}</button>
+              <button v-for="[v, l] in COMPANION" :key="v" type="button" :aria-pressed="form.companion === v"
+                      :data-testid="`companion-${v}`" @click="form.companion = form.companion === v ? null : v">{{ l }}</button>
             </div>
           </div>
           <div class="field">
