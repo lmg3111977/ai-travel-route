@@ -47,17 +47,12 @@ def place_id(source: str, key: str) -> str:
 
 
 def env_value(name: str) -> str:
-    """환경변수, 없으면 backend/.env의 같은 이름 한 줄(app/db.py와 같은 방식). 값은 출력하지 않는다."""
+    """환경변수, 없으면 backend/.env의 같은 이름 한 줄(app/db.env_file_value). 값은 출력하지 않는다."""
     import os
 
-    value = os.environ.get(name, "").strip()
-    env_file = BACKEND / ".env"
-    if not value and env_file.exists():
-        for line in env_file.read_text(encoding="utf-8").splitlines():
-            key, sep, v = line.partition("=")
-            if sep and key.strip() == name:
-                value = v.strip().strip('"').strip("'")
-                break
+    from app.db import env_file_value
+
+    value = os.environ.get(name, "").strip() or env_file_value(name)
     if not value:
         raise RuntimeError(f"{name}이(가) 비어 있습니다(환경변수 또는 backend/.env).")
     return value

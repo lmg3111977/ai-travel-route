@@ -2,8 +2,9 @@
 
   가짜(기본, 네트워크 없음): python -X utf8 scripts/measure_jaccard.py
       → 프롬프트를 읽는 가짜 LLM + fixture 저장소(손으로 만든 36곳) + 가짜 구글. 값은 대표성 없음(흐름 확인용)
-  실제(유료, 민규 승인 후): python -X utf8 scripts/measure_jaccard.py --live --total 20 --max-calls 40
-      → Claude(Haiku 5.5, D-041) + DB 저장소(DATABASE_URL) + 가짜 구글 응답(A-1). rec_log에 is_test=true로 남고
+  실제(유료, 민규 승인 후): python -X utf8 scripts/measure_jaccard.py --live --live-embed --total 20 --max-calls 40
+      → Claude(Haiku 5.5, D-041) + DB 저장소(DATABASE_URL) + Voyage 임베딩(VOYAGE_API_KEY, R1부터 --live에 필수:
+        빠지면 DB의 voyage-4 벡터를 못 읽어 MMR이 꺼진 채 잰다) + 가짜 구글 응답(A-1). rec_log에 is_test=true로 남고
         서비스 일일 상한(DAILY_REC_CAP)에는 세지 않는다. 시험 호출 상한은 --max-calls(이 스크립트 안 카운터)
 
 실행 계획(--total 20): 기준 조건 6회(연속 5쌍) + 다른 조건 3개 각 1회(기준 1회차와 짝) + 나머지는 조건을 돌아가며.
@@ -20,7 +21,8 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
-from app import llm, pipeline  # noqa: E402
+from app import embed, llm, pipeline  # noqa: E402
+from app.db import env_file_value  # noqa: E402
 from app.contract import RouteRequest  # noqa: E402
 from app.repo import FIXTURE_PATH, FixtureRepository  # noqa: E402
 from app.status import FakeStatusChecker  # noqa: E402
@@ -33,6 +35,7 @@ VARIANTS = [
     dict(BASE, lesser_known="high", duration="half", companion="couple"),
 ]
 SAME_RUNS = 6
+CALLS_PER_RUN = 2  # 한 회차 최대 Claude 호출(검증 재시도 포함)
 
 
 def jaccard(a: set, b: set) -> float:
@@ -59,14 +62,18 @@ class CountingLLM:
     def __init__(self, inner, max_calls: int) -> None:
         self.inner, self.max_calls, self.calls = inner, max_calls, 0
         self.last_usage = None
+        self.last_usage_partial = False
 
     async def stream(self, model, system, user):
         if self.calls >= self.max_calls:
             raise BudgetExceeded
         self.calls += 1
-        async for chunk in self.inner.stream(model, system, user):
-            yield chunk
-        self.last_usage = self.inner.last_usage
+        try:
+            async for chunk in self.inner.stream(model, system, user):
+                yield chunk
+        finally:  # 실패해도 쓴 토큰은 센다
+            self.last_usage = self.inner.last_usage
+            self.last_usage_partial = getattr(self.inner, "last_usage_partial", False)  # 끊긴 스트림 사용량도 파이프라인이 더하게
 
 
 class RecordingRepo:
@@ -84,25 +91,25 @@ class RecordingRepo:
     def stations(self, city):
         return self.inner.stations(city)
 
+    def place_vectors(self, city, model):
+        return self.inner.place_vectors(city, model)
+
     def save_rec_log(self, rec):
         self.recs.append(rec)
         self.inner.save_rec_log(rec)
 
 
 def env_value(name: str) -> str | None:
-    value = os.environ.get(name, "").strip()
-    env_file = BACKEND / ".env"
-    if not value and env_file.exists():
-        for line in env_file.read_text(encoding="utf-8-sig").splitlines():
-            key, sep, v = line.partition("=")
-            if sep and key.strip() == name:
-                value = v.strip().strip('"').strip("'")
-                break
-    return value or None
+    return os.environ.get(name, "").strip() or env_file_value(name)
 
 
-def build(live: bool, max_calls: int) -> tuple[pipeline.Services, CountingLLM, RecordingRepo]:
+def build(live: bool, max_calls: int, live_embed: bool = False) -> tuple[pipeline.Services, CountingLLM, RecordingRepo]:
     model = llm.MODELS["haiku"]
+    if live and not live_embed:
+        raise SystemExit("--live는 --live-embed와 함께 씁니다(DB 벡터는 voyage-4라 가짜 임베딩이면 MMR이 꺼짐)")
+    voyage_key = env_value("VOYAGE_API_KEY") if live_embed else None
+    if live_embed and not voyage_key:
+        raise SystemExit("--live-embed에는 VOYAGE_API_KEY가 필요합니다(환경변수 또는 backend/.env)")
     if live:
         from app.repo import DbRepository
         key, url = env_value("ANTHROPIC_API_KEY"), env_value("DATABASE_URL")
@@ -112,15 +119,17 @@ def build(live: bool, max_calls: int) -> tuple[pipeline.Services, CountingLLM, R
     else:
         inner_llm, repo, label = llm.PromptFakeLLM(), FixtureRepository(FIXTURE_PATH), "fake"
     counting, recording = CountingLLM(inner_llm, max_calls), RecordingRepo(repo)
+    embedder = embed.VoyageEmbedder(voyage_key) if live_embed else embed.FakeEmbedder()
     svc = pipeline.Services(repo=recording, llm=counting, model=model, status=FakeStatusChecker(),
-                            llm_label=label)
+                            llm_label=label, embedder=embedder,
+                            embed_settings=embed.EmbedSettings(mode="live" if live_embed else "fake"))
     return svc, counting, recording
 
 
 async def run_all(svc: pipeline.Services, counting: CountingLLM, conditions: list[dict]) -> tuple[list, bool]:
     recs, stopped = [], False
     for i, cond in enumerate(conditions):
-        if counting.calls >= counting.max_calls:
+        if counting.max_calls - counting.calls < CALLS_PER_RUN:  # 재시도 몫이 없으면 AI 대체가 되니 미리 멈춤
             stopped = True
             break
         # seed = 회차 번호(재현 가능, 같은 조건이라도 회차마다 후보가 달라진다)
@@ -174,13 +183,15 @@ def parse_args(argv=None):
     mode.add_argument("--fake", action="store_true", help="기본값. 네트워크 없음")
     mode.add_argument("--live", action="store_true", help="실제 Claude 호출(유료, 승인 후)")
     p.add_argument("--total", type=int, default=20, help="실행 수(기본 20, 최소 9 권장)")
+    p.add_argument("--live-embed", action="store_true",
+                   help="Voyage 메모 임베딩·DB voyage-4 벡터(--live에 필수, VOYAGE_API_KEY)")
     p.add_argument("--max-calls", type=int, default=40, help="시험용 Claude 호출 상한(재시도 포함)")
     return p.parse_args(argv)
 
 
 def main(argv=None) -> int:
     args = parse_args(argv)
-    svc, counting, recording = build(args.live, args.max_calls)
+    svc, counting, recording = build(args.live, args.max_calls, args.live_embed)
     conditions, same, diff = plan_runs(args.total)
     recs, stopped = asyncio.run(run_all(svc, counting, conditions))
     return 0 if report(recs, same, diff, counting, svc.model, args.live, stopped) else 1

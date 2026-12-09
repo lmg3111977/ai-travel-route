@@ -135,13 +135,9 @@ def fixture_record(model_id: str, chunks: list[str], usage: dict, stop_reason: s
 
 def read_key_from_env_file(path: Path) -> str | None:
     """ANTHROPIC_API_KEY 한 줄만 읽는다. 값은 반환만 하고 출력하지 않는다."""
-    if not path.exists():
-        return None
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        name, sep, value = line.strip().partition("=")
-        if sep and name.strip() == "ANTHROPIC_API_KEY":
-            return value.strip().strip('"').strip("'") or None
-    return None
+    from app.db import env_file_value
+
+    return env_file_value("ANTHROPIC_API_KEY", path) if path.exists() else None
 
 
 def _s(v: float | None) -> str:

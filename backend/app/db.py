@@ -28,14 +28,20 @@ _pools: dict[str, ConnectionPool] = {}
 _pools_lock = threading.Lock()
 
 
+def env_file_value(name: str, path: Path | None = None) -> str | None:
+    """backend/.env(또는 path)의 같은 이름 한 줄만 읽는다(환경변수는 안 봄, BOM 허용). 값은 출력하지 않는다."""
+    path = path or ENV_FILE
+    if not path.exists():
+        return None
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() == name:
+            return value.strip().strip('"').strip("'") or None
+    return None
+
+
 def database_url() -> str:
-    url = os.environ.get("DATABASE_URL", "").strip()
-    if not url and ENV_FILE.exists():
-        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
-            key, sep, value = line.partition("=")
-            if sep and key.strip() == "DATABASE_URL":
-                url = value.strip().strip('"').strip("'")
-                break
+    url = os.environ.get("DATABASE_URL", "").strip() or env_file_value("DATABASE_URL")
     if not url:
         raise RuntimeError("DATABASE_URL이 비어 있습니다(환경변수 또는 backend/.env).")
     return url
