@@ -27,9 +27,14 @@ function choose(closed: boolean) {
   emit("choose", place.value!, closed);
 }
 function onClose() { if (!chosen) opener?.focus?.(); } // 고르면 초점은 바꾸기가 정한다(바뀐 카드·실패 문구)
-// 바깥(::backdrop)을 누르면 대상이 dialog 자신이다(DocDialog와 같음). 신고 창은 글 칸이 있어 바깥 클릭으로 닫지 않는다.
-function onDown(e: PointerEvent) { downOnBackdrop = e.target === dlg.value; }
-function onClick(e: MouseEvent) { if (e.target === dlg.value && downOnBackdrop) close(); }
+// 바깥(::backdrop)을 누르면 대상이 dialog 자신이다. 창 안쪽 여백도 대상이 dialog라 누른 점이 창 사각형 밖인지도 본다
+// (DocDialog는 여백 0이라 대상만 봄). 신고 창은 글 칸이 있어 바깥 클릭으로 닫지 않는다.
+function outside(e: MouseEvent) {
+  const r = dlg.value!.getBoundingClientRect();
+  return e.target === dlg.value && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+}
+function onDown(e: PointerEvent) { downOnBackdrop = outside(e); }
+function onClick(e: MouseEvent) { if (downOnBackdrop && outside(e)) close(); }
 defineExpose({ open });
 </script>
 

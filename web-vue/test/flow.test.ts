@@ -1007,16 +1007,18 @@ it("D-068: 바꾸기 이유 창은 Esc나 바깥 클릭으로 닫히고 아무 �
   await submitAndWait(w);
   const btn = w.findAll('[data-testid="replace"]')[1];
   const dlg = w.get('[data-testid="replace-dialog"]');
+  const out = { clientX: -1, clientY: -1 }; // 창 사각형 밖 = 바깥 어두운 영역
   await btn.trigger("click");
-  await dlg.trigger("keydown", { key: "Escape" });
-  if ((dlg.element as HTMLDialogElement).open) (dlg.element as HTMLDialogElement).close(); // 브라우저는 Esc로 닫는다(happy-dom이 안 하면 같은 close를 부름)
+  (dlg.element as HTMLDialogElement).close(); // 브라우저의 Esc는 창을 닫기만 한다(실제 Esc는 목업 375 실측으로 확인)
   expect((dlg.element as HTMLDialogElement).open).toBe(false);
   await btn.trigger("click");
   await dlg.get("h2").trigger("pointerdown"); // 창 안에서 누르고 바깥에서 떼면 닫지 않음
+  await dlg.trigger("click", out);
+  await dlg.trigger("pointerdown"); // 창 안쪽 여백(대상은 dialog, 점은 창 안)은 닫지 않음
   await dlg.trigger("click");
   expect((dlg.element as HTMLDialogElement).open).toBe(true);
-  await dlg.trigger("pointerdown"); // 대상이 dialog 자신 = 바깥 어두운 영역
-  await dlg.trigger("click");
+  await dlg.trigger("pointerdown", out);
+  await dlg.trigger("click", out);
   expect((dlg.element as HTMLDialogElement).open).toBe(false);
   await new Promise((r) => setTimeout(r, 20));
   expect(replaces).toBe(0);
