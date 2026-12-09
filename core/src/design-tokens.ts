@@ -8,6 +8,7 @@ export const color = {
   muted: "#5a6573", // 보조 글자
   line: "#d5dce3", // 구분선
   lineStrong: "#9aa5b1", // 입력 테두리
+  lineInput: "#848f9b", // D-059 ⑥ 메인 입력칸·선택 상자 테두리(흰 바탕 3.29:1, surface 3.01:1 — WCAG 1.4.11)
   bg: "#ffffff",
   surface: "#f3f5f7", // 보조 버튼·호버 배경
   onDark: "#ffffff", // 진한 배경 위 글자
@@ -34,11 +35,11 @@ export const font = {
 } as const;
 
 /** 글자 크기 단계(px). 이 밖의 크기는 쓰지 않는다. */
-export const fontSize = { xs: "12px", sm: "13px", md: "14px", base: "15px", lg: "16px", xl: "18px", xxl: "22px" } as const;
+export const fontSize = { xs: "12px", sm: "13px", md: "14px", base: "15px", lg: "16px", xl: "18px", xxl: "22px", display: "28px" } as const; // display = 첫 화면 제목 하나(D-059 ⑥)
 export const space = { xxs: "2px", xs: "4px", sm: "8px", md: "12px", lg: "16px", xl: "20px", xxl: "24px" } as const;
 export const radius = { sm: "4px", md: "8px", lg: "12px", pill: "999px" } as const;
-/** 고정 크기: 터치 영역 44px, 데스크톱 시간표 칸 400px, 타임라인 시각 칸·노선 칸. */
-export const size = { touch: "44px", panel: "400px", timeCol: "52px", rail: "32px", line: "4px" } as const;
+/** 고정 크기: 터치 영역 44px, 데스크톱 시간표 칸 400px, 타임라인 시각 칸·노선 칸, 메인·대기 가운데 열 640px(D-059 ⑥). */
+export const size = { touch: "44px", panel: "400px", timeCol: "52px", rail: "32px", line: "4px", col: "640px" } as const;
 
 const GROUPS = { color, font, "font-size": fontSize, space, radius, size } as const;
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);

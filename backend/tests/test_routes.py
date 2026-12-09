@@ -233,3 +233,36 @@ def test_cloud_run_requires_allowed_origins():
         main.allowed_origins({"K_SERVICE": "api"})
     assert main.allowed_origins({"K_SERVICE": "api", "ALLOWED_ORIGINS": "https://a.dev"}) == ["https://a.dev"]
     assert main.allowed_origins({}) == ["http://localhost:5173"]
+
+
+class RecordingLLM(llm.PromptFakeLLM):
+    """프롬프트를 남기는 가짜(동행 줄 확인용)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.users: list[str] = []
+
+    def stream(self, model, system, user):
+        self.users.append(user)
+        return super().stream(model, system, user)
+
+
+@pytest.mark.parametrize("body, has_companion", [
+    ({k: v for k, v in BODY.items() if k != "companion"}, False),  # 메인페이지: 입력 문장 + 동행 기본값 그대로
+    ({**BODY, "companion": None}, False),
+    (BODY, True),  # 사용자가 직접 고른 동행·예전 화면은 그대로
+])
+def test_companion_is_optional_and_left_out_of_prompt_when_missing(body, has_companion):
+    rec = RecordingLLM()
+    s = pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=rec, model=llm.MODELS["haiku"],
+                          status=FakeStatusChecker(), llm_label="fake")
+    main.app.dependency_overrides[main.get_services] = lambda: s
+    try:
+        r = TestClient(main.app).post("/api/routes", json={**body, "note": "가족과 천천히"})
+    finally:
+        main.app.dependency_overrides.clear()
+    assert r.status_code == 200
+    assert parse_sse(r.text)[-1][0] == "done"
+    first_line = rec.users[0].splitlines()[0]
+    assert ('"companion": "solo"' in first_line) is has_companion
+    assert ("companion" in first_line) is has_companion

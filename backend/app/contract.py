@@ -68,7 +68,8 @@ class RouteRequest(BaseModel):
     start_time: str = "10:00"
     start_point: Literal["namba", "umeda"]
     budget: Literal["low", "mid", "high"]
-    companion: Literal["solo", "friends", "couple", "family"]
+    # 메인페이지(D-055): 입력 문장이 있고 동행을 기본값 그대로 두면 화면이 비워 보낸다. 비면 프롬프트 조건에서 뺀다(문장의 선호를 따름)
+    companion: Literal["solo", "friends", "couple", "family"] | None = None
     themes: list[Theme] = Field(min_length=1, max_length=3)
     lesser_known: Literal["low", "mid", "high"]
     seed: int | None = Field(default=None, ge=0, lt=2**31)  # rec_log.seed는 int4

@@ -116,14 +116,192 @@ it.each([
   }
 });
 
-it("상세 지도를 연 뒤 구글 인증 실패가 오면 정적 지도와 [상세 지도 보기]로 돌아가고 안내가 보인다", async () => {
-  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
-  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+// ── 메인페이지(시안 v5, D-054·D-055·D-059) ─────────────────────────────
+
+async function ready() {
   wrapper = mount(App, { attachTo: document.body });
   const submit = wrapper.get('[data-testid="submit"]');
   await vi.waitFor(() => expect(submit.attributes("disabled")).toBeUndefined());
-  await wrapper.get("form").trigger("submit");
-  await vi.waitFor(() => expect(wrapper!.find('[data-testid="result"]').exists()).toBe(true));
+  return wrapper;
+}
+const rows = (w: VueWrapper) => w.findAll('[data-testid="cond-row"]');
+const row = (w: VueWrapper, k: string) => rows(w).find((x) => x.get(".k").text() === k)!;
+async function submitAndWait(w: VueWrapper) {
+  await w.get('[data-testid="submit"]').trigger("click");
+  await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
+}
+
+it("첫 화면: 제목·입력칸이 주인공이고 조건 줄 6개는 기본값으로 접혀 있다", async () => {
+  const w = await ready();
+  expect(w.get("h1.title").text()).toBe("어떤 하루를 보낼까요?");
+  expect(w.get('[data-testid="note"]').element.tagName).toBe("TEXTAREA");
+  const r = rows(w);
+  expect(r.map((x) => x.get(".k").text())).toEqual(["도시", "여행 날짜", "기간", "출발", "테마", "더 보기"]);
+  expect(r.every((x) => x.text().includes("· 기본"))).toBe(true);
+  expect(r[0].text()).toContain("오사카");
+  expect(r.every((x) => x.attributes("aria-expanded") === "false")).toBe(true);
+});
+
+it("줄을 눌러 고르면 아직 기본값인 다음 줄이 열린다", async () => {
+  const w = await ready();
+  await rows(w)[2].trigger("click"); // 기간
+  expect(w.get('[data-testid="question"] h2').text()).toBe("얼마나 다니나요?");
+  await w.get('[data-testid="opt-half"]').trigger("click");
+  expect(w.get('[data-testid="question"] h2').text()).toBe("어디서 출발하나요?");
+  const dur = rows(w).find((x) => x.get(".k").text() === "기간")!;
+  expect(dur.text()).toContain("반나절");
+  expect(dur.text()).not.toContain("· 기본");
+});
+
+it("입력칸에서 Enter는 제출하지 않고 [루트 만들기]로 초점만 옮긴다(D-055)", async () => {
+  const w = await ready();
+  await w.get('[data-testid="note"]').trigger("keydown", { key: "Enter" });
+  expect(document.activeElement).toBe(w.get('[data-testid="submit"]').element);
+  expect(routeBodies).toHaveLength(0);
+});
+
+it("입력 예시 칩은 입력칸만 채운다", async () => {
+  const w = await ready();
+  await w.findAll('[data-testid="preset"]')[0].trigger("click");
+  expect((w.get('[data-testid="note"]').element as HTMLTextAreaElement).value).toBe("친구랑 먹방 위주로");
+  expect(routeBodies).toHaveLength(0);
+});
+
+it.each([
+  ["입력 문장 있고 동행 기본값 그대로 → companion 비움", "가족과 천천히", null, undefined],
+  ["직접 고른 동행은 그대로", "가족과 천천히", "family", "family"],
+  ["입력 문장이 없으면 기존 기본값 혼자", "", null, "solo"],
+])("동행 충돌: %s", async (_name, note, pick, expected) => {
+  const w = await ready();
+  await w.get('[data-testid="note"]').setValue(note);
+  if (pick) {
+    await rows(w)[5].trigger("click"); // 더 보기
+    await w.get(`[data-testid="companion-${pick}"]`).trigger("click");
+  }
+  await submitAndWait(w);
+  const body = routeBodies[0] as Record<string, unknown>;
+  expect(body.companion).toBe(expected);
+  expect("companion" in body).toBe(expected !== undefined);
+});
+
+/** 오늘(일본 시간) + n일의 YYYY-MM-DD. */
+function jstPlus(n: number) {
+  return new Date(Date.now() + 9 * 3600e3 + n * 86400e3).toISOString().slice(0, 10);
+}
+
+it("다른 날짜 세 칸: 빠르게 친 숫자가 한 번에 들어와도 버리지 않고 앞 칸부터 채운다", async () => {
+  const w = await ready();
+  await rows(w)[1].trigger("click"); // 여행 날짜
+  const [y, m, d] = w.findAll('[data-testid="date-seg"] input');
+  const target = jstPlus(20); // 범위 안(오늘~90일 뒤)
+  const digits = target.replace(/-/g, "");
+  await y.setValue(digits.slice(0, 7)); // 연도 칸에 7자리가 한 번에 들어옴(빠른 입력·자동 채움)
+  expect([y, m, d].map((x) => (x.element as HTMLInputElement).value))
+    .toEqual([digits.slice(0, 4), digits.slice(4, 6), digits.slice(6, 7)]);
+  expect(document.activeElement).toBe(d.element);
+  await d.setValue(digits.slice(6, 8)); // 이어서 마지막 숫자
+  const dateRow = rows(w).find((x) => x.get(".k").text() === "여행 날짜")!;
+  expect(dateRow.text()).not.toContain("· 기본");
+  await submitAndWait(w);
+  expect((routeBodies[0] as { trip_date: string }).trip_date).toBe(target);
+});
+
+it("다른 날짜: 없는 날짜·범위 밖이면 안내하고 고르지 않는다", async () => {
+  const w = await ready();
+  await rows(w)[1].trigger("click");
+  const [y, m, d] = w.findAll('[data-testid="date-seg"] input');
+  await y.setValue("2026");
+  await m.setValue("02");
+  await d.setValue("30");
+  expect(w.get('[data-testid="date-error"]').text()).toBe("없는 날짜예요. 월과 일을 확인해 주세요.");
+  await y.setValue("2000");
+  await m.setValue("01");
+  await d.setValue("05");
+  expect(w.get('[data-testid="date-error"]').text()).toContain("까지 고를 수 있어요.");
+  expect(w.find('[data-testid="question"]').exists()).toBe(true); // 질문이 그대로 열려 있다
+});
+
+it("기간을 반나절→하루로 바꿔 출발 시각이 상한을 넘으면 당기고 알린다(D-043)", async () => {
+  const w = await ready();
+  await row(w, "기간").trigger("click");
+  await w.get('[data-testid="opt-half"]').trigger("click");
+  await row(w, "더 보기").trigger("click");
+  await w.get('[data-testid="start-time"]').setValue("15:30");
+  await row(w, "기간").trigger("click");
+  await w.get('[data-testid="opt-full"]').trigger("click");
+  await row(w, "더 보기").trigger("click");
+  expect(w.get('[data-testid="time-moved"]').text()).toBe("기간을 바꿔서 출발 시각을 15:30에서 14:00으로 당겼어요.");
+});
+
+it("예시 루트 창의 [이 조건으로 채우기]는 반나절·난바·관광지+맛집으로 채운다", async () => {
+  const w = await ready();
+  await w.get('[data-testid="example-link"]').trigger("click");
+  await w.get('[data-testid="example-fill"]').trigger("click");
+  const dur = rows(w).find((x) => x.get(".k").text() === "기간")!;
+  expect(dur.text()).toContain("반나절");
+  await submitAndWait(w);
+  expect(routeBodies[0]).toMatchObject({ duration: "half", start_point: "namba", themes: ["sight", "food"] });
+});
+
+it("결과 화면: 머리 아래 조건 요약 한 줄, [다시 추천]·[조건 바꾸기]는 아래 고정 띠에(D-059 ③④)", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.get('[data-testid="status"]').text()).toMatch(/^루트 · 2곳/);
+  expect(w.get('[data-testid="route-cond"]').text()).toMatch(/^오사카 · \d+월 \d+일 \(.\) · 하루 · 난바 출발 · 관광지, 맛집$/);
+  const bar = w.get('[data-testid="actbar"]');
+  expect(bar.find('[data-testid="again"]').exists()).toBe(true);
+  expect(bar.find('[data-testid="back"]').exists()).toBe(true);
+  await bar.get('[data-testid="back"]').trigger("click");
+  expect(w.find('[data-testid="cond-row"]').exists()).toBe(true); // 조건 화면으로 돌아옴
+});
+
+it.each([
+  ["통과하면 토큰을 실어 보낸다", "pass"],
+  ["실패하면 메인에 남아 주 버튼 위에 안내한다", "error"],
+  ["확인 상자를 풀지 않아 시간이 지나도 버튼이 멈추지 않고 안내한다", "timeout"],
+  ["검사 실행이 예외를 던져도 버튼이 멈추지 않고 안내한다", "throw"],
+  ["처음 그리기가 실패했으면 누를 때 다시 그려 검사한다", "rerender"],
+] as const)("숨은 사람 확인(D-054 ⑯): %s", async (_name, mode) => {
+  vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+  let opts: Record<string, (t?: string) => void> & { execution?: string; appearance?: string } = {};
+  let renders = 0;
+  vi.stubGlobal("turnstile", {
+    render: (_el: unknown, o: typeof opts) => {
+      if (mode === "rerender" && renders++ === 0) throw new Error("render failed");
+      opts = o; return "w1";
+    },
+    remove: () => {},
+    reset: () => {},
+    execute: () => {
+      if (mode === "throw") throw new Error("execute failed");
+      setTimeout(() => (mode === "pass" || mode === "rerender" ? opts.callback("tok-1")
+        : opts[mode === "timeout" ? "timeout-callback" : "error-callback"]()), 0);
+    },
+  });
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  const w = await ready(); // 토큰 없이도 [루트 만들기]가 켜진다(누를 때 검사)
+  if (mode !== "rerender") {
+    await vi.waitFor(() => expect(opts.execution).toBe("execute"));
+    expect(opts.appearance).toBe("interaction-only");
+  }
+  await w.get('[data-testid="submit"]').trigger("click");
+  if (mode === "pass" || mode === "rerender") {
+    await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
+    expect(routeBodies[0]).toMatchObject({ turnstile_token: "tok-1" });
+  } else {
+    await vi.waitFor(() => expect(w.find('[data-testid="bot-fail"]').exists()).toBe(true));
+    expect(routeBodies).toHaveLength(0);
+    expect(w.find('[data-testid="cond-row"]').exists()).toBe(true);
+    expect(w.get('[data-testid="submit"]').attributes("disabled")).toBeUndefined(); // '만드는 중'에 멈추지 않음
+    if (mode === "throw") expect(err).toHaveBeenCalled(); // 원 오류는 콘솔에
+  }
+  err.mockRestore();
+});
+
+it("상세 지도를 연 뒤 구글 인증 실패가 오면 정적 지도와 [상세 지도 보기]로 돌아가고 안내가 보인다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+  await submitAndWait(await ready());
 
   await wrapper.get('[data-testid="live-map"]').trigger("click");
   await vi.waitFor(() => expect(maps.onAuthFailure).toBeDefined());

@@ -42,7 +42,8 @@ def test_cases_are_40_valid_and_varied():
     assert {r.duration for r in reqs} == {"half", "full"}
     assert {r.start_point for r in reqs} == {"namba", "umeda"}
     assert {r.budget for r in reqs} == {"low", "mid", "high"}
-    assert {r.companion for r in reqs} == {"solo", "friends", "couple", "family"}
+    assert {r.companion for r in reqs} == {"solo", "friends", "couple", "family", None}
+    assert all(r.note for r in reqs if r.companion is None)  # 동행을 비워 보내는 건 입력 문장이 있을 때(메인페이지)
     assert {r.lesser_known for r in reqs} == {"low", "mid", "high"}
     assert {r.trip_date.isoweekday() for r in reqs} == set(range(1, 8))
     assert sum(r.note is not None for r in reqs) >= 5

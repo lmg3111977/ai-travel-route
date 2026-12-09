@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>시안 v5 — 대기·결과 화면(현재 토큰, D-048 방향)</title>
+<title>시안 v5 — 대기·결과 화면(현재 토큰, D-048 방향, D-059 확정)</title>
 <style>
 /* 토큰: web-vue/src/tokens.css와 같은 값(원본 core/src/design-tokens.ts) */
 :root{
@@ -21,8 +21,8 @@
   --radius-sm:4px; --radius-md:8px; --radius-lg:12px; --radius-pill:999px;
   --size-touch:44px; --size-panel:400px; --size-time-col:52px; --size-rail:32px; --size-line:4px;
 }
-/* [제안] 새 토큰 — 메인 시안과 같은 값 */
-:root{ --size-col:640px; /* [제안] 메인·대기 가운데 열 폭 */ }
+/* 새 토큰(D-059 ⑥) — 메인 시안과 같은 값 */
+:root{ --size-col:640px; /* D-059 메인·대기 가운데 열 폭 */ }
 *{box-sizing:border-box}
 html,body,#app{margin:0;height:100%}
 body{font-family:var(--font-family);color:var(--color-ink);background:var(--color-bg);line-height:1.5;word-break:keep-all}
@@ -81,7 +81,7 @@ a{color:var(--color-route)}
 .panel-scroll{flex:1;overflow-y:auto;padding:var(--space-sm) var(--space-xl) var(--space-xl)}
 .route-head{font-size:var(--font-size-xl);font-weight:700;margin:var(--space-xs) 0 0}
 .route-cond{font-size:var(--font-size-sm);color:var(--color-muted);margin:var(--space-xxs) 0 var(--space-md)}
-/* 아래 고정 버튼 띠 [제안]: 타임라인이 길어도 [다시 추천]·[조건 바꾸기]가 보임 */
+/* 아래 고정 버튼 띠(D-059 ④): 타임라인이 길어도 [다시 추천]·[조건 바꾸기]가 보임 */
 .actbar{flex:none;position:relative;z-index:2;border-top:1px solid var(--color-line);padding:var(--space-md) var(--space-xl);background:var(--color-bg)}
 .actbar .btns{margin:0}
 .actbar .note{margin-top:var(--space-xs)}
@@ -109,8 +109,7 @@ a{color:var(--color-route)}
 .intro{margin:var(--space-xs) 0 0;font-size:var(--font-size-md);color:var(--color-muted)}
 .src{font-size:var(--font-size-xs);color:var(--color-muted)}
 .acts{display:flex;flex-wrap:wrap;gap:0 var(--space-md);margin-top:var(--space-xs)}
-.act{display:inline-flex;align-items:center;padding:var(--space-xxs) 0;border:0;background:none;font-size:var(--font-size-sm);color:var(--color-route);text-decoration:underline;cursor:pointer}
-.act:disabled{color:var(--color-muted);cursor:default;text-decoration:none}
+.act{display:inline-flex;align-items:center;padding:var(--space-xxs) 0;border:0;background:none;font-size:var(--font-size-sm);color:var(--color-route);text-decoration:underline;cursor:pointer;white-space:nowrap} /* 링크마다 줄바꿈 금지(결과.md 3절 "카드 링크 한 줄") */.act:disabled{color:var(--color-muted);cursor:default;text-decoration:none}
 /* 카드 상태(D-052가 V로 넘긴 일) [제안]: 호버 = 회색 바탕, 선택 = 파란 테두리 + 번호 원 채움·선 굵게, 바꾼 곳 = 옅은 파랑 + "변경함" */
 [data-focus]{cursor:pointer}
 .tl [data-focus]:hover{background:var(--color-surface)}
@@ -254,7 +253,8 @@ const WAIT = {
     buttons: BTN_BACK }),
   limit: () => waitPage({ title: "루트를 만들지 못했어요", noSteps: true, places: [],
     box: `<div class="notice warn" role="alert"><p class="notice-head">한도</p><div class="notice-body"><p class="notice-title">오늘 준비한 추천을 모두 썼어요</p>
-      <p class="notice-detail">내일(한국 시간 자정 이후) 다시 시도해 주세요. 그동안 <a href="#">예시 루트 보기</a>로 결과 모양을 볼 수 있어요.</p></div></div>`,
+      <p class="notice-detail">내일(한국 시간 자정 이후) 다시 시도해 주세요.</p>
+      <p class="notice-detail"><button type="button" class="linklike" style="min-height:var(--size-touch)">예시 루트 보기</button></p></div></div>`,
     buttons: BTN_BACK }),
   bot: () => waitPage({ title: "루트를 만들지 못했어요", noSteps: true, places: [],
     box: `<div class="notice warn" role="alert"><p class="notice-head">확인 실패</p><div class="notice-body"><p class="notice-title">사람인지 확인하지 못했어요</p>
@@ -294,7 +294,7 @@ function timeline(places, o) {
       <div class="body"><div class="pname">${p.n}<small lang="ja">${p.l}</small></div>${tags(p, ch)}
         ${o.fallback ? `<p class="intro">${THEME_KO[p.theme]} · 시안용 기본 소개 문장</p>` : `<p class="intro">${p.intro}</p>${srcLink(p)}`}
         <div class="meta num">${p.arrive}–${p.depart} · 영업시간 미확인</div>
-        <div class="acts"><a class="act" href="#">구글 지도에서 열기</a>
+        <div class="acts"><a class="act" href="#">구글 지도<span class="sr">에서 열기(새 창)</span></a>
           <button type="button" class="act" ${o.replacing ? "disabled" : ""}>${o.replacing === p.id ? "바꾸는 중…" : "다른 곳으로 바꾸기"}</button></div>
       </div></li>`;
   });
@@ -320,7 +320,7 @@ function resultPage(o = {}) {
   return `<div class="res-page">${map}<section class="panel"><div class="panel-scroll">
       <a class="home" href="#">AI 여행 루트</a>
       <h2 class="route-head">루트 · ${places.length}곳 <span class="num">· ${START.time}–${end}</span></h2>
-      <p class="route-cond">12월 10일 (목) · 하루 · 난바 출발 · 관광지, 맛집</p>
+      <p class="route-cond">오사카 · 12월 10일 (목) · 하루 · 난바 출발 · 관광지, 맛집</p>
       ${notices}${timeline(places, o)}
       <p class="sources">장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도. 지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 주로 가까운 역 위치(<a href="#">© OpenStreetMap contributors</a>)로 어림한 값이라 "추정"으로 표시해요.</p>
     </div>

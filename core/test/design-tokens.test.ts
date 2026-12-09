@@ -30,6 +30,13 @@ describe("design tokens", () => {
     expect(contrastRatio("#767676", "#ffffff")).toBeCloseTo(4.54, 2);
   });
 
+  it("D-059 새 토큰 3개: 입력·선택 테두리는 흰 바탕·surface 위 3:1(WCAG 1.4.11)", () => {
+    const v = cssVars();
+    expect([v["--color-line-input"], v["--font-size-display"], v["--size-col"]]).toEqual(["#848f9b", "28px", "640px"]);
+    expect(contrastRatio(color.lineInput, color.bg)).toBeGreaterThanOrEqual(3);
+    expect(contrastRatio(color.lineInput, color.surface)).toBeGreaterThanOrEqual(3);
+  });
+
   it.each(TEXT_PAIRS)("text $text on $bg ($use) meets WCAG AA 4.5:1", ({ text, bg }) => {
     expect(contrastRatio(color[text], color[bg])).toBeGreaterThanOrEqual(4.5);
   });

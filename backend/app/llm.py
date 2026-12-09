@@ -126,6 +126,8 @@ def build_user_prompt(candidates: Sequence[Candidate], req: RouteRequest) -> str
         "budget": req.budget, "companion": req.companion, "themes": req.themes,
         "lesser_known": req.lesser_known,
     }
+    if req.companion is None:  # 동행을 비워 보냄(메인페이지 입력 문장이 있을 때): 조건에서 빼 문장과 부딪히지 않게
+        del conditions["companion"]
     rows = [c.model_dump(exclude_none=True) for c in candidates]
     return (f"조건: {json.dumps(conditions, ensure_ascii=False)}\n"
             f"고를 개수: picks {lo}~{hi}곳, spares {SPARE_COUNT}곳\n"

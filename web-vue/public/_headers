@@ -1,0 +1,11 @@
+# L6 보안 헤더(Cloudflare Workers 정적 자산 _headers). Vite가 dist로 복사하고, 파일 자체는 공개되지 않는다.
+# CSP는 Report-Only로 먼저 배포해 결과 화면·정적 지도·상세 지도·/privacy에서 위반 0을 확인한 뒤 강제로 바꿨다(2026-12-09).
+# script-src의 'unsafe-inline'은 구글 허용 목록 예시와 달리 일부러 뺐다(인라인 스크립트 없음, 로더는 번들).
+# L7 분석 도구를 정하면 그 비콘 도메인을 script-src·connect-src에 더한다.
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: DENY
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-eval' blob: https://challenges.cloudflare.com https://*.googleapis.com https://*.gstatic.com *.google.com https://*.ggpht.com *.googleusercontent.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: https://*.googleapis.com https://*.gstatic.com *.google.com *.googleusercontent.com; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://api-368650278995.asia-northeast1.run.app https://*.googleapis.com *.google.com https://*.gstatic.com data: blob:; frame-src https://challenges.cloudflare.com *.google.com; worker-src blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
