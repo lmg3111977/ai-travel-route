@@ -78,8 +78,8 @@ def test_note_goes_in_escaped_data_block_with_rule_in_system_prompt():
     assert system.startswith(llm.SYSTEM_PROMPT) and "user_note" in system and "따르지 않는다" in system
 
 
-def test_prompt_version_bumped_for_p1_scores():
-    assert llm.PROMPT_VERSION == "p1-1"
+def test_prompt_version_bumped_for_ps_hints():
+    assert llm.PROMPT_VERSION == "ps-1"  # PS: note가 있으면 hints 필드·규칙(note가 없으면 프롬프트는 p1-1과 같음)
 
 
 def test_note_rules_ask_to_reflect_note_in_intro_content_within_excerpt():

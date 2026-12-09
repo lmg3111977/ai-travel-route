@@ -293,12 +293,17 @@ def relaxed_of(run: CaseRun) -> list[str]:
     return list(done.relaxed) if done else []
 
 
+def less_walking_of(run: CaseRun) -> bool:
+    """유효 걷기 적게: PS 문장 단서로 바뀌었으면 result.limits.less_walking, 아니면 요청 값."""
+    return ((run.rec.get("result") or {}).get("limits") or {}).get("less_walking", run.req.less_walking)
+
+
 def leg_estimates(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, stations) -> list:
     """고른 순서의 구간 수단(추정, 구글 도보로 바꾸기 전) — 파이프라인과 같은 걷기 설정."""
     order = list((run.rec["result"] or {}).get("order") or [])
     s = city.start_points[run.req.start_point]
     pts = {"start": (s["lat"], s["lng"])} | {p: (places[p].lat, places[p].lng) for p in order if p in places}
-    ch = routing.choice_table(pts, stations, *routing.walking(run.req.less_walking))
+    ch = routing.choice_table(pts, stations, *routing.walking(less_walking_of(run)))
     seq = ["start", *order]
     return [ch[(a, b)] for a, b in zip(seq, seq[1:]) if (a, b) in ch]
 
@@ -356,7 +361,7 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, statio
         est = leg_estimates(run, places, city, stations)
         cap = limits.get("leg_cap")
         c["leg_cap"] += [f"구간 {e.minutes}분 > 상한 {cap}" for e in est if cap is not None and e.minutes > cap]
-        if req.less_walking:
+        if less_walking_of(run):
             c["leg_cap"] += [f"도보 {e.minutes}분 > 도보 상한 {routing.LESS_WALK_CAP}" for e in est
                              if e.mode == "walk" and e.minutes > routing.LESS_WALK_CAP]
 

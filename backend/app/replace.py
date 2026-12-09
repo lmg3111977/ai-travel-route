@@ -8,6 +8,7 @@
   영업 확인은 하지 않는다(D-068: 구글 Places 호출 0, 폐업 신고 장소만 매일 작업이 확인).
 - P2: 추천 때 쓴 반경·한 번 이동 상한(rec_log result.limits, 완화 포함)과 그 단계의 λ·걷기 적게를 그대로 쓴다.
   상한을 넘는 구간이 생기는 후보는 고르지 않고, 모두 넘으면 409. limits가 없는 옛 rec은 그 단계 반경·상한 없음(P2 전과 같음).
+  PS: 입력 문장 단서로 바뀐 유효 범위·걷기 적게(limits.range·limits.less_walking)가 있으면 요청 조건 대신 그 값을 쓴다.
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
@@ -53,8 +54,9 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     limits = result.get("limits")
     radius = limits["radius_m"] if limits else recommend.radius_of(cond)
     leg_cap = limits["leg_cap"] if limits else None
-    stage = recommend.RANGES[cond.range]
-    walk_weight, walk_cap = routing.walking(cond.less_walking)
+    # PS: 문장 단서로 컨트롤과 달라진 유효 범위·걷기 적게가 limits에 있으면 그것(없으면 요청 조건 그대로)
+    stage = recommend.RANGES[(limits or {}).get("range", cond.range)]
+    walk_weight, walk_cap = routing.walking((limits or {}).get("less_walking", cond.less_walking))
 
     theme = rows[req.replace_id].theme
     blocked = set(req.kept_ids) | set(req.exclude_ids)
