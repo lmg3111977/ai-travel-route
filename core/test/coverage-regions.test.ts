@@ -17,7 +17,8 @@ describe("추천 범위 권역 목록", () => {
   });
 
   it("요약: 간사이를 앞에, 개수는 포함 값으로 셈", () => {
-    expect(coverageSummary()).toBe("추천 범위: 간사이 등 8개 권역");
+    expect(coverageSummary()).toBe("추천 범위: 간사이"); // 기본: 장소 데이터가 있는 간사이만(민규 2026-12-09)
+    expect(coverageSummary(COVERAGE_REGIONS.map((r) => ({ ...r, included: true })))).toBe("추천 범위: 간사이 등 8개 권역");
     expect(coverageSummary(only("kansai"))).toBe("추천 범위: 간사이");
     expect(coverageSummary(only("kanto", "kyushu"))).toBe("추천 범위: 간토 등 2개 권역");
     expect(coverageSummary(only())).toBe("추천 범위: 준비 중");
@@ -27,7 +28,8 @@ describe("추천 범위 권역 목록", () => {
     expect(coverageDetail(only("kansai", "kanto"))).toBe(
       "추천 범위: 간토, 간사이. 범위 밖: 홋카이도, 도호쿠, 주부, 주고쿠·시코쿠, 규슈, 오키나와.",
     );
-    expect(coverageDetail()).not.toContain("범위 밖");
+    expect(coverageDetail()).toBe("추천 범위: 간사이. 범위 밖: 홋카이도, 도호쿠, 간토, 주부, 주고쿠·시코쿠, 규슈, 오키나와.");
+    expect(coverageDetail(COVERAGE_REGIONS.map((r) => ({ ...r, included: true })))).not.toContain("범위 밖");
     expect(coverageDetail(only())).toBe("추천 범위가 아직 없어요.");
   });
 });

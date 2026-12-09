@@ -1246,13 +1246,18 @@ it("추천 범위 지도: 권역 목록의 포함 값을 바꾸면 칠한 곳과
   const all = mount(CoverageMap);
   expect(all.findAll(".cov-region")).toHaveLength(8);
   expect(all.findAll(".cov-region").every((p) => (p.attributes("d") ?? "").startsWith("M"))).toBe(true); // 모든 권역에 그림이 있음
-  expect(painted(all)).toHaveLength(8);
-  expect(all.find("summary").text()).toContain("추천 범위: 간사이 등 8개 권역");
-  const one = mount(CoverageMap, { props: { regions: COVERAGE_REGIONS.map((r) => ({ ...r, included: r.id === "kansai" })) } });
-  expect(painted(one)).toEqual(["kansai"]);
-  expect(one.find("summary").text()).toContain("추천 범위: 간사이");
-  expect(one.get("[data-testid=coverage-detail]").text()).toContain("범위 밖: 홋카이도");
-  expect(one.get("svg").attributes("aria-labelledby")).toBe("cov-detail"); // 그림은 글과 같은 내용으로 읽힘
+  // 기본: 장소 데이터가 있는 간사이만 칠함(민규 2026-12-09 "간사이만 칠하기")
+  expect(painted(all)).toEqual(["kansai"]);
+  expect(all.find("summary").text()).toContain("추천 범위: 간사이");
+  expect(all.find("summary").text()).not.toContain("권역");
+  expect(all.get("[data-testid=coverage-detail]").text()).toContain("추천 범위: 간사이. 범위 밖: 홋카이도");
+  expect(all.get(".cov-legend").text()).toContain("점선 = 범위 밖");
+  for (const city of ["교토", "나라", "고베", "오사카"]) expect(all.text()).not.toContain(city); // D-072 ①
+  expect(all.get("svg").attributes("aria-labelledby")).toBe("cov-detail"); // 그림은 글과 같은 내용으로 읽힘
+  const one = mount(CoverageMap, { props: { regions: COVERAGE_REGIONS.map((r) => ({ ...r, included: true })) } });
+  expect(painted(one)).toHaveLength(8);
+  expect(one.find("summary").text()).toContain("추천 범위: 간사이 등 8개 권역");
+  expect(one.get(".cov-legend").text()).not.toContain("점선");
   all.unmount(); one.unmount();
 });
 
