@@ -66,6 +66,34 @@ describe("applyReplace (R2b 바꾸기)", () => {
   });
 });
 
+describe("applyReplace P4 (start · 휴무 띠)", () => {
+  const sp = { code: "umeda", name_ko: "우메다", lat: 34.7025, lng: 135.4959 };
+  const s0 = [{ type: "accepted", rec_id: "r1" }, place("a"), place("b"),
+    { type: "route", order: ["a", "b"], legs: [leg("start", "a"), leg("a", "b")], start: sp },
+    { type: "done", rec_id: "r1", fallback: false,
+      must_visit_closed: [{ id: "a", name_ko: "a", weekday: 7 }, { id: "b", name_ko: "b", weekday: 2 }] }] as RouteEvent[];
+  const s = s0.reduce(reduceRoute, initialRouteState());
+  const resp = (route: Partial<ReplaceResponse["route"]>, replaced_id = "a"): ReplaceResponse => ({
+    rec_id: "r1", replaced_id, place: place("d"), intro: { type: "intro", id: "d", text: "d", basis: "template", attribution: null },
+    route: { type: "route", order: ["d", "b"], legs: [leg("start", "d"), leg("d", "b")], ...route },
+  });
+
+  it("바꾼 장소가 휴무였으면 그 줄만 띠에서 지운다(다른 휴무는 남음)", () => {
+    expect(applyReplace(s, resp({})).mustVisitClosed).toEqual([{ id: "b", name_ko: "b", weekday: 2 }]);
+  });
+  it("휴무가 아닌 장소를 바꾸면 띠는 그대로, 마지막 휴무를 바꾸면 비어 띠가 사라진다", () => {
+    const one = { ...s, mustVisitClosed: [{ id: "b", name_ko: "b", weekday: 2 }] };
+    expect(applyReplace(one, resp({}, "a")).mustVisitClosed).toHaveLength(1);
+    expect(applyReplace(one, resp({ order: ["a", "d"] }, "b")).mustVisitClosed).toEqual([]);
+  });
+  it("응답에 start가 없으면 지금 출발점을 유지하고, 있으면 따르고, null이면 지운다", () => {
+    expect(applyReplace(s, resp({})).start).toEqual(sp);
+    const other = { code: "namba", name_ko: "난바", lat: 1, lng: 2 };
+    expect(applyReplace(s, resp({ start: other })).start).toEqual(other);
+    expect(applyReplace(s, resp({ start: null })).start).toBeNull();
+  });
+});
+
 describe("replaceRoute", () => {
   it("posts JSON to /api/routes/replace and returns the body", async () => {
     let seen: { url: string; init: RequestInit } | undefined;
