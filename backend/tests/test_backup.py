@@ -36,9 +36,19 @@ def toc(data_tables, extra_tables=()):
 GOOD_TOC = toc({"city", "place", "place_text", "station", "schema_migrations"}, backup.EXCLUDED_DATA)
 
 
+def data_sql(place_rows=3):
+    """pg_restore --data-only --file=- 출력 모양(COPY ... FROM stdin; 행들, 끝 줄은 역슬래시+점)."""
+    rows = "".join(f"pl_{i:03d}\tosaka\n" for i in range(place_rows))
+    return ("--\n-- PostgreSQL database dump\n--\n"
+            "COPY public.city (id, name) FROM stdin;\nosaka\t大阪\n\\.\n\n"
+            f"COPY public.place (id, city_id) FROM stdin;\n{rows}\\.\n")
+
+
 class Fake:
-    def __init__(self, listing=GOOD_TOC, dump_rc=0, dump_bytes=b"PGDMP-fake", upload_error=None):
+    def __init__(self, listing=GOOD_TOC, dump_rc=0, dump_bytes=b"PGDMP-fake", upload_error=None, sql=None,
+                 data_rc=0):
         self.listing, self.dump_rc, self.dump_bytes, self.upload_error = listing, dump_rc, dump_bytes, upload_error
+        self.sql, self.data_rc = data_sql() if sql is None else sql, data_rc
         self.dump_args = None
         self.uploads = []
 
@@ -49,8 +59,12 @@ class Fake:
             if self.dump_rc == 0:
                 Path(out).write_bytes(self.dump_bytes)
             return backup.Result(self.dump_rc, "", f"pg_dump: error: connection to {DB_URL} failed" if self.dump_rc else "")
-        assert args[0] == "pg_restore" and args[1] == "--list"
-        return backup.Result(0, self.listing, "")
+        assert args[0] == "pg_restore"
+        if args[1] == "--list":
+            return backup.Result(0, self.listing, "")
+        assert args[1:3] == ["--data-only", "--file=-"]
+        return backup.Result(self.data_rc, self.sql if self.data_rc == 0 else "", "pg_restore: error: could not read"
+                             if self.data_rc else "")
 
     def upload(self, path, bucket, name):
         if self.upload_error:
@@ -104,6 +118,7 @@ def test_success_uploads_once_and_logs_summary(capsys):
     assert last["bytes"] == len(b"PGDMP-fake")
     assert last["tables"] == 5 + 5  # TABLE 줄 수(구조 포함 10표)
     assert last["data_tables"] == 5
+    assert last["place_rows"] == 3
     assert DB_URL not in out and "s3cretPw!" not in out
 
 
@@ -130,11 +145,58 @@ def test_pg_dump_failure_blocks_upload_and_hides_db_url(capsys):
     assert DB_URL not in out and "s3cretPw!" not in out and "[REDACTED]" in out
 
 
+def test_libpq_error_hides_host_user_and_decoded_password(capsys):
+    """libpq 오류는 postgres:// 없이 호스트·사용자를 따옴표로 낸다."""
+    url = "postgresql://postgres.abc:p%40ss%2Fword@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres"
+    stderr = ('pg_dump: error: connection to server at "aws-0-ap-northeast-1.pooler.supabase.com" (1.2.3.4), port 5432 '
+              'failed: FATAL: password authentication failed for user "postgres.abc" (tried p@ss/word)')
+
+    class F(Fake):
+        def run(self, args, timeout):
+            return backup.Result(1, "", stderr)
+
+    code, out, logs = run_main(F(), capsys, env={"DATABASE_URL": url, "BACKUP_BUCKET": BUCKET})
+    assert code == 1 and logs[-1]["reason"] == "pg_dump_failed"
+    for s in ("pooler.supabase.com", "postgres.abc", "p@ss/word", "p%40ss"):
+        assert s not in out
+
+
+def test_malformed_database_url_still_logs_json(capsys):
+    code, out, logs = run_main(Fake(dump_rc=1), capsys,
+                               env={"DATABASE_URL": "postgresql://u:pa[ss@host/db", "BACKUP_BUCKET": BUCKET})
+    assert code == 1 and logs and logs[-1]["severity"] == "ERROR"
+    assert "pa[ss" not in out
+
+
+@pytest.mark.parametrize("fake,reason", [
+    (lambda: Fake(sql=data_sql(place_rows=0)), "place_rows_empty"),
+    (lambda: Fake(sql="COPY public.city (id) FROM stdin;\nosaka\n\\.\n"), "place_rows_empty"),
+    (lambda: Fake(data_rc=1), "pg_restore_data_failed"),
+])
+def test_unreadable_or_empty_place_data_blocks_upload(capsys, fake, reason):
+    f = fake()
+    code, _, logs = run_main(f, capsys)
+    assert code == 1 and f.uploads == []
+    assert logs[-1]["reason"] == reason
+
+
+def test_count_copy_rows():
+    assert backup.count_copy_rows(data_sql(place_rows=7), "place") == 7
+    assert backup.count_copy_rows(data_sql(place_rows=7), "city") == 1
+    assert backup.count_copy_rows(data_sql(), "station") == 0
+
+
 def test_empty_dump_blocks_upload(capsys):
     fake = Fake(dump_bytes=b"")
     code, _, logs = run_main(fake, capsys)
     assert code == 1 and fake.uploads == []
     assert logs[-1]["reason"] == "dump_empty"
+
+
+def test_existing_object_has_its_own_reason(capsys):
+    fake = Fake(upload_error=backup.BackupError("object_exists", "412"))
+    code, _, logs = run_main(fake, capsys)
+    assert code == 1 and logs[-1]["reason"] == "object_exists"
 
 
 def test_upload_error_exits_1_without_secret(capsys):

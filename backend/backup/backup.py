@@ -5,11 +5,13 @@
 
 - 옵션은 손으로 뜨던 것과 같다(INDEX "백업 다시 뜸"): -Fc --no-owner --no-privileges -n public.
   EXCLUDED_DATA 표는 구조만(개인정보·구글 유래 좌표, D-051·방침 2절 "백업에 넣지 않음").
-- 올리기 전에 pg_restore --list로 열어 보고, 데이터가 든 표에 제외 표가 없고 place가 있어야 올린다.
+- 올리기 전에 pg_restore --list로 열어 보고, 데이터가 든 표에 제외 표가 없고 place가 있어야 올린다. 이어서
+  pg_restore --data-only로 데이터 블록을 끝까지 읽어(DB 없이) 깨진 덤프를 걸러 내고, place 행이 1개 이상이어야 올린다.
 - 파일 이름은 public_YYYYMMDD.dump(UTC 날짜). 이미 있으면 덮어쓰지 않고 실패한다(if_generation_match=0, 실행 계정도
   objectCreator라 덮어쓰기·삭제 권한 없음). 30일 보관은 버킷 수명 주기 규칙이 지운다(코드는 지우지 않음).
 - 로그는 표준 출력에 JSON 한 줄(Cloud Logging 형식, ERROR는 Error Reporting 형식). 이미지에 app 패키지가 없어
   backend/app/logs.py와 같은 형식·가림 규칙(DB 주소·비밀번호·postgres 주소 모양 → [REDACTED])을 여기 따로 둔다.
+  libpq 오류는 주소 없이 호스트·사용자만 내므로 그 둘(과 디코딩한 비밀번호)도 가린다.
 """
 import json
 import os
@@ -20,12 +22,13 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 EXCLUDED_DATA = ("rec_log", "rate_limit", "place_geo_cache", "mymaps_row", "feedback")
 REQUIRED_DATA = "place"
 DUMP_TIMEOUT_S = 600
 LIST_TIMEOUT_S = 60
+DATA_READ_TIMEOUT_S = 300
 UPLOAD_TIMEOUT_S = 120
 
 ERROR_EVENT_TYPE = "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent"
@@ -52,9 +55,15 @@ class Logger:
     def __init__(self, env) -> None:
         url = (env.get("DATABASE_URL") or "").strip()
         secrets = [url] if url else []
-        if url and (pw := urlparse(url).password):
-            secrets.append(pw)
-        self.secrets = sorted(secrets, key=len, reverse=True)
+        try:
+            u = urlparse(url)
+            parts = [u.password, u.hostname, u.username]
+        except ValueError:  # 인코딩 안 된 [ ] 등: 주소 전체와 postgres:// 모양 가림만 남는다
+            parts = []
+        for part in parts:
+            if part:
+                secrets += [part, unquote(part)]
+        self.secrets = sorted(set(secrets), key=len, reverse=True)
         self.service = env.get("CLOUD_RUN_JOB") or "db-backup"
 
     def scrub(self, text: str) -> str:
@@ -110,17 +119,36 @@ def inspect_listing(listing: str) -> tuple[int, list[str]]:
     return tables, sorted(data)
 
 
+def count_copy_rows(sql: str, table: str) -> int:
+    """pg_restore --data-only 출력에서 public.<table> COPY 블록의 행 수."""
+    head = f"COPY public.{table} "
+    rows, inside = 0, False
+    for line in sql.splitlines():
+        if inside:
+            if line == "\\.":
+                return rows
+            rows += 1
+        elif line.startswith(head) and line.endswith("FROM stdin;"):
+            inside = True
+    return rows
+
+
 def default_run(args: list[str], timeout: int) -> Result:
     p = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
     return Result(p.returncode, p.stdout, p.stderr)
 
 
 def default_upload(path: str, bucket: str, name: str) -> None:
-    from google.cloud import storage  # 이미지에만 설치(백엔드 테스트 환경에는 없음)
+    from google.api_core.exceptions import PreconditionFailed  # 이미지에만 설치(백엔드 테스트 환경에는 없음)
+    from google.cloud import storage
 
     blob = storage.Client().bucket(bucket).blob(name)
-    blob.upload_from_filename(path, content_type="application/octet-stream", timeout=UPLOAD_TIMEOUT_S,
-                              if_generation_match=0)  # 같은 이름이 있으면 412(덮어쓰지 않음)
+    try:
+        blob.upload_from_filename(path, content_type="application/octet-stream", timeout=UPLOAD_TIMEOUT_S,
+                                  if_generation_match=0)  # 같은 이름이 있으면 412(덮어쓰지 않음)
+    except PreconditionFailed as e:
+        # 같은 날 이미 올렸거나, 업로드 응답을 잃은 뒤 재시도가 412를 받은 경우(파일은 있을 수 있음)
+        raise BackupError("object_exists", f"gs://{bucket}/{name} 이미 있음 — gcloud storage ls로 확인") from e
 
 
 def run_backup(env, now: datetime, run, upload, log: Logger) -> None:
@@ -141,12 +169,20 @@ def run_backup(env, now: datetime, run, upload, log: Logger) -> None:
         if lr.returncode != 0:
             raise BackupError("pg_restore_list_failed", lr.stderr.strip()[-2000:])
         tables, data = inspect_listing(lr.stdout)
+        dr = run(["pg_restore", "--data-only", "--file=-", path], DATA_READ_TIMEOUT_S)
+        if dr.returncode != 0:
+            raise BackupError("pg_restore_data_failed", dr.stderr.strip()[-2000:])
+        place_rows = count_copy_rows(dr.stdout, REQUIRED_DATA)
+        if place_rows == 0:
+            raise BackupError("place_rows_empty")
         try:
             upload(path, bucket, name)
+        except BackupError:
+            raise
         except Exception as e:  # noqa: BLE001 — 어떤 실패든 종료 1과 로그 한 줄로
             raise BackupError("upload_failed", f"{type(e).__name__}: {e}"[-2000:]) from e
     log.log("INFO", "backup_uploaded", object=f"gs://{bucket}/{name}", bytes=size, tables=tables,
-            data_tables=len(data), data_table_names=data)
+            data_tables=len(data), data_table_names=data, place_rows=place_rows)
 
 
 def dry_run(env, now: datetime) -> None:

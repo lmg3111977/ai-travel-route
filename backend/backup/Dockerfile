@@ -1,6 +1,6 @@
 # 정기 DB 백업 Cloud Run Job 이미지(L3, D-063). 백엔드 api 이미지와 분리.
 # 운영 DB가 PostgreSQL 17이라 pg_dump·pg_restore도 17(공식 PGDG apt 저장소, postgresql.org/download/linux/debian 수동 설정 방법).
-# 빌드: gcloud builds submit backend/backup --tag asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backup:<태그> --project ai-travel-route-516913
+# 빌드(backend 폴더에서): gcloud builds submit backup --tag asia-northeast1-docker.pkg.dev/ai-travel-route-516913/web/backup:<태그> --project ai-travel-route-516913
 FROM python:3.11-slim
 
 RUN set -eux; \
