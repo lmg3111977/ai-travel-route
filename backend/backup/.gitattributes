@@ -1,0 +1,2 @@
+# Linux 이미지로 들어가는 파일(Dockerfile의 줄 이어 쓰기 \ 뒤에 CR이 붙으면 빌드가 깨짐): Windows 체크아웃에서도 LF 유지
+* text eol=lf
