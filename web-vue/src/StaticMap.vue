@@ -7,8 +7,13 @@ import {
   wheelFactor, zoomAt, type MapFocus, type Point, type StaticOverlay,
 } from "@ai-travel/core";
 
-const props = defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null }>();
-const emit = defineEmits<{ error: [] }>();
+// names: 장소 id → 이름(번호 핀 버튼 이름 "{n}번 {이름}"용)
+const props = withDefaults(defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null; names?: Record<string, string> }>(),
+  { names: () => ({}) });
+// pick: 장소 번호 핀을 눌렀다(마우스·터치·Enter·Space) — 화면이 카드를 누른 것과 같게 처리
+const emit = defineEmits<{ error: []; pick: [id: string] }>();
+// 번호 핀에서 시작한 누름은 지도 끌기·더블클릭 확대가 아니라 핀 누르기
+const onPin = (e: Event) => !!(e.target as Element).closest?.("[data-pin]");
 
 const frame = ref<HTMLElement>();
 const view = ref({ ...INITIAL_VIEW });
@@ -46,7 +51,7 @@ function local(e: { clientX: number; clientY: number }): Point {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 function onDown(e: PointerEvent) {
-  if (e.button !== 0) return; // 마우스 왼쪽·터치·펜 접촉만
+  if (e.button !== 0 || onPin(e)) return; // 마우스 왼쪽·터치·펜 접촉만, 핀 위는 끌지 않음(포인터를 잡으면 click이 핀에 안 감)
   frame.value!.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, local(e));
 }
@@ -67,8 +72,19 @@ function onWheel(e: WheelEvent) {
   setView(zoomAt(view.value, wheelFactor(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY), p.x, p.y)); // 1 = 줄 단위(Firefox)
 }
 function onDbl(e: MouseEvent) {
+  if (onPin(e)) return;
   const p = local(e);
   setView(zoomAt(view.value, 2, p.x, p.y));
+}
+// 확대 중에 Tab으로 틀 밖 번호에 초점이 가면 브라우저가 틀(overflow: hidden)을 스크롤해 그림이 어긋난다 →
+// 스크롤은 늘 0으로 되돌리고, 그 번호가 틀 밖이면 전체 보기로 돌아가 초점 고리가 보이게 한다
+function unscroll() { frame.value!.scrollTop = 0; frame.value!.scrollLeft = 0; }
+function onPinFocus(e: FocusEvent) {
+  unscroll();
+  const pin = e.currentTarget as Element;
+  if (!pin.matches(":focus-visible")) return; // 마우스로 누른 초점은 보던 확대·위치를 그대로 둔다
+  const f = frame.value!.getBoundingClientRect(), p = pin.getBoundingClientRect();
+  if (p.left < f.left || p.right > f.right || p.top < f.top || p.bottom > f.bottom) setView({ ...INITIAL_VIEW }, true);
 }
 function step(factor: number) { // +/− 버튼: 틀 가운데 기준
   const r = frame.value!.getBoundingClientRect();
@@ -78,22 +94,35 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
 
 <template>
   <div ref="frame" class="static-map" data-testid="static-map-frame" @pointerdown="onDown" @pointermove="onMove"
-       @pointerup="onUp" @pointercancel="onUp" @wheel.prevent="onWheel" @dblclick="onDbl">
+       @pointerup="onUp" @pointercancel="onUp" @wheel.prevent="onWheel" @dblclick="onDbl" @scroll="unscroll">
     <div class="static-layer" :class="{ anim }" :style="layerStyle">
       <img data-testid="static-map" :src="src" :alt="alt" draggable="false" @error="emit('error')">
-      <svg :viewBox="`0 0 ${STATIC_SIZE} ${STATIC_SIZE}`" aria-hidden="true">
-        <polyline v-for="l in overlay.lines" :key="l.to" data-testid="static-line" :data-to="l.to"
-                  :points="l.points.map((p) => `${p.x},${p.y}`).join(' ')" fill="none"
-                  :stroke="l.dashed ? TRANSIT_COLOR : WALK_COLOR" :stroke-width="(focus?.kind === 'leg' && lit(l.to) ? 7 : 5) * u"
-                  :stroke-dasharray="l.dashed ? `${9 * u} ${6 * u}` : undefined" stroke-linecap="round" stroke-linejoin="round"
-                  :opacity="lit(l.to) ? 0.9 : 0.2" />
-        <!-- 노선도형(V6): 정거장 = 흰 원 + 파란 테두리·파란 번호(고른 장소는 채움), 출발 = 검은 사각 "출발" -->
-        <g v-for="p in pins" :key="p.id" data-testid="static-pin">
-          <rect v-if="p.start" :x="p.x - 17 * u" :y="p.y - 12 * u" :width="34 * u" :height="24 * u" :rx="5 * u" :fill="START_COLOR" />
-          <circle v-else :cx="p.x" :cy="p.y" :r="12 * u" :fill="picked(p.id) ? WALK_COLOR : color.bg" :stroke="WALK_COLOR" :stroke-width="3 * u" />
-          <text :x="p.x" :y="p.y" :font-size="(p.start ? 11 : 13) * u" :fill="p.start || picked(p.id) ? color.onDark : WALK_COLOR"
-                font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
+      <svg :viewBox="`0 0 ${STATIC_SIZE} ${STATIC_SIZE}`">
+        <g aria-hidden="true">
+          <polyline v-for="l in overlay.lines" :key="l.to" data-testid="static-line" :data-to="l.to"
+                    :points="l.points.map((p) => `${p.x},${p.y}`).join(' ')" fill="none"
+                    :stroke="l.dashed ? TRANSIT_COLOR : WALK_COLOR" :stroke-width="(focus?.kind === 'leg' && lit(l.to) ? 7 : 5) * u"
+                    :stroke-dasharray="l.dashed ? `${9 * u} ${6 * u}` : undefined" stroke-linecap="round" stroke-linejoin="round"
+                    :opacity="lit(l.to) ? 0.9 : 0.2" />
         </g>
+        <!-- 노선도형(V6): 정거장 = 흰 원 + 파란 테두리·파란 번호(고른 장소는 채움), 출발 = 검은 사각 "출발".
+             장소 번호는 버튼: 누르거나 Enter·Space면 그 카드를 고른 것과 같다(44px 투명 누름 영역, 초점은 검은 고리) -->
+        <template v-for="p in pins" :key="p.id">
+          <g v-if="p.start" data-testid="static-pin" aria-hidden="true">
+            <rect :x="p.x - 17 * u" :y="p.y - 12 * u" :width="34 * u" :height="24 * u" :rx="5 * u" :fill="START_COLOR" />
+            <text :x="p.x" :y="p.y" :font-size="11 * u" :fill="color.onDark"
+                  font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
+          </g>
+          <g v-else data-testid="static-pin" data-pin class="pin-btn" role="button" tabindex="0"
+             :aria-label="`${p.label}번 ${names[p.id] ?? ''}`.trim()" :aria-pressed="picked(p.id)"
+             @focus="onPinFocus" @click="emit('pick', p.id)" @keydown.enter.prevent="emit('pick', p.id)" @keydown.space.prevent="emit('pick', p.id)">
+            <circle class="pin-hit" :cx="p.x" :cy="p.y" :r="22 * u" fill="transparent" />
+            <circle class="pin-ring" :cx="p.x" :cy="p.y" :r="17 * u" fill="none" :stroke="color.ink" :stroke-width="3 * u" />
+            <circle :cx="p.x" :cy="p.y" :r="12 * u" :fill="picked(p.id) ? WALK_COLOR : color.bg" :stroke="WALK_COLOR" :stroke-width="3 * u" />
+            <text :x="p.x" :y="p.y" :font-size="13 * u" :fill="picked(p.id) ? color.onDark : WALK_COLOR"
+                  font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
+          </g>
+        </template>
       </svg>
     </div>
   </div>

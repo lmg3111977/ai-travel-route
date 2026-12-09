@@ -4,16 +4,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { nextTick } from "vue";
+import { createMapRenderer } from "@ai-travel/core";
 import App from "../src/App.vue";
 import StaticMap from "../src/StaticMap.vue";
 
 // 상세 지도(Maps JS)는 가짜 렌더러로 바꾼다. 나머지 core 함수는 진짜를 쓴다.
-const maps = vi.hoisted(() => ({ onAuthFailure: undefined as (() => void) | undefined }));
+// draws = 결과를 처음부터 다시 그린 횟수(clear 호출), onPick = 상세 지도 번호 핀을 눌렀을 때 부를 함수
+const maps = vi.hoisted(() => ({
+  onAuthFailure: undefined as (() => void) | undefined, onPick: undefined as ((id: string) => void) | undefined, draws: 0,
+}));
 vi.mock("@ai-travel/core", async (orig) => ({
   ...(await orig<typeof import("@ai-travel/core")>()),
-  createMapRenderer: vi.fn(async (_el: HTMLElement, opts: { onAuthFailure?: () => void }) => {
+  createMapRenderer: vi.fn(async (_el: HTMLElement, opts: { onAuthFailure?: () => void; onPick?: (id: string) => void }) => {
     maps.onAuthFailure = opts.onAuthFailure;
-    return { addPlace() {}, removePlace() {}, showRoute() {}, focus() {}, resetView() {}, clear() {} };
+    maps.onPick = opts.onPick;
+    return { addPlace() {}, removePlace() {}, showRoute() {}, focus() {}, resetView() {}, clear() { maps.draws++; } };
   }),
 }));
 
@@ -449,20 +455,117 @@ it.each([
   err.mockRestore();
 });
 
+// 지도 칸 전환 버튼 하나가 글만 바꾼다: 기본 지도(정적 이미지)일 때 [상세 지도 보기], 상세 지도일 때 [기본 지도 보기]
+const toggle = (w: VueWrapper) => w.get('[data-testid="map-toggle"]');
+const staticShown = (w: VueWrapper) => w.get('[data-testid="static-wrap"]').isVisible();
+
 it("상세 지도를 연 뒤 구글 인증 실패가 오면 정적 지도와 [상세 지도 보기]로 돌아가고 안내가 보인다", async () => {
   vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
   vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
   await submitAndWait(await ready());
 
-  await wrapper.get('[data-testid="live-map"]').trigger("click");
+  await toggle(wrapper!).trigger("click");
   await vi.waitFor(() => expect(maps.onAuthFailure).toBeDefined());
-  await vi.waitFor(() => expect(wrapper!.find('[data-testid="live-map"]').exists()).toBe(false)); // 상세 지도가 열림
-  expect(wrapper.findComponent(StaticMap).exists()).toBe(false);
+  await vi.waitFor(() => expect(toggle(wrapper!).text()).toBe("기본 지도 보기")); // 상세 지도가 열림
+  expect(staticShown(wrapper!)).toBe(false);
 
   maps.onAuthFailure!(); // 구글이 로드가 끝난 뒤 gm_authFailure를 알리는 경우
-  await vi.waitFor(() => expect(wrapper!.find('[data-testid="live-map"]').exists()).toBe(true));
-  expect(wrapper.findComponent(StaticMap).exists()).toBe(true);
-  expect(wrapper.get('[data-testid="map-note"]').text()).toBe("구글 지도 인증 실패(키·허용 주소 확인)");
+  await vi.waitFor(() => expect(toggle(wrapper!).text()).toBe("상세 지도 보기"));
+  expect(staticShown(wrapper!)).toBe(true);
+  expect(wrapper!.get('[data-testid="map-note"]').text()).toBe("구글 지도 인증 실패(키·허용 주소 확인)");
+});
+
+it("항목1: 상세↔기본 지도를 3번 오가도 Maps JS는 한 번만 만들고, 결과를 다시 그리지 않으며, 기본 지도 이미지는 같은 요소·주소로 남는다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+  vi.mocked(createMapRenderer).mockClear();
+  maps.draws = 0;
+  const w = await ready();
+  await submitAndWait(w);
+  const img = w.get('[data-testid="static-map"]').element;
+  const src = img.getAttribute("src");
+  const btn = toggle(w).element;
+  expect(toggle(w).text()).toBe("상세 지도 보기");
+
+  for (let i = 0; i < 3; i++) {
+    await toggle(w).trigger("click");
+    await vi.waitFor(() => expect(toggle(w).text()).toBe("기본 지도 보기"));
+    expect(staticShown(w)).toBe(false);
+    await toggle(w).trigger("click");
+    await vi.waitFor(() => expect(toggle(w).text()).toBe("상세 지도 보기"));
+    expect(staticShown(w)).toBe(true);
+  }
+  expect(createMapRenderer).toHaveBeenCalledTimes(1);
+  expect(maps.draws).toBe(1); // 같은 결과는 처음 열 때 한 번만 그림
+  expect(w.get('[data-testid="static-map"]').element).toBe(img); // 이미지 요소를 버리지 않아 다시 받지 않음
+  expect(img.getAttribute("src")).toBe(src);
+  expect(toggle(w).element).toBe(btn); // 같은 버튼이라 전환할 때 파동이 다시 돌지 않음
+});
+
+const pickOf = (w: VueWrapper, id: string) => w.get(`[data-place="${id}"]`).get('[data-testid="pick"]');
+
+it("항목2: 기본 지도의 번호를 누르거나 Enter·Space로 고르면 카드를 누른 것과 같고(다시 누르면 해제), 출발은 누를 수 없다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  const w = await ready();
+  await submitAndWait(w);
+  const pins = w.findAll('[data-testid="static-pin"][role="button"]');
+  expect(pins).toHaveLength(2); // 출발 제외
+  expect(pins.map((p) => p.attributes("aria-label"))).toEqual(["1번 도톤보리", "2번 구로몬 시장"]);
+  expect(pins[0].attributes("tabindex")).toBe("0");
+
+  await pins[1].trigger("click");
+  expect(pickOf(w, "pl_b").attributes("aria-pressed")).toBe("true");
+  expect(pins[1].attributes("aria-pressed")).toBe("true");
+  await pins[1].trigger("click");
+  expect(pickOf(w, "pl_b").attributes("aria-pressed")).toBe("false");
+
+  await pins[0].trigger("keydown", { key: "Enter" });
+  expect(pickOf(w, "pl_a").attributes("aria-pressed")).toBe("true");
+  await pins[1].trigger("keydown", { key: " " });
+  expect(pickOf(w, "pl_a").attributes("aria-pressed")).toBe("false");
+  expect(pickOf(w, "pl_b").attributes("aria-pressed")).toBe("true");
+});
+
+it("항목2: 상세 지도의 번호 핀을 누르면 그 카드가 골라진다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+  const w = await ready();
+  await submitAndWait(w);
+  await toggle(w).trigger("click");
+  await vi.waitFor(() => expect(toggle(w).text()).toBe("기본 지도 보기"));
+  maps.onPick!("pl_b");
+  await nextTick();
+  expect(pickOf(w, "pl_b").attributes("aria-pressed")).toBe("true");
+});
+
+it("항목3: 지도에서 고른 카드가 시간표 칸에 다 보이면 스크롤하지 않고, 잘려 있으면 잘린 만큼만 움직인다(카드를 눌렀을 땐 스크롤 없음)", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  const w = await ready();
+  await submitAndWait(w);
+  const box = w.get(".panel-scroll").element as HTMLElement;
+  const scrollBy = vi.fn();
+  box.scrollBy = scrollBy as typeof box.scrollBy;
+  const rect = (el: Element, top: number, bottom: number) =>
+    vi.spyOn(el, "getBoundingClientRect").mockReturnValue({ top, bottom } as DOMRect);
+  rect(box, 0, 400);
+  rect(w.get('[data-place="pl_a"]').element, 10, 100); // 다 보임
+  rect(w.get('[data-place="pl_b"]').element, 380, 500); // 아래로 잘림
+  const pins = w.findAll('[data-testid="static-pin"][role="button"]');
+
+  await pins[0].trigger("click");
+  await flushPromises();
+  expect(scrollBy).not.toHaveBeenCalled();
+
+  await pins[1].trigger("click");
+  await flushPromises();
+  expect(scrollBy).toHaveBeenCalledTimes(1);
+  expect(scrollBy.mock.calls[0][0]).toMatchObject({ top: 500 - (400 - 8) });
+
+  scrollBy.mockClear();
+  await pins[1].trigger("click"); // 고르기 해제는 스크롤 안 함
+  await pickOf(w, "pl_b").trigger("click"); // 카드에서 고르기도 스크롤 안 함
+  await flushPromises();
+  expect(scrollBy).not.toHaveBeenCalled();
 });
 
 // ── L7 의견(D-061): 별점(반 개 단위), 장소 신고, 첫 결과 뒤 묻기 창 ─────────────────
