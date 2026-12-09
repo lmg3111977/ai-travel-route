@@ -894,6 +894,31 @@ it("A24: 정적 지도 [+]·[−]는 확대 끝에 닿으면 비활성", async (
   } finally { m.unmount(); }
 });
 
+it("정적 지도가 숨어 크기가 0이 되어도 핀 크기는 마지막 정상 값을 유지하고, 다시 보이면 전과 같다", async () => {
+  let report: (w: number, h: number) => void = () => {};
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(cb: ResizeObserverCallback) {
+      report = (w, h) => cb([{ contentRect: { width: w, height: h } } as ResizeObserverEntry], this as never);
+    }
+    observe() {} disconnect() {} unobserve() {}
+  });
+  const overlay = { lines: [], pins: [{ id: "p1", label: "1", x: 100, y: 100, start: false }] } as never;
+  const m = mount(StaticMap, { attachTo: document.body, props: { src: "x.png", alt: "지도", overlay, focus: null } });
+  try {
+    const r = () => m.get('[data-testid="static-pin"] circle:not(.pin-hit):not(.pin-ring)').attributes("r");
+    report(320, 320);
+    await nextTick();
+    const before = r();
+    expect(Number.isFinite(Number(before))).toBe(true);
+    report(0, 0); // v-show로 숨김(display:none)
+    await nextTick();
+    expect(r()).toBe(before);
+    report(320, 320); // 다시 보임
+    await nextTick();
+    expect(r()).toBe(before);
+  } finally { m.unmount(); }
+});
+
 it("A7·A22: 바꾸기가 끝나면 초점은 바뀐 카드로, 바뀐 내용은 상태 알림으로", async () => {
   stubFetch({ replace: () => new Response(JSON.stringify(REPLACED), { status: 200 }) });
   const w = await ready();

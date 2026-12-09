@@ -40,7 +40,11 @@ const picked = (id: string) => props.focus?.kind === "place" && props.focus.id =
 
 let ro: ResizeObserver | undefined;
 onMounted(() => {
-  ro = new ResizeObserver(([e]) => { size.value = { w: e.contentRect.width, h: e.contentRect.height }; });
+  // 상세 지도로 바꿔 v-show로 숨으면 0×0이 온다: 그대로 쓰면 u가 무한대라 SVG 속성 오류 → 마지막 정상 크기 유지
+  ro = new ResizeObserver(([e]) => {
+    const { width: w, height: h } = e.contentRect;
+    if (w > 0 && h > 0) size.value = { w, h };
+  });
   ro.observe(frame.value!);
 });
 onBeforeUnmount(() => ro?.disconnect());
