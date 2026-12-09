@@ -34,7 +34,7 @@ def og(path):
     d = ImageDraw.Draw(im)
     d.rectangle([0, 0, W * S, 12 * S], fill=ROUTE)
     d.text((80 * S, 190 * S), "AI 여행 루트", font=font(84, 700), fill=INK)
-    d.text((80 * S, 310 * S), "오사카 하루 동선을", font=font(40, 500), fill=MUTED)
+    d.text((80 * S, 310 * S), "하루 동선을", font=font(40, 500), fill=MUTED)
     d.text((80 * S, 366 * S), "순서대로 짜 드려요", font=font(40, 500), fill=MUTED)
     # 오른쪽: 경로선 + 방문 순서 핀(테마 스티커 색)
     stops = [(760, 470, SIGHT), (880, 250, FOOD), (1000, 400, CAFE), (1100, 190, SIGHT)]
