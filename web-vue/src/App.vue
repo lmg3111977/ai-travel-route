@@ -518,7 +518,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 /* 결과 화면: 위는 스크롤, 아래 버튼 띠 고정(D-059 ④) */
 .layout.result .panel { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .layout.result .result { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.panel-scroll { flex: 1; overflow-y: auto; padding: var(--space-sm) var(--space-xl) var(--space-xl); min-height: 0; }
+.panel-scroll { flex: 1; position: relative; /* 안의 .sr(absolute)가 스크롤 칸에 잘리게 하는 위치 기준. 없으면 문서 전체가 스크롤됨(감사 A1) */ overflow-y: auto; padding: var(--space-sm) var(--space-xl) var(--space-xl); min-height: 0; }
 .actbar { flex: none; position: relative; z-index: 2; border-top: 1px solid var(--color-line); padding: var(--space-md) var(--space-xl); background: var(--color-bg); }
 .actbar .btns { margin: 0; }
 .actbar .turnstile { margin: 0 0 var(--space-sm); }
