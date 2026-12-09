@@ -28,6 +28,12 @@ describe("reduceRoute", () => {
     expect(s.phase).toBe("waiting");
   });
 
+  it("ignores a stage the screen no longer shows (D-068: old server's checking)", () => {
+    const s = run([{ type: "stage", name: "selecting" }, { type: "stage", name: "checking" }]);
+    expect(s.stage).toBe("selecting");
+    expect(STAGES).not.toContain("checking");
+  });
+
   it("drops removed places and remembers why", () => {
     const s = run([place("a"), place("b"), { type: "place_removed", id: "a", reason: "closed" }]);
     expect(s.places.map((p) => p.id)).toEqual(["b"]);

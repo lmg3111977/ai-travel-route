@@ -47,7 +47,7 @@ const GALLERY_MAP = "https://www.google.com/maps/d/viewer?mid=1EiQnB5tzN-QwCPq-X
       위치는 구글 장소 정보로 확인했고, 원본 지도의 핀 좌표는 30일 안에 지웁니다.</p>
 
     <h3>Google 지도</h3>
-    <p>지도, 도보 경로, 영업 여부 확인, "구글 지도에서 열기"는 Google Maps Platform을 씁니다. 지도 데이터 © Google.
+    <p>지도, 도보 경로, 신고된 장소의 영업 여부 확인, "구글 지도에서 열기"는 Google Maps Platform을 씁니다. 지도 데이터 © Google.
       <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">Google 지도 이용약관<span class="sr">(새 창)</span></a> ·
       <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google 개인정보처리방침<span class="sr">(새 창)</span></a>.
       전철 시간은 구글 대중교통 경로가 아니라 주로 아래 역 데이터로 어림한 "추정"입니다(가까운 역이 없으면 직선거리로 어림).</p>
