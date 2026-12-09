@@ -238,7 +238,7 @@ def test_timeout_while_writing_intros_keeps_ai_route():
             await asyncio.sleep(5)
             yield text[cut:]
     repo = FixtureRepository(FIXTURE)
-    ev = run(req(), services(ScoresThenHang(), repo=repo, llm_timeout_s=0.2))
+    ev = run(req(), services(ScoresThenHang(), repo=repo, llm_timeout_s=1.0))  # 탐색(스레드)이 끝날 여유, 멈춤은 5초
     rec = repo.rec_logs[-1]
     assert ev[-1].type == "done" and ev[-1].fallback is False
     assert rec["fallback_reason"] is None and rec["meta"]["retry_reason"] == "llm_timeout"
