@@ -38,8 +38,9 @@ export const font = {
 export const fontSize = { xs: "12px", sm: "13px", md: "14px", base: "15px", lg: "16px", xl: "18px", xxl: "22px", display: "28px" } as const; // display = 첫 화면 제목 하나(D-059 ⑥)
 export const space = { xxs: "2px", xs: "4px", sm: "8px", md: "12px", lg: "16px", xl: "20px", xxl: "24px" } as const;
 export const radius = { sm: "4px", md: "8px", lg: "12px", pill: "999px" } as const;
-/** 고정 크기: 터치 영역 44px, 데스크톱 시간표 칸 400px, 타임라인 시각 칸·노선 칸, 메인·대기 가운데 열 640px(D-059 ⑥). */
-export const size = { touch: "44px", panel: "400px", rail: "32px", line: "4px", col: "640px" } as const;
+/** 고정 크기: 터치 영역 44px, 데스크톱 시간표 칸 400px, 타임라인 시각 칸·노선 칸, 메인·대기 가운데 열 640px(D-059 ⑥),
+ * 결과 지도 무대의 비워 둔 자리 — 오른쪽 세로 칸 300px(광고 300×600·300×250)·아래 띠 90px(728×90)(D-078). */
+export const size = { touch: "44px", panel: "400px", rail: "32px", line: "4px", col: "640px", adSide: "300px", adBanner: "90px" } as const;
 /** 움직임(M4): 카드·지도 번호·위치 초기화로 정적 지도 시점이 바뀔 때. 손으로 끌기·휠·핀치는 즉시. 600ms는 [제안]. */
 export const motion = { focus: "600ms", easing: "ease-in-out" } as const;
 
