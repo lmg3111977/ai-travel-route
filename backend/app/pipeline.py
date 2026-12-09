@@ -231,28 +231,10 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
         finished = False
         hints_seen = False
         sink: dict = {}  # 이 시도의 사용량(여러 날 채점 호출이 동시에 돌아도 LLM 인스턴스 속성처럼 섞이지 않게)
-        sink_token = llm.USAGE_SINK.set(sink)
-        stream = svc.llm.stream(svc.model, system, user)
-        try:
-            async for chunk in stream:
-                items += parser.feed(chunk)
-                # PS: 루트를 정하기 전에 온 hints만 쓴다
-                if parser.obj is not None and on_hints is not None and not hints_seen and not decided:
-                    hints_seen = True
-                    st.llm_hints = llm.parse_hints(parser.obj)
-                    await on_hints(st.llm_hints)
-                if parser.closed and errors and errors[0].startswith("json:"):
-                    st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
-                    errors = llm.validate_scores(items, aliases)
-                    if not errors:  # 점수가 다 들어오면 소개를 기다리지 않고 루트를 정한다
-                        await decide({by_alias[x["alias"]].id: x["score"] for x in items})
-                        decided = True
-            finished = True
-        finally:
+
+        def settle() -> None:
             # 끊긴 시도(시간 초과·공급자 오류)는 과금 토큰을 다 못 셀 수 있다 → tokens_partial로 표시하고,
-            # LLM이 끊긴 데까지의 사용량을 남겼으면(partial) 그만큼은 더한다. 스트림을 여기서 닫아야 끊긴 데까지의 값이 남는다
-            await stream.aclose()
-            llm.USAGE_SINK.reset(sink_token)
+            # LLM이 끊긴 데까지의 사용량을 남겼으면(partial) 그만큼은 더한다
             if not finished:
                 st.tokens_partial = True
             usage, partial = ((sink["usage"], sink["partial"]) if sink else  # 가짜 LLM은 인스턴스 속성만
@@ -269,6 +251,32 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
                 got = llm.valid_intros(result.get("intros") if isinstance(result, dict) else None, aliases,
                                        intro_limit)
                 intros.update({by_alias[a].id: t for a, t in got.items()})
+
+        sink_token = llm.USAGE_SINK.set(sink)
+        stream = None
+        try:
+            stream = svc.llm.stream(svc.model, system, user)
+            async for chunk in stream:
+                items += parser.feed(chunk)
+                # PS: 루트를 정하기 전에 온 hints만 쓴다
+                if parser.obj is not None and on_hints is not None and not hints_seen and not decided:
+                    hints_seen = True
+                    st.llm_hints = llm.parse_hints(parser.obj)
+                    await on_hints(st.llm_hints)
+                if parser.closed and errors and errors[0].startswith("json:"):
+                    st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
+                    errors = llm.validate_scores(items, aliases)
+                    if not errors:  # 점수가 다 들어오면 소개를 기다리지 않고 루트를 정한다
+                        await decide({by_alias[x["alias"]].id: x["score"] for x in items})
+                        decided = True
+            finished = True
+        finally:
+            try:  # 끊긴 스트림을 여기서 닫아야 끊긴 데까지의 사용량이 sink에 남는다
+                if stream is not None:
+                    await stream.aclose()
+            finally:  # 닫다가 오류·두 번째 취소가 나도 집계·소개는 한다
+                llm.USAGE_SINK.reset(sink_token)
+                settle()
         return errors
 
     try:

@@ -33,6 +33,7 @@ LLM 심사(--judge 가짜 결정적 점수 / --judge-live 실제 Claude, --live�
 """
 import argparse
 import asyncio
+import contextlib
 import itertools
 import json
 import logging
@@ -131,8 +132,10 @@ class CountingLLM:
     async def stream(self, model, system, user):
         self.budget.take()
         try:
-            async for chunk in self.inner.stream(model, system, user):
-                yield chunk
+            # 바깥이 닫히면 안쪽(AnthropicLLM)도 바로 닫아 끊긴 데까지의 사용량을 그 시도에 남기게
+            async with contextlib.aclosing(self.inner.stream(model, system, user)) as inner:
+                async for chunk in inner:
+                    yield chunk
         finally:
             self.last_usage = getattr(self.inner, "last_usage", None)
             self.last_usage_partial = getattr(self.inner, "last_usage_partial", False)

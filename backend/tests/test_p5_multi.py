@@ -345,12 +345,13 @@ def test_a_failing_day_sends_no_half_of_that_scoring_call(monkeypatch):
 
 def test_lodging_far_from_a_days_cluster_falls_back_to_auto_start_for_that_day(monkeypatch):
     """문장 숙소에서 상한 안 루트가 없는 날(꼭 갈 곳 없음)은 그날만 자동 출발점."""
-    real, n = pipeline.routable, [0]
+    real, bad = pipeline.routable, []
 
-    def first_fails(*a, **kw):  # 첫 호출 = 1일째의 숙소 출발점 확인
-        n[0] += 1
-        return False if n[0] == 1 else real(*a, **kw)
-    monkeypatch.setattr(pipeline, "routable", first_fails)
+    def day1_fails(cands, *a, **kw):  # 첫 호출 = 1일째 숙소 출발점의 후보 목록 → 그 목록은 어느 걷기 설정으로도 안 됨
+        if not bad:
+            bad.append(cands)
+        return False if cands is bad[0] else real(cands, *a, **kw)
+    monkeypatch.setattr(pipeline, "routable", day1_fails)
     svc = services()
     req = multi_req(seed=5, note="숙소는 난바")
     events = run(req, svc)

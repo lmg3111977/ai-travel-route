@@ -13,6 +13,7 @@ Jaccard는 고른 장소(picked_ids) 집합으로 계산하고, A-7에 따라 AI
 """
 import argparse
 import asyncio
+import contextlib
 import os
 import statistics
 import sys
@@ -68,8 +69,10 @@ class CountingLLM:
             raise BudgetExceeded
         self.calls += 1
         try:
-            async for chunk in self.inner.stream(model, system, user):
-                yield chunk
+            # 바깥이 닫히면 안쪽(AnthropicLLM)도 바로 닫아 끊긴 데까지의 사용량을 그 시도에 남기게
+            async with contextlib.aclosing(self.inner.stream(model, system, user)) as inner:
+                async for chunk in inner:
+                    yield chunk
         finally:  # 실패해도 쓴 토큰은 센다
             self.last_usage = self.inner.last_usage
             self.last_usage_partial = getattr(self.inner, "last_usage_partial", False)  # 끊긴 스트림 사용량도 파이프라인이 더하게

@@ -606,3 +606,24 @@ def _two_cases(tmp_path):
     path = tmp_path / "cases.json"
     path.write_text(json.dumps({"cases": cases}, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+def test_counting_llm_closes_inner_stream_when_cut_off():
+    """바깥 스트림이 끊기면(aclose) 안쪽 스트림도 바로 닫힌다 — 끊긴 데까지의 사용량이 그 채점 시도에 남게(P5 동시 호출)."""
+    closed = []
+
+    class Inner:
+        async def stream(self, model, system, user):
+            try:
+                yield "a"
+                yield "b"
+            finally:
+                closed.append(True)
+
+    async def go():
+        agen = eq.CountingLLM(Inner(), eq.Budget(5)).stream(None, "s", "u")
+        assert await agen.__anext__() == "a"
+        await agen.aclose()
+        return list(closed)
+
+    assert asyncio.run(go()) == [True]

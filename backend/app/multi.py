@@ -248,18 +248,29 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
             raise pipeline._Abort(ErrorCode.NOT_ENOUGH_CANDIDATES,
                                   "여행 일수를 줄이거나 테마를 하나 더 골라 보세요") from None
 
-    for d in days:
-        auto = auto_day_start(d.city, d.pool + d.must)
-        if not (noted and d.city.code == NOTE_CITY):
-            prepare(d, auto, "auto")
-            continue
-        prepare(d, noted[0], noted[1])
-        # 숙소·출발지에서 먼 무리: 그날만 자동 출발점. 걷기 적게(문장)로만 안 되면 아래 rechoose가 컨트롤 값으로 되돌리므로
-        # 두 설정 중 하나라도 되면 문장 출발점을 지킨다
-        if not d.must and not any(
-                pipeline.routable(d.cands, routing.choice_table(d.pts, stations[d.city.code], *routing.walking(lw)),
-                                  stage) for lw in dict.fromkeys((st.less_walking, control.less_walking))):
-            prepare(d, auto, "auto")
+    def prepare_all() -> None:
+        """날마다 출발점·후보. 문장 출발점(숙소·출발지)에서 상한 안 루트가 없는 날(꼭 갈 곳 없음)은 그날만 자동 출발점.
+        걷기 설정은 아래 rechoose처럼 모든 날 하나: 지금 설정으로 문장 출발점 날이 모두 되면 그대로, 아니면 컨트롤 설정으로
+        모두 되면 그대로(rechoose가 컨트롤 값으로 되돌림), 둘 다 아니면 지금 설정으로 안 되는 날만 자동."""
+        noted_days = []
+        for d in days:
+            if noted and d.city.code == NOTE_CITY:
+                prepare(d, noted[0], noted[1])
+                if not d.must:
+                    noted_days.append(d)
+            else:
+                prepare(d, auto_day_start(d.city, d.pool + d.must), "auto")
+
+        def ok(d: Day, lw: bool) -> bool:
+            ch = routing.choice_table(d.pts, stations[d.city.code], *routing.walking(lw))
+            return pipeline.routable(d.cands, ch, stage)
+        if any(all(ok(d, lw) for d in noted_days) for lw in dict.fromkeys((st.less_walking, control.less_walking))):
+            return
+        for d in noted_days:
+            if not ok(d, st.less_walking):
+                prepare(d, auto_day_start(d.city, d.pool + d.must), "auto")
+
+    await asyncio.to_thread(prepare_all)
     st.candidate_ids = [c.id for d in days for c in d.cands]
     st.relaxed = list(dict.fromkeys(x for d in days for x in d.relaxed))
 
