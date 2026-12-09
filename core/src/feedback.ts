@@ -18,6 +18,17 @@ export function reportRequest(recId: string, placeId: string, reason: ReportReas
   return { rec_id: recId, kind: "report", place_id: placeId, reason, ...(reason === "other" && text ? { note: text } : {}) };
 }
 
+/** 별점이 이 값 이하이면 글 의견 창을 연다. */
+export const COMMENT_STARS_MAX = 3;
+/** 글 의견 길이 상한(서버 COMMENT_NOTE_MAX·migrations/0007과 같음). */
+export const COMMENT_NOTE_MAX = 500;
+
+/** 글 의견 요청(앞뒤 공백을 지운다). 공백만이면 보낼 글이 없으므로 null. */
+export function commentRequest(recId: string, note: string): FeedbackRequest | null {
+  const text = note.trim();
+  return text ? { rec_id: recId, kind: "comment", note: text } : null;
+}
+
 /** 첫 결과 뒤 의견 묻기 창을 띄우기까지 기다리는 시간[제안]: 결과를 한 번 훑어볼 만큼. */
 export const FEEDBACK_PROMPT_DELAY_MS = 4000;
 /** 이 탭에서 의견 묻기 창을 이미 띄웠는지(sessionStorage, 탭을 닫으면 사라짐). */

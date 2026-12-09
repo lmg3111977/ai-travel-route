@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { DISCLAIMER, THANKS_TEXT, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
+import { COMMENT_NOTE_MAX, DISCLAIMER, THANKS_TEXT, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
 import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
@@ -9,11 +9,15 @@ const props = defineProps<{
   // L7 별점: 고른 별(0 = 아직)·단계(idle 고르는 중 → sending → thanks 감사 문구 → leaving 내려감 → done 사라짐)·
   // 오류 안내 한 줄, 첫 결과 뒤 묻기 창을 띄웠는지
   stars: number; fb: FbPhase; voteMsg: string; prompt: boolean;
+  // 별점 3점 이하 글 의견 창: 단계·쓰는 글·오류 안내 한 줄
+  comment: CommentPhase; commentText: string; commentMsg: string;
 }>();
 type FbPhase = "idle" | "sending" | "thanks" | "leaving" | "done";
+type CommentPhase = "off" | "idle" | "sending" | "thanks" | "leaving";
 const emit = defineEmits<{
   back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus];
   stars: [v: number]; rate: []; report: [p: { id: string; name_ko: string }]; closePrompt: [];
+  commentText: [v: string]; sendComment: []; closeComment: [];
 }>();
 const asking = computed(() => props.fb === "idle" || props.fb === "sending");
 /** 카드 아무 곳이나 누르면 지도 강조(마우스·터치). 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다.
@@ -30,7 +34,14 @@ onMounted(() => { if (lost()) head.value?.focus(); });
 // 별점을 제출하면 별·[제출하기]가 사라지고, 묻기 창을 [닫기]로 닫아도 사라진다 → 띠의 [다시 추천]으로(초점을 잃은 경우만)
 watch([asking, () => props.prompt], async ([ask, open]) => {
   await nextTick();
-  if (lost() && (!ask || !open)) againBtn.value?.focus();
+  if (lost() && (!ask || !open) && props.comment === "off") againBtn.value?.focus();
+});
+// 글 의견 창이 열리면 글 칸으로(제출한 별점 버튼이 사라져 초점이 BODY로 떨어지므로), 닫히면 [다시 추천]으로
+const commentBox = ref<HTMLTextAreaElement>();
+watch(() => props.comment, async (now, before) => {
+  await nextTick();
+  if (now === "idle" && before === "off") commentBox.value?.focus();
+  else if (now === "off" && lost()) againBtn.value?.focus();
 });
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
@@ -132,7 +143,7 @@ function legText(l: Leg) {
     </div>
 
     <!-- 감사 문구 읽어 주기는 여기 한 곳(묻기 창의 문구는 보이기만, 늘 있는 상태 칸이라야 화면 읽기가 바뀐 글을 읽음) -->
-    <p class="sr" role="status">{{ fb === "thanks" ? THANKS_TEXT : "" }}</p>
+    <p class="sr" role="status">{{ fb === "thanks" || comment === "thanks" ? THANKS_TEXT : "" }}</p>
 
     <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>
     <!-- 바닥 한 줄: 링크(App이 넣음) 바로 뒤에 출처 안내를 이어 붙여 따로 문단을 두지 않는다(2026-12-09 민규, 문구는 그대로) -->
@@ -155,6 +166,23 @@ function legText(l: Leg) {
         <p v-if="voteMsg" class="fb-err" role="alert">{{ voteMsg }}</p>
       </template>
       <p v-else class="thanks" :class="{ leaving: fb === 'leaving' }" aria-hidden="true" data-testid="fb-thanks">{{ THANKS_TEXT }}</p>
+    </section>
+    <!-- 별점 3점 이하: 별점이 저장된 뒤 열리는 글 의견 창(글은 500자까지, 건너뛰어도 별점은 남는다) -->
+    <section v-if="comment !== 'off'" class="fb-prompt" aria-label="아쉬운 점 쓰기" data-testid="fb-comment">
+      <template v-if="comment === 'idle' || comment === 'sending'">
+        <p class="fb-q">아쉬운 점을 알려 주세요</p>
+        <button type="button" class="fb-close" aria-label="아쉬운 점 쓰기 닫기" data-testid="fb-comment-close" @click="$emit('closeComment')">✕</button>
+        <textarea ref="commentBox" class="fb-text" data-testid="fb-comment-text" aria-label="아쉬운 점" :maxlength="COMMENT_NOTE_MAX" rows="3"
+                  placeholder="무엇이 아쉬웠나요? 이름·연락처는 적지 말아 주세요." :value="commentText"
+                  @input="$emit('commentText', ($event.target as HTMLTextAreaElement).value)" />
+        <div class="rate-row">
+          <span class="fb-count" data-testid="fb-comment-count">{{ commentText.length }}/{{ COMMENT_NOTE_MAX }}</span>
+          <button type="button" class="vote-btn" data-testid="fb-comment-send" :disabled="!commentText.trim()"
+                  :aria-disabled="comment === 'sending'" @click="$emit('sendComment')">보내기</button>
+        </div>
+        <p v-if="commentMsg" class="fb-err" role="alert">{{ commentMsg }}</p>
+      </template>
+      <p v-else class="thanks" :class="{ leaving: comment === 'leaving' }" aria-hidden="true" data-testid="fb-comment-thanks">{{ THANKS_TEXT }}</p>
     </section>
     <slot name="check" />
     <div class="btns">

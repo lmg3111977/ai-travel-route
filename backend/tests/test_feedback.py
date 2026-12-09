@@ -119,6 +119,42 @@ def test_note_up_to_300_chars(client, svc):
     assert r.status_code == 422 and r.json()["code"] == "INVALID_REQUEST"
 
 
+def comment(client, rec_id, note):
+    return client.post("/api/feedback", json={"rec_id": rec_id, "kind": "comment", "note": note})
+
+
+def test_comment_is_saved_trimmed_and_the_first_one_is_kept(client, svc):
+    rec = recommend(client, svc)
+    assert comment(client, rec["id"], "  길이 \n너무 멀어요 ").status_code == 204
+    assert comment(client, rec["id"], "두 번째 글").status_code == 204
+    [row] = svc.repo.feedback_rows()
+    assert (row["kind"], row["note"], row["stars"], row["place_id"]) == ("comment", "길이 너무 멀어요", None, None)
+
+
+def test_comment_is_separate_from_the_rating(client, svc):
+    rec = recommend(client, svc)
+    rate(client, rec["id"], 2)
+    comment(client, rec["id"], "아쉬워요")
+    assert sorted(r["kind"] for r in svc.repo.feedback_rows()) == ["comment", "rating"]
+
+
+def test_comment_up_to_500_chars_and_needs_a_note(client, svc):
+    rec = recommend(client, svc)
+    assert comment(client, rec["id"], "가" * 501).status_code == 422
+    assert comment(client, rec["id"], "   ").status_code == 422  # 정리하면 빈 글
+    assert client.post("/api/feedback", json={"rec_id": rec["id"], "kind": "comment"}).status_code == 422
+    assert client.post("/api/feedback", json={"rec_id": rec["id"], "kind": "comment", "note": "글", "stars": 2}).status_code == 422
+    assert client.post("/api/feedback", json={"rec_id": rec["id"], "kind": "rating", "stars": 2, "note": "글"}).status_code == 422
+    assert svc.repo.feedback_rows() == []
+    assert comment(client, rec["id"], "가" * 500).status_code == 204
+
+
+def test_report_note_is_still_limited_to_300_even_though_comments_take_500(client, svc):
+    rec = recommend(client, svc)
+    pid = rec["result"]["order"][0]
+    assert report(client, rec["id"], pid, "other", note="가" * 301).status_code == 422
+
+
 def test_report_of_a_place_outside_the_rec_is_422(client, svc):
     rec = recommend(client, svc)
     r = client.post("/api/feedback", json={"rec_id": rec["id"], "kind": "report", "place_id": "pl_not_in_rec",
@@ -214,6 +250,10 @@ def test_db_upserts_match_the_partial_unique_indexes():
     assert "ALTER TABLE feedback ENABLE ROW LEVEL SECURITY" in sql
     assert "ON CONFLICT (rec_id) WHERE kind = 'rating'\nDO NOTHING" in repo_mod.INSERT_RATING_SQL  # 첫 별점 유지
     assert "ON CONFLICT (rec_id, place_id) WHERE kind = 'report'" in repo_mod.UPSERT_REPORT_SQL
+    sql7 = (BACKEND / "migrations" / "0007_feedback_comment.sql").read_text(encoding="utf-8")
+    assert re.search(r"CREATE UNIQUE INDEX IF NOT EXISTS feedback_comment_once ON feedback \(rec_id\)\s+WHERE kind = 'comment'", sql7)
+    assert "ON CONFLICT (rec_id) WHERE kind = 'comment'\nDO NOTHING" in repo_mod.INSERT_COMMENT_SQL  # 첫 글 유지
+    assert "BETWEEN 1 AND (CASE WHEN kind = 'comment' THEN 500 ELSE 300 END)" in sql7
     for col in ("ip", "note", "text", "user_agent"):  # 개인정보·자유 글 열이 없다
         assert not re.search(rf"^\s+{col}\b", sql + sql4, re.M)
 

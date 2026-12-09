@@ -689,9 +689,9 @@ it("첫 결과가 나오고 몇 초 뒤 의견 묻기 창이 한 번 뜨고, 답
   const prompt = w.get('[data-testid="fb-prompt"]');
   expect(w.get('[data-testid="actbar"]').find('[data-testid="fb-prompt"]').exists()).toBe(true); // 아래 띠 안: 결과를 가리지 않음
   expect(prompt.get('[data-testid="fb-submit"]').attributes("disabled")).toBeDefined();
-  await prompt.get('[data-testid="star-1-r"]').trigger("click");
+  await prompt.get('[data-testid="star-3-r"]').trigger("click");
   await prompt.get('[data-testid="fb-submit"]').trigger("click");
-  await vi.waitFor(() => expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "rating", stars: 2 }]));
+  await vi.waitFor(() => expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "rating", stars: 4 }]));
   expect(sessionStorage.getItem("ai-travel:feedback-asked")).toBe("1");
   await vi.waitFor(() => expect(w.get('[data-testid="fb-thanks"]').text()).toBe("제출해주셔서 감사합니다!"));
   expect(w.find('[data-testid="fb-prompt"] [data-testid="stars"]').exists()).toBe(false);
@@ -703,6 +703,71 @@ it("첫 결과가 나오고 몇 초 뒤 의견 묻기 창이 한 번 뜨고, 답
   await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
   await vi.advanceTimersByTimeAsync(5000);
   expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false);
+});
+
+async function lowRating(w: Awaited<ReturnType<typeof ready>>, star = "star-1-r") { // 별 2개
+  await vi.advanceTimersByTimeAsync(4000);
+  await w.get(`[data-testid="fb-prompt"] [data-testid="${star}"]`).trigger("click");
+  await w.get('[data-testid="fb-submit"]').trigger("click");
+  await vi.waitFor(() => expect(feedbackBodies).toHaveLength(1));
+}
+
+it("별점 3점 이하면 감사 문구 대신 글 의견 창이 열리고, 글은 500자까지·보내면 글 의견만 따로 간다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const w = await ready();
+  await submitAndWait(w);
+  await lowRating(w);
+  expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "rating", stars: 2 }]); // 별점은 글과 따로 먼저 저장
+  await vi.waitFor(() => expect(w.find('[data-testid="fb-comment"]').exists()).toBe(true));
+  expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false);
+  expect(w.find('[data-testid="fb-thanks"]').exists()).toBe(false);
+  const box = w.get('[data-testid="fb-comment-text"]');
+  expect(box.attributes("maxlength")).toBe("500");
+  expect(w.get('[data-testid="fb-comment-send"]').attributes("disabled")).toBeDefined(); // 글을 쓰기 전
+  await box.setValue("   ");
+  expect(w.get('[data-testid="fb-comment-send"]').attributes("disabled")).toBeDefined(); // 공백만
+  await box.setValue("  길이 너무 멀어요 ");
+  expect(w.get('[data-testid="fb-comment-count"]').text()).toBe("12/500");
+  await w.get('[data-testid="fb-comment-send"]').trigger("click");
+  await vi.waitFor(() => expect(feedbackBodies).toHaveLength(2));
+  expect(feedbackBodies[1]).toEqual({ rec_id: "r1", kind: "comment", note: "길이 너무 멀어요" });
+  await vi.waitFor(() => expect(w.get('[data-testid="fb-comment-thanks"]').text()).toBe("제출해주셔서 감사합니다!"));
+  await vi.advanceTimersByTimeAsync(2500);
+  expect(w.find('[data-testid="fb-comment"]').exists()).toBe(false);
+});
+
+it("글 의견 창은 [닫기]로 건너뛸 수 있고 글은 보내지 않는다(별점은 이미 저장됨)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const w = await ready();
+  await submitAndWait(w);
+  await lowRating(w, "star-2-r"); // 3점
+  await vi.waitFor(() => expect(w.find('[data-testid="fb-comment"]').exists()).toBe(true));
+  await w.get('[data-testid="fb-comment-close"]').trigger("click");
+  expect(w.find('[data-testid="fb-comment"]').exists()).toBe(false);
+  expect(feedbackBodies).toHaveLength(1);
+});
+
+it("별점 3.5점 이상이면 글 의견 창 없이 감사 문구만", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const w = await ready();
+  await submitAndWait(w);
+  await lowRating(w, "star-3-l"); // 3.5점
+  await vi.waitFor(() => expect(w.find('[data-testid="fb-thanks"]').exists()).toBe(true));
+  expect(w.find('[data-testid="fb-comment"]').exists()).toBe(false);
+});
+
+it("글 의견 보내기가 실패하면(429) 안내를 보이고 쓴 글은 그대로 두어 다시 보낼 수 있다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const w = await ready();
+  await submitAndWait(w);
+  await lowRating(w);
+  await vi.waitFor(() => expect(w.find('[data-testid="fb-comment"]').exists()).toBe(true));
+  feedbackStatus = 429;
+  await w.get('[data-testid="fb-comment-text"]').setValue("아쉬워요");
+  await w.get('[data-testid="fb-comment-send"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="fb-comment"]').text()).toContain("한 시간쯤 뒤에"));
+  expect((w.get('[data-testid="fb-comment-text"]').element as HTMLTextAreaElement).value).toBe("아쉬워요");
+  expect(w.find('[data-testid="fb-comment-thanks"]').exists()).toBe(false);
 });
 
 it("의견 묻기 창은 [닫기]로 바로 닫히고 다시 뜨지 않는다", async () => {
@@ -1089,7 +1154,7 @@ it("A7: 의견 묻기 창에서 제출하면 제출 버튼이 사라지므로 �
   await submitAndWait(w);
   await vi.advanceTimersByTimeAsync(5000);
   const send = await vi.waitFor(() => w.get('[data-testid="fb-submit"]'));
-  await w.get('[data-testid="fb-prompt"] [data-testid="star-2-r"]').trigger("click");
+  await w.get('[data-testid="fb-prompt"] [data-testid="star-4-r"]').trigger("click");
   (send.element as HTMLElement).focus();
   await send.trigger("click");
   await vi.waitFor(() => expect(w.find('[data-testid="fb-thanks"]').exists()).toBe(true));

@@ -106,7 +106,8 @@ export type ReportReason = "closed" | "location" | "intro" | "other";
  * 오류는 ErrorBody(404 REC_NOT_FOUND·422·429 RATE_LIMITED·503). */
 export type FeedbackRequest =
   | { rec_id: string; kind: "rating"; stars: number }
-  | { rec_id: string; kind: "report"; place_id: string; reason: ReportReason; note?: string };
+  | { rec_id: string; kind: "report"; place_id: string; reason: ReportReason; note?: string }
+  | { rec_id: string; kind: "comment"; note: string };
 
 /** 바꾼 장소 + 소개(템플릿) + 다시 계산한 루트 전체. 오류는 ErrorBody(404·409·422·429). */
 export interface ReplaceResponse {
