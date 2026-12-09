@@ -47,6 +47,7 @@ function setView(target: ZoomView, animate = false) {
   if (!animate || !el?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   const a = el.animate([{ transform: css(from) }, { transform: css(v) }],
     { duration: parseFloat(motion.focus), easing: motion.easing });
+  a.finished?.catch(() => {}); // 취소(cancel)는 정상 흐름. happy-dom은 이 거부를 처리 안 된 오류로 내므로 받아 둔다
   a.onfinish = () => { if (run === a) run = undefined; };
   run = a;
 }
