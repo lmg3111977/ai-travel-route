@@ -58,8 +58,8 @@ def clean_note(v: str | None) -> str | None:
 
 
 class RouteRequest(BaseModel):
-    # 모르는 필드는 버린다(pydantic 기본 ignore). [임시·다음 배포에서 확인] P1c(D-071 ⑩)로 없앤 start_time을
-    # 옛 화면(한 배포 동안)이 보내도 거절하지 않게 이 기본값에 기댄다 — extra=forbid로 바꾸면 그 전에 옛 화면이 사라졌는지 볼 것
+    # 모르는 필드는 버린다(pydantic 기본 ignore). P1c(D-071 ⑩)로 없앤 start_time을 보내던 옛 화면은 이미 사라졌다
+    # (디자인 쪽 배포 e4bb0059 뒤). start_time이 와도 이 기본 동작으로 무시된다
     city: Literal["osaka"] = "osaka"
     trip_date: date = Field(default_factory=lambda: jst_today() + timedelta(days=1))
     duration: Literal["half", "full"]
@@ -75,6 +75,11 @@ class RouteRequest(BaseModel):
     exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
     # R3: 자유 입력 1줄(선호). 프롬프트에는 지시가 아닌 데이터 블록으로만 넣고, rec_log에는 길이만 남긴다
     note: str | None = Field(default=None, max_length=NOTE_MAX * 5)  # 정리 전 상한: 큰 입력은 정리 전에 거절
+    # P2(D-071 ①③⑦, D-073): 기준 도시(auto = 코드가 고름, 지금은 오사카) · 이동 범위 3단계 · 걷기 적게.
+    # 기본값이면 P2 전과 같은 결과(옛 화면이 보내지 않아도 됨)
+    base_city: Literal["auto", "osaka"] = "auto"
+    range: Literal["near", "city", "far"] = "city"  # 한 동네 위주 · 시내 곳곳 · 멀어도 괜찮아요
+    less_walking: bool = False
 
     _clean_note = field_validator("note")(clean_note)
 
@@ -191,6 +196,9 @@ class DoneEvent(BaseModel):
     # R1(D-058 ②): 메모(note)가 있었지만 후보 고르기에 쓰지 못함(임베딩 실패·장소 벡터 없음) → 화면에 짧은 안내.
     # 메모는 여전히 Claude 프롬프트에는 들어간다. 메모가 없으면 false
     note_unused: bool = False
+    # P2: 후보가 모자라 푼 조건(푼 순서). radius = 반경을 넓힘 · leg_cap = 한 번 이동 상한을 늘림 · count = 장소 수를 줄임.
+    # 안내 문구는 화면이 코드로 정한다. 풀지 않았으면 빈 목록
+    relaxed: list[Literal["radius", "leg_cap", "count"]] = []
 
 
 class ErrorEvent(BaseModel):

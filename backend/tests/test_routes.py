@@ -73,7 +73,8 @@ def test_stream_runs_real_pipeline_in_order(client, svc):
         "filtering", "selecting", "routing", "writing"]  # D-068: checking 안 보냄
     assert names.count("place") >= 5
     rec_id = events[0][1]["rec_id"]
-    assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False, "note_unused": False}
+    assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False, "note_unused": False,
+                              "relaxed": []}  # P2: 완화 없으면 빈 목록
     assert svc.repo.rec_logs[-1]["id"] == rec_id
 
 
@@ -280,3 +281,13 @@ def test_companion_is_optional_and_left_out_of_prompt_when_missing(body, has_com
     first_line = rec.users[0].splitlines()[0]
     assert ('"companion": "solo"' in first_line) is has_companion
     assert ("companion" in first_line) is has_companion
+
+
+def test_unknown_range_is_422_naming_screen_field(client):
+    r = client.post("/api/routes", json={**BODY, "range": "anywhere"})
+    assert r.status_code == 422 and "이동 범위" in r.json()["hint"] and "range" not in r.json()["hint"]
+
+
+def test_done_carries_relaxed_list(client):
+    events = parse_sse(client.post("/api/routes", json={**BODY, "range": "near", "less_walking": True}).text)
+    assert events[-1][0] == "done" and isinstance(events[-1][1]["relaxed"], list)

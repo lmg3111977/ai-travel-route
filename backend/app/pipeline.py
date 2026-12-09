@@ -10,6 +10,10 @@ filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 
 - 생산자 작업이 이벤트를 큐에 넣고 run_route가 마감 시간 안에서 꺼내 보낸다(마감이 yield 사이를 끊지 않게).
 - rec_log에는 구글 유래 값(좌표·구간)을 넣지 않는다.
 - 실시간 영업 확인(checking·businessStatus)은 D-068로 없앴다. 폐업 신고 장소만 매일 작업(app/jobs.py)이 확인한다.
+- P2 이동 범위(recommend.RANGES): 단계마다 반경·한 번 이동 상한·λ, 걷기 적게는 routing.walking. 후보가 모자랄 때만
+  반경 확대(recommend.widen_pool) → 상한 × LEG_CAP_RELAX → 장소 수를 MIN_PLACES까지 순으로 풀고 done.relaxed에 남긴다.
+  상한을 늘리고 3곳으로도 루트가 없으면 Claude를 부르기 전에 NOT_ENOUGH_CANDIDATES. 쓴 반경·상한은 rec_log result.limits
+  (바꾸기가 같은 상한을 지킨다).
 """
 import asyncio
 import contextvars
@@ -87,6 +91,8 @@ class _State:
     embed_status: str | None = None  # R1: ok·no_note·no_vectors·failed_<종류>
     embed_ms: int | None = None
     embed_tokens: int = 0
+    relaxed: list[str] = field(default_factory=list)  # P2 푼 조건(done.relaxed)
+    leg_cap: float | None = None                     # P2 실제로 쓴 한 번 이동 상한(분)
 
 
 class _Abort(Exception):
@@ -120,10 +126,40 @@ def _candidate(alias: str, r: PlaceRow) -> llm.Candidate:
                          lesser_known=r.lesser_known, excerpt=r.excerpt)
 
 
-def route_for(cands: list[PlaceRow], scores: dict[str, float], minutes: dict, k_range: tuple[int, int]) -> list[str]:
-    """후보 점수(id → 0~10)로 묶음·순서를 고른다. 테마 = 장소의 카테고리(고른 카테고리마다 가장 맞는 곳을 센다)."""
+@dataclass(frozen=True)
+class Routed:
+    order: list[str]
+    leg_cap: float
+    relaxed: list[str]  # "leg_cap"·"count"(푼 순서)
+
+
+def route_for(cands: list[PlaceRow], scores: dict[str, float], choices: routing.Choices, k_range: tuple[int, int],
+              stage: recommend.Range = recommend.RANGES["city"]) -> Routed:
+    """후보 점수(id → 0~10)로 묶음·순서를 고른다. 테마 = 장소의 카테고리(고른 카테고리마다 가장 맞는 곳을 센다).
+    P2: 한 번 이동 상한 안에서. 상한 안 루트가 없으면 상한 × LEG_CAP_RELAX → 장소 수 하한 MIN_PLACES(축소 목록 →
+    후보 전체 3곳) 순으로 푼다. 끝까지 없으면 NotEnoughCandidates(routable로 미리 막는다)."""
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in cands}
-    return search.best_route([r.id for r in cands], table, minutes, k_range=k_range)[1]
+    ids = [r.id for r in cands]
+    wide = stage.leg_cap * recommend.LEG_CAP_RELAX
+    low = recommend.MIN_PLACES
+    for cap, k, top_n in ((stage.leg_cap, k_range, search.TOP_N), (wide, k_range, search.TOP_N),
+                          (wide, (low, k_range[1]), search.TOP_N), (wide, (low, low), len(ids))):
+        value, order = search.best_route(ids, table, routing.cost_table(choices, cap), k_range=k, lam=stage.lam,
+                                         top_n=top_n)
+        if search.feasible(value):
+            relaxed = (["leg_cap"] if cap != stage.leg_cap else []) + (["count"] if len(order) < k_range[0] else [])
+            return Routed(order, cap, relaxed)
+    raise recommend.NotEnoughCandidates(len(ids))
+
+
+def routable(cands: list[PlaceRow], choices: routing.Choices, stage: recommend.Range) -> bool:
+    """점수와 상관없이 루트가 하나라도 있는지(route_for의 마지막 시도와 같음: 늘린 상한·후보 전체·MIN_PLACES곳)."""
+    ids = [r.id for r in cands]
+    table = {i: {"x": 0.0} for i in ids}
+    low = recommend.MIN_PLACES
+    value, _ = search.best_route(ids, table, routing.cost_table(choices, stage.leg_cap * recommend.LEG_CAP_RELAX),
+                                 k_range=(low, low), lam=stage.lam, top_n=len(ids))
+    return search.feasible(value)
 
 
 def rank_scores(cands: list[PlaceRow]) -> dict[str, float]:
@@ -132,7 +168,7 @@ def rank_scores(cands: list[PlaceRow]) -> dict[str, float]:
     return {r.id: llm.SCORE_MAX * (1 - k / n) for k, r in enumerate(cands)}
 
 
-async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], minutes: dict,
+async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], choices: routing.Choices,
                   emit) -> tuple[list[Pick], dict[str, float]]:
     """Claude 점수로 루트를 정해 핀을 보낸다. 실패하면 대체. (루트 순서의 장소, 후보 점수)."""
     by_alias = {a: r for a, r in zip(llm.ALIASES, cands)}
@@ -140,6 +176,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     user = llm.build_user_prompt([_candidate(a, r) for a, r in by_alias.items()], req)
     system = llm.system_prompt(req)
     k_range = llm.PICK_RANGE[req.duration]
+    stage = recommend.RANGES[req.range]
     chosen: list[Pick] = []
     scores: dict[str, float] = {}
     intros: dict[str, str] = {}
@@ -148,7 +185,10 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         scores.update(by_id)
         rows = {r.id: r for r in cands}
         # 탐색은 순수 계산(p95 약 0.2초)이라 스레드에서: 같은 인스턴스의 다른 스트림을 멈추지 않게
-        for pid in await asyncio.to_thread(route_for, cands, by_id, minutes, k_range):
+        routed = await asyncio.to_thread(route_for, cands, by_id, choices, k_range, stage)
+        st.leg_cap = routed.leg_cap
+        st.relaxed += routed.relaxed
+        for pid in routed.order:
             pick = Pick(rows[pid], None)
             chosen.append(pick)
             emit(_place_event(pick))
@@ -233,7 +273,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         if note_task:
             note_task.cancel()
         raise
-    pool = recommend.filter_places(rows, req, city)
+    pool, radius, widened = recommend.widen_pool(rows, req, city)
     note_vec = None
     if note_task:
         note_vec, st.embed_status, st.embed_tokens, st.embed_ms = await note_task
@@ -247,16 +287,21 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     try:
         cands = recommend.select_candidates([by_id[i] for i in ranked], req, rng, preordered=True)
     except recommend.NotEnoughCandidates:
-        unexcluded = recommend.filter_places(rows, req.model_copy(update={"exclude_ids": []}), city)
+        unexcluded = recommend.filter_places(rows, req.model_copy(update={"exclude_ids": []}), city, radius=radius)
         if req.exclude_ids and len(unexcluded) >= recommend.MIN_CANDIDATES:  # R2a: 본 장소를 빼서 모자란 경우만
             raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이미 본 장소를 빼니 후보가 모자랍니다. 본 장소를 초기화하고 다시 추천받아 보세요")
         raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "테마를 하나 더 고르거나 덜 알려진 곳 비율을 낮춰 보세요")
     st.candidate_ids = [r.id for r in cands]
+    if widened:
+        st.relaxed.append("radius")
     start = city.start_points[req.start_point]
     stations = await asyncio.to_thread(svc.repo.stations, req.city)  # R5 전철 추정(DB 없거나 비면 fixture)
-    minutes = routing.minutes_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
-                                    stations)
-    chosen, scores = await _select(req, svc, st, cands, minutes, emit)
+    walk_weight, walk_cap = routing.walking(req.less_walking)
+    choices = routing.choice_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
+                                   stations, walk_weight, walk_cap)
+    if not await asyncio.to_thread(routable, cands, choices, recommend.RANGES[req.range]):
+        raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이동 범위를 넓히거나 테마를 하나 더 골라 보세요")
+    chosen, scores = await _select(req, svc, st, cands, choices, emit)
     st.picked_ids = [p.row.id for p in chosen]
 
     emit(StageEvent(name="routing"))
@@ -268,7 +313,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
 
     plan = await routing.plan(start, [p.row for p in chosen], svc.walker,
                               walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
-                              stations=stations)
+                              stations=stations, walk_weight=walk_weight, walk_cap=walk_cap)
     st.walk_failures = plan.walk_failures
     emit(RouteEvent(order=plan.order, legs=plan.legs))
 
@@ -281,7 +326,9 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     st.result = {"order": plan.order, "picks": [
         {"id": pid, "badges": _badges(by_id[pid].row),
          "intro": i.model_dump(exclude={"type"})} for pid, i in zip(plan.order, intros)],
-        "scores": {pid: round(v, 2) for pid, v in scores.items()}}
+        "scores": {pid: round(v, 2) for pid, v in scores.items()},
+        # P2: 바꾸기가 같은 반경·상한을 지키게(반경 None = 도시 전체)
+        "limits": {"radius_m": radius, "leg_cap": st.leg_cap, "relaxed": st.relaxed}}
     if req.lesser_known == "high":
         st.community_pick_ratio = sum(by_id[pid].row.is_community_pick for pid in plan.order) / len(plan.order)
 
@@ -302,7 +349,8 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         try:
             await _produce(req, svc, st, queue.put_nowait)
             queue.put_nowait(DoneEvent(rec_id=rec_id, fallback=st.fallback_reason is not None,
-                                       note_unused=bool(req.note) and st.embed_status != "ok"))
+                                       note_unused=bool(req.note) and st.embed_status != "ok",
+                                       relaxed=st.relaxed))
         except _Abort as a:
             st.error_code = a.code.value
             if a.code == ErrorCode.INTERNAL:

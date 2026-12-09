@@ -281,3 +281,32 @@ def test_walk_weight_turns_boundary_leg_into_transit():
 
 def test_walk_minutes_matches_old_short_estimate():
     assert all(routing.walk_minutes(d) == routing.estimate_minutes(d) for d in (0, 100, 799, 1200))
+
+
+def test_less_walking_weight_and_cap():
+    assert routing.walking(False) == (routing.WALK_WEIGHT, None)
+    weight, cap = routing.walking(True)
+    assert (weight, cap) == (routing.LESS_WALK_WEIGHT, routing.LESS_WALK_CAP) and weight > routing.WALK_WEIGHT
+
+
+def test_less_walking_never_walks_over_cap():
+    """P2 걷기 적게: 도보 분이 상한을 넘으면 역이 없어도 도보로 고르지 않는다(옛 식 전철 추정)."""
+    weight, cap = routing.walking(True)
+    d = 920
+    assert routing.walk_minutes(d) > cap
+    assert routing.leg_choice(d, [], []).mode == "walk"
+    c = routing.leg_choice(d, [], [], weight, cap)
+    assert c.mode == "transit_est" and c.minutes == c.cost == routing.old_transit_minutes(d)
+    assert routing.leg_choice(300, [], [], weight, cap).mode == "walk"
+    p = plan([place("a", 920), place("b", 1220)], walk_weight=weight, walk_cap=cap)
+    assert [lg.mode for lg in p.legs] == ["transit_est", "walk"]
+
+
+def test_cost_table_makes_legs_over_cap_infinite():
+    a, b = place("a", 300), place("b", 3000)
+    pts = {"start": (START["lat"], START["lng"]), "a": (a.lat, a.lng), "b": (b.lat, b.lng)}
+    ch = routing.choice_table(pts, [])
+    capped = routing.cost_table(ch, 10)
+    assert capped[("start", "a")] == ch[("start", "a")].cost
+    assert capped[("start", "b")] == math.inf and ch[("start", "b")].minutes > 10
+    assert routing.cost_table(ch) == routing.minutes_table(pts, [])

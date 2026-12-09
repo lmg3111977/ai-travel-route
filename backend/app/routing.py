@@ -12,6 +12,8 @@
   두 비용 차이가 TIE_MIN 안이면 환승 적은 쪽(도보 0), 같으면 전철이 도보보다 느리지 않을 때만 전철(민규 2026-12-09). 비용은 고른 수단의 비용이고, 탐색
   (minutes_table)과 구간(plan)이 같은 선택을 쓴다. 전철 추정은 역 경유(R5)가 되면 거리와 상관없이 비교하고, 안 되면
   1.2km 초과에서만 옛 식과 비교한다(1.2km 이하는 도보). 도보로 고른 구간만 구글 도보로 바꾼다(D-071 ⑧). 버스 제외, 택시 없음.
+- 걷기 적게(P2, D-071 ⑦): 걷기 가중치 LESS_WALK_WEIGHT, 도보 분이 LESS_WALK_CAP을 넘는 구간은 도보로 고르지 않는다
+  (역 경유 추정, 안 되면 옛 식 전철 추정). 한 번 이동 상한(P2 단계별)은 cost_table이 상한을 넘는 구간 비용을 무한대로 둔다.
 - 구글 경로 결과는 응답에만 싣고 저장하지 않는다(D-025, rec_log에 넣지 않음).
 - 요청당 도보 호출 상한 MAX_WALK_CALLS: 콘솔 일일 쿼터 ComputeRoutes 300 ÷ 서비스 일일 상한 15회 안.
 """
@@ -43,6 +45,8 @@ RAIL_DETOUR = 1.2       # 직선 → 선로 길이
 TRANSFER_MIN = 6        # 두 역 노선이 다를 때 환승 1회(갈아타기 걷기 + 대기)
 UNKNOWN_TRANSFER_MIN = 3  # 어느 한쪽 노선을 모를 때(환승 확률 절반으로 봄)
 WALK_WEIGHT = 1.0   # [제안] P3 걷기 가중치 기본값. P2 '걷기 적게'가 키운다(도보 비용 = 도보 분 × 가중치)
+LESS_WALK_WEIGHT = 2.0  # (민규 2026-12-10) P2 '걷기 적게' 걷기 가중치(fixture 40사례: 도보 21.4→7.3분, 총 이동 52.3→55.0분)
+LESS_WALK_CAP = 10      # (민규 2026-12-10) P2 '걷기 적게' 도보 상한(분, 가중치 적용 전 도보 추정 분)
 TIE_MIN = 2         # [제안] 두 수단 비용 차이가 이 분 안이면 환승 적은 쪽, 같으면 느리지 않은 전철(계획 '2~3분'의 아래쪽)
 MAX_WALK_CALLS = 7     # 장소 최대 7곳 = 구간 최대 7개
 WALK_TIMEOUT_S = 5.0
@@ -150,11 +154,21 @@ def walk_minutes(d: float) -> int:
     return math.ceil(d * DETOUR / WALK_M_PER_MIN)
 
 
+def walking(less_walking: bool) -> tuple[float, int | None]:
+    """(걷기 가중치, 도보 상한 분). 걷기 적게가 꺼져 있으면 P3 기본값·상한 없음."""
+    return (LESS_WALK_WEIGHT, LESS_WALK_CAP) if less_walking else (WALK_WEIGHT, None)
+
+
+def old_transit_minutes(d: float) -> int:
+    """옛 식 전철 추정(역 데이터를 못 쓸 때): 10분 + 직선×1.3 ÷ 500m/분."""
+    return TRANSIT_BASE_MIN + math.ceil(d * DETOUR / TRANSIT_M_PER_MIN)
+
+
 def estimate_minutes(d: float) -> int:
     """직선 거리만으로: 1.2km 이하 도보 추정, 초과는 옛 전철 식(역 데이터를 못 쓸 때의 대체)."""
     if d <= WALK_MAX_M:
         return walk_minutes(d)
-    return TRANSIT_BASE_MIN + math.ceil(d * DETOUR / TRANSIT_M_PER_MIN)
+    return old_transit_minutes(d)
 
 
 Near = list[tuple[float, StationRow]]
@@ -211,10 +225,15 @@ class LegChoice:
     cost: float    # 탐색 비용(도보면 분 × 걷기 가중치)
 
 
-def leg_choice(d: float, near_a: Near, near_b: Near, walk_weight: float = WALK_WEIGHT) -> LegChoice:
-    """P3: 도보 분 × 가중치와 전철 추정 분 중 작은 쪽. 차이가 TIE_MIN 안이면 환승 적은 쪽, 같으면 전철이 느리지 않을 때만 전철."""
+def leg_choice(d: float, near_a: Near, near_b: Near, walk_weight: float = WALK_WEIGHT,
+               walk_cap: int | None = None) -> LegChoice:
+    """P3: 도보 분 × 가중치와 전철 추정 분 중 작은 쪽. 차이가 TIE_MIN 안이면 환승 적은 쪽, 같으면 전철이 느리지 않을 때만 전철.
+    walk_cap(P2 걷기 적게): 도보 분이 이보다 크면 도보를 고르지 않는다."""
     walk = walk_minutes(d)
     t = via_stations(near_a, near_b)
+    if walk_cap is not None and walk > walk_cap:
+        m = t.minutes if t else old_transit_minutes(d)
+        return LegChoice("transit_est", m, float(m))
     if t is None:
         if d <= WALK_MAX_M:
             return LegChoice("walk", walk, walk * walk_weight)
@@ -236,30 +255,40 @@ def _estimated_leg(frm: str, to: str, a: tuple, b: tuple, c: LegChoice) -> Leg:
                   "maps_url": _maps_url(a, b, "walking" if walk else "transit")})
 
 
+Choices = dict[tuple[str, str], LegChoice]
+
+
 def choice_table(pts: dict[str, tuple], stations: Sequence[StationRow],
-                 walk_weight: float = WALK_WEIGHT) -> dict[tuple[str, str], LegChoice]:
+                 walk_weight: float = WALK_WEIGHT, walk_cap: int | None = None) -> Choices:
     """모든 지점 쌍의 구간 수단(가까운 역은 지점마다 한 번만 찾는다)."""
     near = {k: nearby_stations(p, stations) for k, p in pts.items()}
-    return {(a, b): leg_choice(distance_m(pts[a], pts[b]), near[a], near[b], walk_weight)
+    return {(a, b): leg_choice(distance_m(pts[a], pts[b]), near[a], near[b], walk_weight, walk_cap)
             for a in pts for b in pts if a != b}
+
+
+def cost_table(choices: Choices, leg_cap: float | None = None) -> dict[tuple[str, str], float]:
+    """탐색(search)용 이동 비용표. leg_cap(P2): 고른 수단의 추정 분이 상한을 넘는 구간은 무한대(그 구간을 쓰는 루트는 못 고름)."""
+    return {k: c.cost if leg_cap is None or c.minutes <= leg_cap else math.inf for k, c in choices.items()}
 
 
 def minutes_table(pts: dict[str, tuple], stations: Sequence[StationRow],
                   walk_weight: float = WALK_WEIGHT) -> dict[tuple[str, str], float]:
-    """탐색(search)용 이동 비용표: 모든 지점 쌍의 고른 수단 비용(P3)."""
-    return {k: c.cost for k, c in choice_table(pts, stations, walk_weight).items()}
+    """탐색(search)용 이동 비용표: 모든 지점 쌍의 고른 수단 비용(P3, 상한 없음)."""
+    return cost_table(choice_table(pts, stations, walk_weight))
 
 
 async def plan(start: dict, stops: Sequence[PlaceRow], walker: WalkRouter, *,
                walk_timeout_s: float = WALK_TIMEOUT_S, max_walk_calls: int = MAX_WALK_CALLS, on_walk_calls=None,
-               stations: Sequence[StationRow] = (), walk_weight: float = WALK_WEIGHT) -> RoutePlan:
+               stations: Sequence[StationRow] = (), walk_weight: float = WALK_WEIGHT,
+               walk_cap: int | None = None) -> RoutePlan:
     """stops는 방문 순서대로(search가 정함). 구간 수단은 탐색과 같은 선택(P3), 도보로 고른 구간만 구글 도보로 바꾼다(병렬, 앞 구간부터 상한까지).
     시각·체류는 없다(P1c, D-071 ⑩)."""
     pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in stops}
     order = [r.id for r in stops]
     seq = ["start", *order]
     near = {k: nearby_stations(p, stations) for k, p in pts.items()}
-    legs = [_estimated_leg(a, b, pts[a], pts[b], leg_choice(distance_m(pts[a], pts[b]), near[a], near[b], walk_weight))
+    legs = [_estimated_leg(a, b, pts[a], pts[b], leg_choice(distance_m(pts[a], pts[b]), near[a], near[b], walk_weight,
+                                                     walk_cap))
             for a, b in zip(seq, seq[1:])]
     walk_idx = [i for i, leg in enumerate(legs) if leg.mode == "walk"][:max_walk_calls]
 
