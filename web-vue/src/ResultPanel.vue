@@ -104,7 +104,7 @@ function legText(l: Leg) {
               <a class="act" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener" data-testid="place-map">구글 지도<span class="sr">에서 열기(새 창)</span></a>
               <button type="button" class="act" data-testid="replace" :disabled="!!replacing || !state.recId"
                       @click="$emit('replace', r.place.id)">{{ replacing === r.place.id ? "바꾸는 중…" : "다른 곳으로 바꾸기" }}</button>
-              <!-- 세 링크는 줄 폭(약 235px)에 한 줄로 안 들어가 신고는 늘 둘째 줄에 둔다(명세 결과.md 3절 "카드 링크 셋") -->
+              <!-- 세 링크는 줄 폭(1440 약 236px·375 약 205px)에 한 줄로 안 들어가 신고는 늘 둘째 줄에 둔다(명세 결과.md 3절 "카드 링크 셋") -->
               <span class="acts-break" aria-hidden="true" />
               <button type="button" class="act" data-testid="report" :disabled="!state.recId"
                       @click="$emit('report', { id: r.place.id, name_ko: r.place.name_ko })">정보가 틀렸어요</button>
