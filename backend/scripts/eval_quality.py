@@ -711,6 +711,7 @@ def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Bu
             "fallback_reason": r.rec["fallback_reason"], "candidate_ids": r.rec["candidate_ids"],
             "picked_ids": r.rec["picked_ids"], "order": result.get("order", []),
             "stays": {p["id"]: p["stay_min"] for p in result.get("picks", [])},
+            "scores": result.get("scores", {}),  # 후보 id → Claude 점수(α·λ를 다시 호출 없이 맞출 때 씀)
             # AI 소개 문장만 남긴다(템플릿은 이름·지역으로 다시 만들 수 있어 남기지 않음)
             "intros": [{"id": p["id"], "basis": p["intro"]["basis"],
                         **({"text": p["intro"]["text"]} if p["intro"]["basis"] == "wikivoyage" else {})}
