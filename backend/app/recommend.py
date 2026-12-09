@@ -3,11 +3,33 @@ import math
 import random
 import re
 from collections.abc import Sequence
+from dataclasses import dataclass
+from types import EllipsisType
 
 from app.contract import RouteRequest
 from app.repo import CityInfo, PlaceRow
 
-RADIUS_M = {"half": 3000, "full": 6000}          # [조정] 출발 지점에서 직선거리
+RADIUS_M = {"half": 3000, "full": 6000}          # [조정] 출발 지점에서 직선거리('시내 곳곳' 반경)
+
+
+@dataclass(frozen=True)
+class Range:
+    """P2 이동 범위 단계(D-071 ①, D-073). radius_m: 기간별 출발 지점 반경(None = 기준 도시 전체).
+    leg_cap: 한 번 이동 상한(분, 고른 수단의 추정 분). lam: 이동 1분 벌점(search 목적식 λ)."""
+    radius_m: dict[str, int] | None
+    leg_cap: int
+    lam: float
+
+
+# [제안] P2 수치(fixture 40사례 측정, 5_구현계획 P2 줄). 기준 도시는 지금 오사카뿐('auto' = 오사카, D-073)
+RANGES = {
+    "near": Range({"half": 1500, "full": 2000}, 15, 0.3),   # 한 동네 위주: 출발 지점 주변 도보권
+    "city": Range(RADIUS_M, 30, 0.2),                      # 시내 곳곳(기본): 지금 반경·λ, 상한은 지금 결과를 바꾸지 않는 값
+    "far": Range(None, 45, 0.15),                          # 멀어도 괜찮아요: 근교 데이터 전까지 오사카 시내 전체(D-072 ①)
+}
+EXPAND = {"near": "city"}  # 후보가 모자랄 때 반경을 넓히는 다음 단계(시내 곳곳은 넓히지 않음: 기본값 결과가 P2 전과 같게)
+LEG_CAP_RELAX = 1.5   # [제안] 상한 안 루트가 없을 때 상한 × 이 값
+MIN_PLACES = 3        # 장소 수를 줄일 때 하한(D-071 ⑤ 반나절 최소)
 MAX_BAND = {"low": 1, "mid": 2, "high": 3}
 LESSER_KNOWN_QUOTA = {"low": 4, "mid": 10, "high": 14}
 CANDIDATE_COUNT = 20
@@ -39,12 +61,21 @@ def closed_unknown(row: PlaceRow) -> bool:
     return row.closed_days is None
 
 
-def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo) -> list[PlaceRow]:
-    """정본 1번 + R2a 이미 본 장소(exclude_ids) 제외. 저장소가 이미 city·active·좌표 있음으로 거른 행을 받는다."""
+def radius_of(req: RouteRequest, stage: str | None = None) -> int | None:
+    """그 단계(없으면 요청의 단계)·기간의 반경(m). None = 기준 도시 전체."""
+    r = RANGES[stage or req.range].radius_m
+    return None if r is None else r[req.duration]
+
+
+def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *,
+                  radius: int | None | EllipsisType = ...) -> list[PlaceRow]:
+    """정본 1번 + R2a 이미 본 장소(exclude_ids) 제외. 저장소가 이미 city·active·좌표 있음으로 거른 행을 받는다.
+    radius: 출발 지점 반경(m), None = 도시 전체, 생략 = 요청 단계의 반경(P2)."""
     excluded = set(req.exclude_ids)
     weekday = req.trip_date.isoweekday()
     start = city.start_points[req.start_point]
-    radius = RADIUS_M[req.duration]
+    if radius is ...:
+        radius = radius_of(req)
     max_band = MAX_BAND[req.budget]
     return [
         r for r in rows
@@ -52,8 +83,23 @@ def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo) -
         and r.theme in req.themes
         and (r.closed_days is None or weekday not in r.closed_days)
         and (r.price_band is None or r.price_band <= max_band)
-        and distance_m(start, (r.lat, r.lng)) <= radius
+        and (radius is None or distance_m(start, (r.lat, r.lng)) <= radius)
     ]
+
+
+def widen_pool(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo) -> tuple[list[PlaceRow], int | None, bool]:
+    """P2 완화 1단계: 요청 단계 반경으로 거른 곳이 MIN_CANDIDATES보다 적으면 다음 단계 반경으로 넓힌다.
+    (거른 곳, 쓴 반경, 넓혔는지). 끝까지 모자라면 마지막 반경의 결과(select_candidates가 거절)."""
+    stage = req.range
+    radius = radius_of(req, stage)
+    pool = filter_places(rows, req, city, radius=radius)
+    widened = False
+    while len(pool) < MIN_CANDIDATES and stage in EXPAND:
+        stage = EXPAND[stage]
+        radius = radius_of(req, stage)
+        pool = filter_places(rows, req, city, radius=radius)
+        widened = True
+    return pool, radius, widened
 
 
 def _split(total: int, k: int) -> list[int]:

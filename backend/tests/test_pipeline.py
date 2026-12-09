@@ -184,9 +184,9 @@ def test_retry_once_then_fallback_to_allocation_order():
     by_id = {r.id: r for r in repo.places("osaka")}
     cands = [by_id[i] for i in rec["candidate_ids"]]
     start = repo.cities()[0].start_points["namba"]
-    minutes = routing.minutes_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
-                                    repo.stations("osaka"))
-    assert rec["picked_ids"] == pipeline.route_for(cands, pipeline.rank_scores(cands), minutes, (5, 7))
+    choices = routing.choice_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
+                                   repo.stations("osaka"))
+    assert rec["picked_ids"] == pipeline.route_for(cands, pipeline.rank_scores(cands), choices, (5, 7)).order
     intros = [e for e in ev if e.type == "intro"]
     assert intros and all(i.basis == "template" for i in intros)
 
@@ -521,3 +521,108 @@ def test_routing_gets_station_data_from_repo(monkeypatch):
     ev = run(req(), services(repo=repo))
     assert types(ev)[-1] == "done"
     assert seen["stations"] == repo.stations("osaka") and seen["stations"]
+
+
+# --- P2 이동 범위·걷기 적게·완화 ---
+
+def _legs(ev):
+    return next(e for e in ev if e.type == "route").legs
+
+
+def _est(repo, rec, r):
+    """고른 순서의 구간 추정(구글 도보로 바꾸기 전 값) — 상한 검사용."""
+    by_id = {p.id: p for p in repo.places("osaka")}
+    start = repo.cities()[0].start_points[r.start_point]
+    order = rec["result"]["order"]
+    pts = {"start": (start["lat"], start["lng"])} | {i: (by_id[i].lat, by_id[i].lng) for i in order}
+    ch = routing.choice_table(pts, repo.stations("osaka"), *routing.walking(r.less_walking))
+    seq = ["start", *order]
+    return [ch[(a, b)] for a, b in zip(seq, seq[1:])]
+
+
+@pytest.mark.parametrize("kw", [dict(seed=1), dict(seed=7, duration="half"), dict(seed=3, themes=["food", "cafe"]),
+                                dict(seed=9, start_point="umeda")])
+def test_request_without_p2_fields_is_same_as_before_p2(monkeypatch, kw):
+    """성공 기준 ①: 새 필드 없는 요청 = 시내 곳곳·걷기 적게 끔 = P2 전(상한 없음·반경·λ·걷기 가중치 그대로)."""
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(**kw), services(repo=repo))
+    assert ev[-1].type == "done" and ev[-1].relaxed == []
+    rec = repo.rec_logs[-1]
+    assert rec["conditions"]["range"] == "city" and rec["conditions"]["less_walking"] is False
+    assert rec["result"]["limits"] == {"radius_m": recommend.RADIUS_M[req(**kw).duration],
+                                       "leg_cap": recommend.RANGES["city"].leg_cap, "relaxed": []}
+    monkeypatch.setitem(recommend.RANGES, "city", recommend.Range(recommend.RADIUS_M, 10**6, 0.2))  # 상한 없음
+    before_repo = FixtureRepository(FIXTURE)
+    before = run(req(**kw), services(repo=before_repo))
+    assert before_repo.rec_logs[-1]["picked_ids"] == rec["picked_ids"]
+    assert [lg.model_dump() for lg in _legs(before)] == [lg.model_dump() for lg in _legs(ev)]
+
+
+@pytest.mark.parametrize("rng", ["near", "city", "far"])
+@pytest.mark.parametrize("less", [False, True])
+def test_each_range_keeps_leg_cap_and_place_count_without_relaxing(rng, less):
+    """성공 기준 ②④: 완화가 없으면 구간 상한 위반 0·방문 수 범위 안·반경 안, 걷기 적게면 도보 상한 넘는 도보 구간 0."""
+    repo = FixtureRepository(FIXTURE)
+    for seed in (1, 2, 3):
+        r = req(seed=seed, range=rng, less_walking=less)
+        ev = run(r, services(repo=repo))
+        assert ev[-1].type == "done", ev[-1]
+        rec = repo.rec_logs[-1]
+        est = _est(repo, rec, r)
+        lo, hi = llm.PICK_RANGE[r.duration]
+        if not ev[-1].relaxed:
+            assert all(c.minutes <= recommend.RANGES[rng].leg_cap for c in est)
+            assert lo <= len(rec["result"]["order"]) <= hi
+            radius = recommend.radius_of(r)
+            start = repo.cities()[0].start_points["namba"]
+            by_id = {p.id: p for p in repo.places("osaka")}
+            assert radius is None or all(recommend.distance_m(start, (by_id[i].lat, by_id[i].lng)) <= radius
+                                         for i in rec["result"]["order"])
+        cap = rec["result"]["limits"]["leg_cap"]
+        assert all(c.minutes <= cap for c in est)  # 완화했어도 늘린 상한은 지킨다
+        if less:
+            assert not [c for c in est if c.mode == "walk" and c.minutes > routing.LESS_WALK_CAP]
+            walks = [lg for lg in _legs(ev) if lg.mode == "walk"]
+            assert all(lg.estimated is False for lg in walks)  # 도보 구간은 구글 도보로 바뀜(가짜)
+
+
+def test_too_few_nearby_candidates_widens_radius_and_says_so(monkeypatch):
+    monkeypatch.setitem(recommend.RANGES, "near", recommend.Range({"half": 300, "full": 300}, 15, 0.3))
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(range="near"), services(repo=repo))
+    assert ev[-1].type == "done" and ev[-1].relaxed[0] == "radius"
+    assert repo.rec_logs[-1]["result"]["limits"]["radius_m"] == recommend.RADIUS_M["full"]
+
+
+def test_tight_leg_cap_is_relaxed_then_place_count(monkeypatch):
+    repo = FixtureRepository(FIXTURE)
+    # 상한 6분 → 9분으로 늘려도 5곳 묶음이 없고, 장소 수를 줄여 3곳 이상
+    monkeypatch.setitem(recommend.RANGES, "near", recommend.Range({"half": 1500, "full": 2000}, 6, 0.3))
+    ev = run(req(range="near", seed=1), services(repo=repo))
+    assert ev[-1].type == "done"
+    rec = repo.rec_logs[-1]
+    assert "leg_cap" in ev[-1].relaxed and rec["result"]["limits"]["leg_cap"] == 6 * recommend.LEG_CAP_RELAX
+    n = len(rec["result"]["order"])
+    assert recommend.MIN_PLACES <= n and (("count" in ev[-1].relaxed) == (n < llm.PICK_RANGE["full"][0]))
+    assert ev[-1].relaxed == [x for x in ("radius", "leg_cap", "count") if x in ev[-1].relaxed]  # 푼 순서
+
+
+def test_no_route_even_after_relaxing_is_not_enough_before_calling_claude(monkeypatch):
+    monkeypatch.setitem(recommend.RANGES, "near", recommend.Range({"half": 1500, "full": 2000}, 0, 0.3))
+    script = ScriptLLM([answer(["c01"])])
+    ev = run(req(range="near"), services(script))
+    assert ev[-1].type == "error" and ev[-1].code == ErrorCode.NOT_ENOUGH_CANDIDATES
+    assert script.calls == 0
+
+
+def test_route_for_relaxes_in_order():
+    repo = FixtureRepository(FIXTURE)
+    cands = recommend.filter_places(repo.places("osaka"), req(), repo.cities()[0])[:20]
+    start = repo.cities()[0].start_points["namba"]
+    choices = routing.choice_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
+                                   repo.stations("osaka"))
+    scores = pipeline.rank_scores(cands)
+    wide = pipeline.route_for(cands, scores, choices, (5, 7), recommend.Range(None, 10**6, 0.2))
+    assert wide.relaxed == [] and 5 <= len(wide.order) <= 7
+    with pytest.raises(recommend.NotEnoughCandidates):
+        pipeline.route_for(cands, scores, choices, (5, 7), recommend.Range(None, 0, 0.2))

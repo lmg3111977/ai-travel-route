@@ -6,16 +6,19 @@
   실제 생성(유료, 민규 승인 후): python -X utf8 scripts/eval_quality.py --live --db --live-embed --judge-live --max-calls 90
       → 생성 Claude(Haiku 5.5)·심사 Claude(기본 Opus 5.5). 구글은 늘 가짜(A-1). rec_log에 쓰지 않는다
   AI 없는 대체만:             python -X utf8 scripts/eval_quality.py --no-ai --out noai
+  P2 이동 범위 단계별:         python -X utf8 scripts/eval_quality.py --range near [--less-walking]  (모든 사례에 덮어씀)
   블라인드 비교 시트:          python -X utf8 scripts/eval_quality.py --blind eval_out/A.json eval_out/B.json
   운영 지표(DB 읽기 전용):     python -X utf8 scripts/eval_quality.py --ops --days 7   (L7: 완료율·평균 별점 포함)
 
 결정적 검사(사례마다): done · 지어낸 장소 0(후보 밖 id·지어낸 별칭) · 개수(half 3~4·full 5~7, order = 고른 곳)
-· 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경 · 루트(구간이 order와 같음, P1부터 시간창 검사 없음 D-071 ⑩) · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
+· 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경(P2: 실제로 쓴 반경 result.limits) · 구간 상한(P2: 고른 수단의 추정 분 ≤
+result.limits.leg_cap, 걷기 적게면 도보 상한 넘는 도보 구간 0, 개수는 장소 수 완화(count)면 3곳부터) · 루트(구간이 order와 같음, P1부터 시간창 검사 없음 D-071 ⑩) · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
 · rec_log에 구글 유래 값 없음. 합계 검사: 같은 조건 반복 Jaccard 평균 ≤0.5, 다른 조건 Jaccard 평균 ≤0.3(A-7: AI 대체가 없는 실행만),
 AI 대체 비율 ≤10%, AI 소개 비율(대체 아닌 실행에서 발췌 있는 장소 중 basis=wikivoyage) ≥50% — 이 셋은 --no-ai면 건너뜀,
 덜 알려진 곳 비율 평균 high ≥ low(둘 중 하나가 없으면 판정 불가 = 실패).
 루트 품질(P0, 판정 없음·기준값만): 장소당 우회 거리(실제 순서 − 같은 장소 최단 순서, 직선 m)·장소당 이동 거리·선 엇갈림·135° 넘게 되돌아간 횟수
 ·총 추정 이동·구간 최대 이동(분)·테마 충족률 — 사례별은 cases[].metrics.route, 평균은 route_quality.
+P2 범위 집계(range_summary, 판정 없음): 후보 수 평균·완화 발생률(반경·상한·장소 수)·총 이동·구간 최대.
 종료 코드 0 = 모두 통과, 1 = 검사 하나라도 미달·호출 상한에 멈춤·심사 못 한 사례 있음·결과에 금지 필드,
 2 = 설정 문제(DB 주소·키 없음, DB 연결 실패, --judge-live를 --live 없이 씀, --live --db인데 --live-embed 없음, 블라인드 두 파일의 사례가 다름).
 LLM 심사(--judge 가짜 결정적 점수 / --judge-live 실제 Claude, --live와 함께만): AI 소개(basis=wikivoyage)마다 1~5점 —
@@ -285,11 +288,26 @@ def _route(run: CaseRun):
     return next((e for e in run.events if e.type == "route"), None)
 
 
-def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dict[str, list[str]]:
-    """검사 이름 → 문제 목록(빈 목록 = 통과)."""
+def relaxed_of(run: CaseRun) -> list[str]:
+    done = next((e for e in run.events if e.type == "done"), None)
+    return list(done.relaxed) if done else []
+
+
+def leg_estimates(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, stations) -> list:
+    """고른 순서의 구간 수단(추정, 구글 도보로 바꾸기 전) — 파이프라인과 같은 걷기 설정."""
+    order = list((run.rec["result"] or {}).get("order") or [])
+    s = city.start_points[run.req.start_point]
+    pts = {"start": (s["lat"], s["lng"])} | {p: (places[p].lat, places[p].lng) for p in order if p in places}
+    ch = routing.choice_table(pts, stations, *routing.walking(run.req.less_walking))
+    seq = ["start", *order]
+    return [ch[(a, b)] for a, b in zip(seq, seq[1:]) if (a, b) in ch]
+
+
+def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, stations=None) -> dict[str, list[str]]:
+    """검사 이름 → 문제 목록(빈 목록 = 통과). stations가 있으면 P2 구간 상한도 검사한다."""
     rec, req = run.rec, run.req
     c: dict[str, list[str]] = {k: [] for k in ("done", "fabricated", "count", "duplicate", "closed", "theme", "budget",
-                                               "radius", "route", "intro", "google_free")}
+                                               "radius", "leg_cap", "route", "intro", "google_free")}
     if rec["status"] != "done":
         c["done"].append(f"status={rec['status']} error={rec['meta'].get('error_code')}")
         return c
@@ -306,6 +324,8 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
         c["fabricated"].append("order ⊄ picked")
 
     lo, hi = llm.PICK_RANGE[req.duration]
+    if "count" in relaxed_of(run):
+        lo = recommend.MIN_PLACES
     if not lo <= len(picked) <= hi:
         c["count"].append(f"고른 곳 {len(picked)} (허용 {lo}~{hi})")
     if order != picked:
@@ -317,6 +337,8 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
 
     weekday, max_band = req.trip_date.isoweekday(), recommend.MAX_BAND[req.budget]
     start = city.start_points[req.start_point]
+    limits = result.get("limits") or {}
+    radius = limits["radius_m"] if limits else recommend.radius_of(req)
     for pid in order:
         p = places.get(pid)
         if p is None:
@@ -327,8 +349,16 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
             c["theme"].append(f"{pid} {p.theme}")
         if p.price_band is not None and p.price_band > max_band:
             c["budget"].append(f"{pid} band {p.price_band}")
-        if recommend.distance_m(start, (p.lat, p.lng)) > recommend.RADIUS_M[req.duration]:
+        if radius is not None and recommend.distance_m(start, (p.lat, p.lng)) > radius:
             c["radius"].append(f"{pid} 반경 밖")
+
+    if stations is not None:
+        est = leg_estimates(run, places, city, stations)
+        cap = limits.get("leg_cap")
+        c["leg_cap"] += [f"구간 {e.minutes}분 > 상한 {cap}" for e in est if cap is not None and e.minutes > cap]
+        if req.less_walking:
+            c["leg_cap"] += [f"도보 {e.minutes}분 > 도보 상한 {routing.LESS_WALK_CAP}" for e in est
+                             if e.mode == "walk" and e.minutes > routing.LESS_WALK_CAP]
 
     route = _route(run)
     if route is None or [leg.to for leg in route.legs] != order:
@@ -353,7 +383,8 @@ def case_metrics(run: CaseRun, places: dict[str, PlaceRow]) -> dict:
     rec = run.rec
     order = (rec["result"] or {}).get("order") or []
     lk = [places[p].lesser_known for p in order if p in places]
-    return {"places": len(order), "fallback": rec["fallback_reason"] is not None,
+    return {"places": len(order), "candidates": len(rec["candidate_ids"]), "relaxed": relaxed_of(run),
+            "fallback": rec["fallback_reason"] is not None,
             "lesser_known_ratio": round(sum(lk) / len(lk), 3) if lk else None,
             "first_place_ms": rec["first_place_ms"], "latency_ms": rec["latency_ms"],
             "llm_calls": rec["meta"]["llm_calls"], "tokens": rec["tokens"]}
@@ -424,6 +455,26 @@ def route_quality(rows: list[dict]) -> dict:
     return {"cases": len(ms), **{k: round(statistics.mean(m[k] for m in ms), 3) if ms else None for k in ROUTE_KEYS}}
 
 
+def range_summary(rows: list[dict]) -> dict:
+    """P2 이동 범위 집계(판정 없음): done 사례의 후보 수·완화 발생률·총 이동·구간 최대(평균·최대)."""
+    done = [r for r in rows if r["metrics"].get("route")]
+    n = len(done)
+
+    def rate(code):
+        return round(sum(code in r["metrics"]["relaxed"] for r in done) / n, 3) if n else None
+
+    def mean(xs):
+        return round(statistics.mean(xs), 2) if xs else None
+    return {"cases": n, "candidates": mean([r["metrics"]["candidates"] for r in done]),
+            "relaxed_any": round(sum(bool(r["metrics"]["relaxed"]) for r in done) / n, 3) if n else None,
+            **{f"relaxed_{k}": rate(k) for k in ("radius", "leg_cap", "count")},
+            "places": mean([r["metrics"]["places"] for r in done]),
+            "travel_min": mean([r["metrics"]["route"]["travel_min"] for r in done]),
+            "max_leg_min": mean([r["metrics"]["route"]["max_leg_min"] for r in done]),
+            "max_leg_worst": max((r["metrics"]["route"]["max_leg_min"] for r in done), default=None),
+            "leg_cap_violations": sum(len(r["checks"]["leg_cap"]) for r in rows)}
+
+
 def diversity(runs: list[CaseRun]) -> dict:
     """같은 조건(group) 연속 쌍과 조건이 다른 모든 쌍의 picked_ids Jaccard. AI 대체가 없는 done 실행만(A-7)."""
     ok = [r for r in runs if r.rec["status"] == "done" and r.rec["fallback_reason"] is None]
@@ -451,12 +502,14 @@ class Report:
     ai_intro_ratio: float | None
     passed: bool
     route_quality: dict
+    range_summary: dict
 
 
-def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *, no_ai: bool) -> Report:
+def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *, no_ai: bool,
+             stations=None) -> Report:
     rows = []
     for r in runs:
-        checks = check_case(r, places, city)
+        checks = check_case(r, places, city, stations)
         rows.append({"name": r.case["name"], "checks": checks, "failed": any(checks.values()),
                      "metrics": {**case_metrics(r, places), "route": route_metrics(r, places, city)}})
     div = diversity(runs)
@@ -484,7 +537,7 @@ def evaluate(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, *
     elif lk["high"] < lk["low"]:
         agg["lesser_known"].append(f"덜 알려진 곳 비율 high {lk['high']} < low {lk['low']}")
     passed = bool(runs) and not any(row["failed"] for row in rows) and not any(agg.values())
-    return Report(rows, agg, div, fb, lk, ai_intro, passed, route_quality(rows))
+    return Report(rows, agg, div, fb, lk, ai_intro, passed, route_quality(rows), range_summary(rows))
 
 
 def ai_intro_ratio(runs: list[CaseRun], places: dict[str, PlaceRow]) -> float | None:
@@ -674,6 +727,11 @@ def print_report(report: Report, runs: list[CaseRun], labels: dict, budget: Budg
     print(f"루트 품질(P0, {q['cases']}사례 평균, 판정 없음): 장소당 우회 {fmt(q['detour_per_place_m'], 0)}m · "
           f"장소당 이동 {fmt(q['meters_per_place'], 0)}m · 선 엇갈림 {fmt(q['crossings'])}회 · 되돌아감 {fmt(q['reversals'])}회 · "
           f"총 이동 {fmt(q['travel_min'], 1)}분 · 구간 최대 {fmt(q['max_leg_min'], 1)}분 · 테마 충족 {fmt(q['theme_coverage'])}")
+    g = report.range_summary
+    print(f"이동 범위(P2, {g['cases']}사례, 판정 없음): 후보 {fmt(g['candidates'], 1)}곳 · 완화 {fmt(g['relaxed_any'])}"
+          f"(반경 {fmt(g['relaxed_radius'])} · 상한 {fmt(g['relaxed_leg_cap'])} · 장소 수 {fmt(g['relaxed_count'])}) · "
+          f"방문 {fmt(g['places'], 1)}곳 · 총 이동 {fmt(g['travel_min'], 1)}분 · 구간 최대 {fmt(g['max_leg_min'], 1)}분"
+          f"(가장 긴 {g['max_leg_worst']}분) · 상한 위반 {g['leg_cap_violations']}건")
     for k, v in report.aggregate.items():
         if v:
             print(f"합계 검사 실패 {k}: {'; '.join(v)}")
@@ -722,7 +780,7 @@ def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Bu
             "max_calls": budget.max_calls, "stopped": stopped, "passed": report.passed and not stopped,
             "aggregate": report.aggregate, "diversity": report.diversity, "fallback_ratio": report.fallback_ratio,
             "lesser_known_by_level": report.lesser_known_by_level, "ai_intro_ratio": report.ai_intro_ratio,
-            "route_quality": report.route_quality, "generation_tokens": gen_tokens(runs),
+            "route_quality": report.route_quality, "range_summary": report.range_summary, "generation_tokens": gen_tokens(runs),
             **({"judge": {k: v for k, v in judge.items() if k != "scores"}} if judge else {}), "cases": cases}
 
 
@@ -895,6 +953,8 @@ def parse_args(argv=None):
     p.add_argument("--blind-seed", type=int, default=0, help="A/B 섞기 seed")
     p.add_argument("--ops", action="store_true", help="운영 지표(rec_log 읽기 전용)")
     p.add_argument("--days", type=int, default=7, help="--ops 기간(일)")
+    p.add_argument("--range", choices=["near", "city", "far"], help="P2 이동 범위를 모든 사례에 덮어씀(없으면 사례 값, 기본 city)")
+    p.add_argument("--less-walking", action="store_true", help="P2 걷기 적게를 모든 사례에 켬")
     return p.parse_args(argv)
 
 
@@ -922,12 +982,14 @@ def _main(args) -> int:
     judge_on = args.judge or args.judge_live
     judge_model = llm.MODELS[args.judge_model] if judge_on else None
     cases = load_cases(Path(args.cases))
+    override = {**({"range": args.range} if args.range else {}), **({"less_walking": True} if args.less_walking else {})}
+    cases = [{**c, **override} for c in cases]
     print(estimate_text(len(cases), live=args.live, judge_live=args.judge_live, judge_model=judge_model,
                         max_calls=args.max_calls))
     ctx = build_context(live=args.live, db=args.db, no_ai=args.no_ai, max_calls=args.max_calls,
                         live_embed=args.live_embed)
     runs, stopped = asyncio.run(run_all(ctx, cases))
-    report = evaluate(runs, ctx.places, ctx.city, no_ai=args.no_ai)
+    report = evaluate(runs, ctx.places, ctx.city, no_ai=args.no_ai, stations=ctx.repo.stations("osaka"))
     print_report(report, runs, ctx.labels, ctx.budget, stopped)
 
     judge = None

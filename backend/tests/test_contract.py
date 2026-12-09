@@ -115,3 +115,25 @@ def test_exclude_ids_default_empty_and_deduplicated():
 def test_exclude_ids_rejects_too_many_or_bad_format(bad):
     with pytest.raises(ValidationError):
         RouteRequest(**VALID, exclude_ids=bad)
+
+
+def test_p2_fields_default_to_auto_city_and_walking_off():
+    req = RouteRequest(**VALID)
+    assert (req.base_city, req.range, req.less_walking) == ("auto", "city", False)
+    req = RouteRequest(**VALID, base_city="osaka", range="near", less_walking=True)
+    assert (req.base_city, req.range, req.less_walking) == ("osaka", "near", True)
+
+
+@pytest.mark.parametrize("bad", [{"range": "anywhere"}, {"base_city": "tokyo"}, {"less_walking": "maybe"}])
+def test_p2_fields_reject_unknown_values(bad):
+    with pytest.raises(ValidationError):
+        RouteRequest(**VALID, **bad)
+
+
+def test_done_relaxed_defaults_to_empty_list():
+    done = TypeAdapter(Event).validate_python({"type": "done", "rec_id": "x"})
+    assert done.relaxed == []
+    done = TypeAdapter(Event).validate_python({"type": "done", "rec_id": "x", "relaxed": ["radius", "count"]})
+    assert done.relaxed == ["radius", "count"]
+    with pytest.raises(ValidationError):
+        TypeAdapter(Event).validate_python({"type": "done", "rec_id": "x", "relaxed": ["time"]})

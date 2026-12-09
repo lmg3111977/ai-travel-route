@@ -6,6 +6,8 @@
   가장 좋은 후보와 순서를 고른다(같으면 rec 후보 순서가 앞인 곳). 점수가 없는 옛 rec은 모두 기본 점수 → 이동이 적은 곳.
   → 구간 다시 계산(routing.plan, 시각 없음 P1c).
   영업 확인은 하지 않는다(D-068: 구글 Places 호출 0, 폐업 신고 장소만 매일 작업이 확인).
+- P2: 추천 때 쓴 반경·한 번 이동 상한(rec_log result.limits, 완화 포함)과 그 단계의 λ·걷기 적게를 그대로 쓴다.
+  상한을 넘는 구간이 생기는 후보는 고르지 않고, 모두 넘으면 409. limits가 없는 옛 rec은 그 단계 반경·상한 없음(P2 전과 같음).
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
@@ -46,11 +48,17 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
         raise StaleRec("route places are no longer available")
     stations = await asyncio.to_thread(svc.repo.stations, cond.city)
 
-    scores = (rec.get("result") or {}).get("scores") or {}
+    result = rec.get("result") or {}
+    scores = result.get("scores") or {}
+    limits = result.get("limits")
+    radius = limits["radius_m"] if limits else recommend.radius_of(cond)
+    leg_cap = limits["leg_cap"] if limits else None
+    stage = recommend.RANGES[cond.range]
+    walk_weight, walk_cap = routing.walking(cond.less_walking)
 
     theme = rows[req.replace_id].theme
     blocked = set(req.kept_ids) | set(req.exclude_ids)
-    pool = [r for r in recommend.filter_places(list(rows.values()), cond, city)
+    pool = [r for r in recommend.filter_places(list(rows.values()), cond, city, radius=radius)
             if r.id in candidate_ids and r.theme == theme and r.id not in blocked]
     if not pool:
         raise NoCandidate(theme)
@@ -59,15 +67,18 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
 
     start = city.start_points[cond.start_point]
     kept = [rows[i] for i in req.kept_ids if i != req.replace_id]
-    minutes = routing.minutes_table({"start": (start["lat"], start["lng"])}
-                                    | {r.id: (r.lat, r.lng) for r in [*kept, *pool]}, stations)
+    choices = routing.choice_table({"start": (start["lat"], start["lng"])}
+                                   | {r.id: (r.lat, r.lng) for r in [*kept, *pool]}, stations, walk_weight, walk_cap)
+    minutes = routing.cost_table(choices, leg_cap)
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in [*kept, *pool]}
     best = None
     for r in pool:
         ids = [*(k.id for k in kept), r.id]
-        value, order = search.best_route(ids, table, minutes, k_range=(len(ids), len(ids)))
-        if best is None or value > best[0] + 1e-9:
+        value, order = search.best_route(ids, table, minutes, k_range=(len(ids), len(ids)), lam=stage.lam)
+        if search.feasible(value) and (best is None or value > best[0] + 1e-9):
             best = (value, order, r)
+    if best is None:  # 어느 후보로 바꿔도 한 번 이동 상한을 넘는다(P2)
+        raise NoCandidate(theme)
     _, order, chosen_row = best
 
     def walk_calls_out(n: int) -> None:
@@ -76,7 +87,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
 
     plan = await routing.plan(start, [rows[pid] for pid in order], svc.walker,
                               walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
-                              stations=stations)
+                              stations=stations, walk_weight=walk_weight, walk_cap=walk_cap)
     pick = Pick(chosen_row, None)
     return ReplaceResponse(rec_id=rec["id"], replaced_id=req.replace_id, place=_place_event(pick), intro=_intro(pick),
                            route=RouteEvent(order=plan.order, legs=plan.legs))

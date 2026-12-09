@@ -551,3 +551,59 @@ def test_route_quality_baseline_in_report_and_file(fake_runs, tmp_path, capsys):
     assert "루트 품질" in capsys.readouterr().out
     data = json.loads((tmp_path / "q.json").read_text(encoding="utf-8"))
     assert data["route_quality"]["cases"] == 40 and "route" in data["cases"][0]["metrics"]
+
+
+# ── P2 이동 범위 ─────────────────────────────────────────────
+
+def test_leg_cap_check_uses_the_recs_limits(fake_runs):
+    ctx, runs = fake_runs
+    stations = ctx.repo.stations("osaka")
+    run = runs[0]
+    assert not eq.check_case(run, ctx.places, ctx.city, stations)["leg_cap"]
+    bad = copy_run(run)
+    bad.rec["result"]["limits"]["leg_cap"] = 1  # 상한을 줄이면 같은 루트가 위반
+    assert eq.check_case(bad, ctx.places, ctx.city, stations)["leg_cap"]
+    assert not eq.check_case(bad, ctx.places, ctx.city)["leg_cap"]  # 역 데이터를 안 주면 검사하지 않음
+
+
+def test_radius_check_uses_widened_radius_and_count_relax_allows_three(fake_runs):
+    ctx, runs = fake_runs
+    run = next(r for r in runs if r.req.duration == "full")
+    bad = copy_run(run)
+    bad.rec["result"]["limits"]["radius_m"] = 1
+    assert eq.check_case(bad, ctx.places, ctx.city)["radius"]
+    bad.rec["result"]["limits"]["radius_m"] = None  # 도시 전체
+    assert not eq.check_case(bad, ctx.places, ctx.city)["radius"]
+    three = copy_run(run)
+    three.rec["picked_ids"] = three.rec["result"]["order"] = three.rec["result"]["order"][:3]
+    assert eq.check_case(three, ctx.places, ctx.city)["count"]
+    done = next(e for e in three.events if e.type == "done")
+    three.events[three.events.index(done)] = done.model_copy(update={"relaxed": ["leg_cap", "count"]})
+    assert not eq.check_case(three, ctx.places, ctx.city)["count"]
+
+
+def test_range_summary_counts_relax_rates(fake_runs):
+    ctx, runs = fake_runs
+    report = eq.evaluate(runs, ctx.places, ctx.city, no_ai=False, stations=ctx.repo.stations("osaka"))
+    g = report.range_summary
+    assert g["cases"] == 40 and g["relaxed_any"] == 0 and g["leg_cap_violations"] == 0
+    assert g["candidates"] > 12 and g["max_leg_worst"] >= g["max_leg_min"]
+    rows = [{**r, "metrics": {**r["metrics"], "relaxed": ["radius"] if i < 10 else []}}
+            for i, r in enumerate(report.rows)]
+    assert eq.range_summary(rows)["relaxed_radius"] == 0.25
+
+
+def test_range_option_overrides_every_case(tmp_path, capsys):
+    code = eq.main(["--range", "near", "--less-walking", "--out-dir", str(tmp_path), "--out", "near",
+                    "--cases", str(_two_cases(tmp_path))])
+    data = json.loads((tmp_path / "near.json").read_text(encoding="utf-8"))
+    assert all(c["conditions"]["range"] == "near" and c["conditions"]["less_walking"] for c in data["cases"])
+    assert "range_summary" in data and "이동 범위(P2" in capsys.readouterr().out
+    assert code in (0, 1)  # 두 사례로는 다양성·덜 알려진 곳 합계 판정이 될 수도 안 될 수도 있다
+
+
+def _two_cases(tmp_path):
+    cases = eq.load_cases()[:2]
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps({"cases": cases}, ensure_ascii=False), encoding="utf-8")
+    return path

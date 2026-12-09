@@ -89,6 +89,7 @@ def test_replace_uses_stored_scores_same_objective_as_recommend(client, svc):
     old = rec["result"]["order"][0]
     spares = same_theme_spares(rec, themes, old, svc.repo)
     assert set(rec["result"]["scores"]) == set(rec["candidate_ids"])
+    rec["result"]["limits"]["leg_cap"] = None  # 점수만 본다(P2 상한은 test_replace_keeps_the_recs_leg_cap)
     for want in (spares[0], spares[-1]):
         rec["result"]["scores"] = {**{c: 0 for c in rec["candidate_ids"]}, want: 10}
         r = client.post("/api/routes/replace", json=body(rec, old))
@@ -99,6 +100,7 @@ def test_replace_old_rec_without_scores_picks_least_travel(client, svc):
     rec, themes = recommend(client, svc)
     old = rec["result"]["order"][0]
     del rec["result"]["scores"]  # P1 전 rec: 모두 기본 점수 → 이동이 가장 적은 후보
+    del rec["result"]["limits"]  # P2 전 rec: 상한 없음
     out = client.post("/api/routes/replace", json=body(rec, old)).json()
     kept = [i for i in rec["result"]["order"] if i != old]
     rows = {r.id: r for r in svc.repo.places("osaka")}
@@ -228,3 +230,32 @@ def test_replace_works_after_recommend_with_note(client, svc):
     assert "note" not in rec["conditions"]
     r = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
     assert r.status_code == 200, r.text
+
+
+@pytest.mark.parametrize("kw", [dict(range="near"), dict(range="near", less_walking=True), dict(range="far")])
+def test_replace_keeps_the_recs_leg_cap(client, svc, kw):
+    """성공 기준 ②: 바꾸기 결과도 추천 때 쓴 한 번 이동 상한(완화 포함)을 넘지 않고, 걷기 적게면 도보 상한도 지킨다."""
+    for seed in (1, 2):
+        rec, themes = recommend(client, svc, seed=seed, **kw)
+        cap = rec["result"]["limits"]["leg_cap"]
+        for rid in rec["result"]["order"][:2]:
+            r = client.post("/api/routes/replace", json=body(rec, rid))
+            if r.status_code == 409:
+                continue
+            assert r.status_code == 200
+            order = r.json()["route"]["order"]
+            by_id = {p.id: p for p in svc.repo.places("osaka")}
+            start = svc.repo.cities()[0].start_points["namba"]
+            pts = {"start": (start["lat"], start["lng"])} | {i: (by_id[i].lat, by_id[i].lng) for i in order}
+            ch = routing.choice_table(pts, svc.repo.stations("osaka"),
+                                      *routing.walking(kw.get("less_walking", False)))
+            seq = ["start", *order]
+            assert all(ch[(a, b)].minutes <= cap for a, b in zip(seq, seq[1:]))
+            assert [lg["mode"] for lg in r.json()["route"]["legs"]] == [ch[(a, b)].mode for a, b in zip(seq, seq[1:])]
+
+
+def test_replace_with_every_candidate_over_cap_is_409(client, svc):
+    rec, themes = recommend(client, svc, seed=SEED, range="near")
+    rec["result"]["limits"]["leg_cap"] = 0  # 어느 후보로 바꿔도 상한을 넘게
+    r = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
+    assert r.status_code == 409 and r.json()["code"] == "NOT_ENOUGH_CANDIDATES"

@@ -5,7 +5,10 @@
 - 방법: 점수로 후보를 top_n곳으로 줄인 뒤(테마마다 최고 점수 곳은 반드시 남김), 출발점 고정·끝 자유의 부분집합 DP(Held-Karp)로
   묶음마다 최단 순서를 구하고 목적식이 가장 큰 묶음·순서를 고른다. 축소 목록 안에서는 정확하다.
 - 같은 값이면 먼저 나온 묶음(축소 목록 순서 기준)을 고른다 → 같은 입력이면 같은 답.
+- P2 한 번 이동 상한: 이동 분표에서 상한을 넘는 구간은 무한대(routing.cost_table) → 그 구간을 잇지 않는다.
+  상한 안 루트가 하나도 없으면 값이 -무한대(feasible로 확인).
 """
+import math
 from collections.abc import Sequence
 
 # P1d(2026-12-09, 실제 Haiku 40사례 점수로 격자 재탐색): 0.5·0.1은 모든 사례가 최대 장소 수(총 이동 66.6분).
@@ -45,9 +48,13 @@ def shortlist(ids: Sequence[str], scores: Scores, top_n: int = TOP_N, alpha: flo
     return (keep + rest)[:top_n]
 
 
+def feasible(value: float) -> bool:
+    return math.isfinite(value)
+
+
 def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range: tuple[int, int],
                alpha: float = ALPHA, lam: float = LAMBDA, top_n: int = TOP_N) -> tuple[float, list[str]]:
-    """(목적식 값, 방문 순서). 후보가 최소 개수보다 적으면 있는 곳을 모두 쓴다."""
+    """(목적식 값, 방문 순서). 후보가 최소 개수보다 적으면 있는 곳을 모두 쓴다. 상한 안 루트가 없으면 (-무한대, [])."""
     nodes = shortlist(ids, scores, top_n, alpha)
     n = len(nodes)
     lo, hi = min(k_range[0], n), min(k_range[1], n)
@@ -58,7 +65,7 @@ def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range:
     d = [[minutes[(a, b)] if a != b else 0.0 for b in nodes] for a in nodes]
 
     # dp[mask] = {끝 j: (이동 분, 직전 끝)} — 묶음 크기 hi까지만
-    dp: dict[int, dict[int, tuple[float, int]]] = {1 << j: {j: (d0[j], -1)} for j in range(n)}
+    dp: dict[int, dict[int, tuple[float, int]]] = {1 << j: {j: (d0[j], -1)} for j in range(n) if d0[j] < math.inf}
     cover: dict[int, list[float]] = {1 << j: sv[j] for j in range(n)}
     fsum: dict[int, float] = {1 << j: fits[j] for j in range(n)}
     layer = sorted(dp)
@@ -80,6 +87,8 @@ def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range:
                         continue
                     m2 = mask | 1 << k
                     cand = t + d[j][k]
+                    if cand == math.inf:  # 상한을 넘는 구간(P2)
+                        continue
                     row = nxt.setdefault(m2, {})
                     if k not in row or cand < row[k][0]:
                         row[k] = (cand, j)
@@ -89,7 +98,7 @@ def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range:
         dp.update(nxt)
         layer = sorted(nxt)
     if best is None:
-        return 0.0, []
+        return -math.inf, []
     _, mask, end = best
     order = []
     while end != -1:

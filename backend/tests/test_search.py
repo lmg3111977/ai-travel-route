@@ -1,5 +1,6 @@
 """P1 묶음·순서 정확 탐색(app/search.py): 손 계산 정답 · 전수 탐색과 같은 답 · 시간."""
 import itertools
+import math
 import random
 import time
 
@@ -79,3 +80,35 @@ def test_twenty_candidates_full_day_under_one_second():
         search.best_route(ids, scores, m, k_range=(5, 7), alpha=0.5, lam=0.1)
         times.append(time.perf_counter() - t0)
     assert max(times) < 1.0, times
+
+
+def test_leg_over_cap_is_never_used():
+    """P2: 상한을 넘는 구간(무한대)은 잇지 않고, 상한 안 루트가 없으면 값이 -무한대."""
+    inf = math.inf
+    scores = {i: {"t": 5.0} for i in "abc"}
+    m = {("start", "a"): 1, ("start", "b"): 1, ("start", "c"): inf, ("a", "b"): inf, ("b", "a"): inf,
+         ("a", "c"): 1, ("c", "a"): 1, ("b", "c"): 1, ("c", "b"): 1}
+    value, order = search.best_route(list("abc"), scores, m, k_range=(3, 3), alpha=0.5, lam=0.1)
+    assert search.feasible(value) and order in (["a", "c", "b"], ["b", "c", "a"])
+    for k in [("a", "c"), ("c", "a"), ("b", "c"), ("c", "b")]:
+        m[k] = inf
+    value, order = search.best_route(list("abc"), scores, m, k_range=(3, 3), alpha=0.5, lam=0.1)
+    assert not search.feasible(value) and order == []
+    value, order = search.best_route(list("abc"), scores, m, k_range=(1, 3), alpha=0.5, lam=0.1)
+    assert search.feasible(value) and len(order) == 1
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_capped_search_matches_brute_force(seed):
+    rnd = random.Random(seed)
+    ids = [f"p{i}" for i in range(7)]
+    scores = {i: {rnd.choice(["x", "y"]): rnd.randint(0, 10)} for i in ids}
+    m = {(a, b): (math.inf if rnd.random() < 0.3 else rnd.randint(1, 20))
+         for a in ["start", *ids] for b in ids if a != b}
+    value, order = search.best_route(ids, scores, m, k_range=(3, 4), alpha=0.5, lam=0.1, top_n=7)
+    want = brute(ids, scores, m, 3, 4, 0.5, 0.1)
+    if math.isfinite(want[0]):
+        assert value == pytest.approx(want[0])
+        assert search.objective(order, scores, m, 0.5, 0.1) == pytest.approx(want[0])
+    else:
+        assert not search.feasible(value)
