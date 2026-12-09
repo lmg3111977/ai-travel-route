@@ -189,7 +189,7 @@ def test_no_locator_skips_refresh_but_still_deletes_overdue():
 @pytest.fixture
 def client():
     store = FakeStore(cache(n_due=1))
-    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, FakeLocator())
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, FakeLocator(), None)
     yield TestClient(main.app), store
     main.app.dependency_overrides.pop(main.get_job_deps, None)
 
@@ -285,7 +285,7 @@ def test_expire_script_shares_job_targets():
 
 def test_job_endpoint_reports_missing_cache_as_502(monkeypatch):
     store = FakeStore(cache(n_due=0, n_overdue=3))
-    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, None)  # 재조회 못 함 → overdue 삭제
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, None, None)  # 재조회 못 함 → overdue 삭제
     monkeypatch.setenv("JOB_SECRET", "s3cret-value")
     try:
         r = TestClient(main.app).post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"})
@@ -296,7 +296,7 @@ def test_job_endpoint_reports_missing_cache_as_502(monkeypatch):
 
 def test_job_endpoint_reports_google_error_as_502(monkeypatch):
     store = FakeStore(cache(n_due=2))
-    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, FakeLocator(fail_after=1))
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, FakeLocator(fail_after=1), None)
     monkeypatch.setenv("JOB_SECRET", "s3cret-value")
     try:
         r = TestClient(main.app).post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"})
@@ -421,3 +421,147 @@ def test_unused_cache_is_not_refreshed_even_with_spare_quota():
     assert loc.calls == ["used_due"]
     assert store.deletes == ["unused_old"]                # 30일이 지나면 재조회 없이 지운다
     assert out["overdue_dropped"] == 0 and not jobs.needs_attention(out)
+
+
+# ---------- D-068: 폐업 신고 장소만 매일 작업이 영업 상태를 확인 ----------
+
+class StatusStore(FakeStore):
+    """신고 대상(report_targets)과 확인 기록(save_check)을 가진 가짜 저장소. 순서 확인용으로 호출을 기록한다."""
+
+    def __init__(self, targets, cache_rows=()):
+        super().__init__(list(cache_rows))
+        self.targets, self.checks, self.calls = list(targets), [], []
+
+    def report_targets(self):
+        self.calls.append("report_targets")
+        return list(self.targets)
+
+    def save_check(self, place_id, outcome, active):
+        self.checks.append((place_id, outcome, active))
+
+    def purge_rec_log(self, before):
+        self.calls.append("purge_rec_log")
+        return super().purge_rec_log(before)
+
+
+class FakeChecker:
+    def __init__(self, statuses=None, fail_after=None):
+        self.statuses, self.fail_after, self.calls = statuses or {}, fail_after, []
+
+    async def check(self, gid):
+        self.calls.append(gid)
+        if self.fail_after is not None and len(self.calls) > self.fail_after:
+            raise RuntimeError("quota")
+        return self.statuses.get(gid, "OPERATIONAL")
+
+
+def target(pid, gid, recheck=False):
+    return {"place_id": pid, "google_place_id": gid, "recheck": recheck}
+
+
+def test_reported_places_are_checked_and_recorded_without_google_values():
+    store = StatusStore([target("pl_a", "ga"), target("pl_b", "gb"), target("pl_c", "gc"), target("pl_d", "gd"),
+                         target("pl_e", None)])
+    checker = FakeChecker({"gb": "CLOSED_PERMANENTLY", "gc": "CLOSED_TEMPORARILY", "gd": "NOT_FOUND"})
+    lim = guard.MemoryLimiter()
+    out = run(store, None, lim, place_cap=150, checker=checker)
+    assert checker.calls == ["ga", "gb", "gc", "gd"]          # google_place_id 없는 곳은 부르지 않는다
+    assert store.checks == [("pl_a", "kept", None), ("pl_b", "deactivated", False), ("pl_c", "hidden_temp", False),
+                            ("pl_d", "gone", None), ("pl_e", "no_google_id", None)]
+    assert out["status_checked"] == 4
+    assert out["status_changed"] == [{"place_id": "pl_b", "outcome": "deactivated"},
+                                     {"place_id": "pl_c", "outcome": "hidden_temp"}]
+    assert out["status_review"] == ["pl_d", "pl_e"]           # 사람이 판단할 곳
+    day = guard.la_day_start(NOW)
+    assert lim.count("google:place", day) == 4 and lim.count(jobs.JOB_STATUS_KEY, day) == 4
+
+
+def test_temporarily_closed_place_is_reactivated_when_open_again():
+    store = StatusStore([target("pl_t", "gt", recheck=True), target("pl_u", "gu", recheck=True)])
+    out = run(store, None, place_cap=150, checker=FakeChecker({"gu": "CLOSED_TEMPORARILY"}))
+    assert store.checks == [("pl_t", "kept", True), ("pl_u", "hidden_temp", False)]
+    assert out["status_changed"] == [{"place_id": "pl_t", "outcome": "reactivated"}]
+
+
+def test_status_checks_respect_daily_limit_and_google_counter():
+    store = StatusStore([target(f"pl_{i}", f"g{i}") for i in range(5)])
+    lim = guard.MemoryLimiter()
+    day = guard.la_day_start(NOW)
+    assert lim.take("google:place", day, 148, 150)
+    out = run(store, None, lim, place_cap=150, checker=FakeChecker(), status_limit=3)
+    assert len(store.checks) == 2 and out["status_stopped"] == "google_cap"
+    assert lim.count(jobs.JOB_STATUS_KEY, day) == 2        # 못 쓴 몫은 돌려준다
+    store2 = StatusStore([target(f"pl_{i}", f"g{i}") for i in range(5)])
+    out2 = run(store2, None, place_cap=150, checker=FakeChecker(), status_limit=3)
+    assert len(store2.checks) == 3 and out2["status_stopped"] == "job_limit"
+
+
+def test_status_error_stops_checks_and_fails_job():
+    store = StatusStore([target("pl_a", "ga"), target("pl_b", "gb")])
+    out = run(store, None, place_cap=150, checker=FakeChecker(fail_after=1))
+    assert store.checks == [("pl_a", "kept", None)]          # 받은 것은 남긴다
+    assert out["status_stopped"] == "google_error" and jobs.needs_attention(out)
+
+
+def test_status_checks_run_before_rec_log_purge():
+    """신고(feedback)는 rec_log를 지우면 같이 지워진다(ON DELETE CASCADE) → 확인 대상을 먼저 읽는다."""
+    store = StatusStore([target("pl_a", "ga")])
+    run(store, None, place_cap=150, checker=FakeChecker())
+    assert store.calls == ["report_targets", "purge_rec_log"]
+
+
+def test_no_checker_skips_status_step():
+    store = StatusStore([target("pl_a", "ga")])
+    out = run(store, None, place_cap=150)
+    assert store.checks == [] and "report_targets" not in store.calls
+    assert out["status_checked"] == 0 and out["status_stopped"] == "no_checker"
+
+
+def test_report_targets_sql_dedupes_within_30_days_and_rechecks_temp():
+    """같은 장소는 확인 뒤 30일 안 신고로 다시 부르지 않는다. 임시 휴업은 30일 뒤 다시 본다(SQL 문구 고정)."""
+    sql = " ".join(jobs.REPORT_TARGETS_SQL.split())
+    assert "f.reason = 'closed'" in sql and "f.created_at > c.checked_at" in sql
+    assert "c.checked_at < now() - interval '30 days'" in sql
+    assert "c.outcome = 'hidden_temp'" in sql
+    assert jobs.CHECK_AGAIN_DAYS == 30
+
+
+def test_job_endpoint_passes_status_checker_to_daily_job(monkeypatch):
+    store = StatusStore([target("pl_a", "ga")])
+    checker = FakeChecker({"ga": "CLOSED_PERMANENTLY"})
+    main.app.dependency_overrides[main.get_job_deps] = lambda: (store, None, checker)
+    monkeypatch.setenv("JOB_SECRET", "s3cret-value")
+    try:
+        r = TestClient(main.app).post("/internal/jobs/daily", headers={"X-Job-Secret": "s3cret-value"})
+    finally:
+        main.app.dependency_overrides.pop(main.get_job_deps, None)
+    assert r.status_code == 200 and checker.calls == ["ga"]
+    assert r.json()["status_changed"] == [{"place_id": "pl_a", "outcome": "deactivated"}]
+
+
+def test_google_status_maps_404_to_not_found_and_raises_other_errors():
+    from app.status import GooglePlaceStatus
+
+    class Client:
+        def __init__(self, code):
+            self.code = code
+
+        async def get(self, url, headers):
+            assert headers["X-Goog-FieldMask"] == "businessStatus"
+            code = self.code
+
+            class R:
+                status_code = code
+
+                def raise_for_status(self):
+                    if code >= 400:
+                        raise RuntimeError(code)
+
+                def json(self):
+                    return {"businessStatus": "OPERATIONAL"}
+            return R()
+
+    assert asyncio.run(GooglePlaceStatus("k", client=Client(404)).check("g")) == "NOT_FOUND"
+    assert asyncio.run(GooglePlaceStatus("k", client=Client(200)).check("g")) == "OPERATIONAL"
+    with pytest.raises(RuntimeError):
+        asyncio.run(GooglePlaceStatus("k", client=Client(500)).check("g"))

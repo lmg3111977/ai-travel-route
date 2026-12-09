@@ -6,8 +6,8 @@
 - `ip:<HMAC>`      한 시간 창. IP는 X-Forwarded-For의 맨 오른쪽 값(Cloud Run 앞단이 붙인 값), IPv6는 /64로 자른 뒤
                    HMAC-SHA256(키는 JOB_SECRET에서 파생). 키 없는 해시는 IPv4 전수 대입으로 되돌려져 IP 저장과 같다.
 - `global:rec`     JST 자정 하루. 실제 Claude를 부른 서비스 요청 수(DAILY_REC_CAP). 시험(is_test)은 엔드포인트를 거치지 않는다.
-- `google:place`   LA 자정 하루(구글 쿼터 초기화 시각). Place Details(businessStatus·30일 위치 재조회).
-- `google:place:replace` LA 자정 하루. 바꾸기의 영업 확인만 따로 먼저 센다(REPLACE_PLACE_DAILY_CAP, google:place도 함께 셈).
+- `google:place`   LA 자정 하루(구글 쿼터 초기화 시각). Place Details — 매일 작업만 쓴다(30일 위치 재조회·폐업 신고 장소
+                   영업 확인 D-068). 추천·바꾸기는 D-068부터 Places를 부르지 않는다.
 - `google:routes`  LA 자정 하루. Routes 도보.
 세는 방식: 요청마다 최악 값을 먼저 잡고(take, 넘치면 아무것도 세지 않고 거절) 끝나면 안 쓴 만큼 돌려준다(give_back).
 DB는 `INSERT … ON CONFLICT … DO UPDATE … WHERE … RETURNING` 한 문장이라 동시 요청에서도 넘치지 않는다.
@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from app import llm, routing
+from app import routing
 
 log = logging.getLogger(__name__)
 
@@ -35,10 +35,7 @@ DEFAULT_REPLACE_IP_CAP = 30         # [제안] R2b 바꾸기: IP당 한 시간 3
 DEFAULT_FEEDBACK_IP_CAP = 30        # [제안] L7 의견: IP당 한 시간 30회(키 `feedback:ip:…`, 추천 10회 × 표 1 + 신고 몇 건이 들어가는 값)
 DEFAULT_GOOGLE_PLACE_CAP = 150      # 콘솔 일일 쿼터 GetPlace 150과 같게
 DEFAULT_GOOGLE_ROUTES_CAP = 300     # 콘솔 일일 쿼터 ComputeRoutes 300과 같게
-PLACE_PER_REQUEST = llm.PICK_RANGE["full"][1] + llm.SPARE_COUNT  # 선택 최대 7 + 예비 2
 ROUTES_PER_REQUEST = routing.MAX_WALK_CALLS
-PLACE_PER_REPLACE = 3               # [제안] 바꾸기 한 번에 영업 확인하는 후보 최대 수(CLOSED면 다음 후보)
-DEFAULT_REPLACE_PLACE_CAP = 60      # [제안] 바꾸기 영업 확인 하루 몫(google:place 150 - 60 - 매일 작업 20 = 70, 추천 약 7회분은 늘 남김)
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 TURNSTILE_TEST_PASS = "1x0000000000000000000000000000000AA"  # Cloudflare 공개 테스트 비밀(항상 통과)
@@ -209,7 +206,6 @@ class Guard:
     feedback_ip_cap: int = DEFAULT_FEEDBACK_IP_CAP
     google_place_cap: int = DEFAULT_GOOGLE_PLACE_CAP
     google_routes_cap: int = DEFAULT_GOOGLE_ROUTES_CAP
-    replace_place_cap: int = DEFAULT_REPLACE_PLACE_CAP
     job_secret: str = ""  # 같으면 Turnstile만 건너뜀(배포 확인 스크립트). 비면 우회 없음
     ip_hash_key: bytes = DEV_IP_HASH_KEY
 
@@ -238,7 +234,6 @@ def build_guard(env) -> Guard:
         daily_rec_cap=_int_env(env, "DAILY_REC_CAP", DEFAULT_DAILY_REC_CAP),
         google_place_cap=_int_env(env, "GOOGLE_PLACE_DAILY_CAP", DEFAULT_GOOGLE_PLACE_CAP),
         google_routes_cap=_int_env(env, "GOOGLE_ROUTES_DAILY_CAP", DEFAULT_GOOGLE_ROUTES_CAP),
-        replace_place_cap=_int_env(env, "REPLACE_PLACE_DAILY_CAP", DEFAULT_REPLACE_PLACE_CAP),
         job_secret=job_secret,
         ip_hash_key=ip_hash_key(job_secret),
     )

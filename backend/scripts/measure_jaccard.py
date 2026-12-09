@@ -25,7 +25,6 @@ from app import embed, llm, pipeline  # noqa: E402
 from app.db import env_file_value  # noqa: E402
 from app.contract import RouteRequest  # noqa: E402
 from app.repo import FIXTURE_PATH, FixtureRepository  # noqa: E402
-from app.status import FakeStatusChecker  # noqa: E402
 
 BASE = dict(duration="full", start_point="namba", budget="mid", companion="friends",
             themes=["sight", "food", "cafe"], lesser_known="mid")
@@ -126,8 +125,7 @@ def build(live: bool, max_calls: int, live_embed: bool = False) -> tuple[pipelin
         inner_llm, repo, label = llm.PromptFakeLLM(), FixtureRepository(FIXTURE_PATH), "fake"
     counting, recording = CountingLLM(inner_llm, max_calls), RecordingRepo(repo)
     embedder = embed.VoyageEmbedder(voyage_key) if live_embed else embed.FakeEmbedder()
-    svc = pipeline.Services(repo=recording, llm=counting, model=model, status=FakeStatusChecker(),
-                            llm_label=label, embedder=embedder,
+    svc = pipeline.Services(repo=recording, llm=counting, model=model, llm_label=label, embedder=embedder,
                             embed_settings=embed.EmbedSettings(mode="live" if live_embed else "fake"))
     return svc, counting, recording
 

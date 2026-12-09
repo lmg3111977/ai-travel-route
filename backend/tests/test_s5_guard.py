@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 from app import guard, llm, main, pipeline, routing
 from app.repo import FIXTURE_PATH, FixtureRepository
-from app.status import FakeStatusChecker
 from tests.test_routes import BODY
 
 UTC = timezone.utc
@@ -111,9 +110,8 @@ class FakeTurnstile:
 
 def live_services(google=False):
     svc = pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=llm.PromptFakeLLM(),
-                            model=llm.MODELS["haiku"], status=FakeStatusChecker(), llm_label="claude-haiku-5-5")
+                            model=llm.MODELS["haiku"], llm_label="claude-haiku-5-5")
     if google:  # 가짜 응답이지만 실제 호출처럼 세게 한다(구글 카운터 시험용)
-        svc.status.real_calls = True
         svc.walker = routing.FakeWalkRouter()
         svc.walker.real_calls = True
     return svc
@@ -162,14 +160,14 @@ def test_daily_cap_gives_back_runs_without_claude_call(setup):
 
 def test_google_counter_exhausted_is_429_daily_cap(setup):
     svc = live_services(google=True)
-    c, g = setup(svc=svc, daily_rec_cap=100, google_place_cap=guard.PLACE_PER_REQUEST)
+    c, g = setup(svc=svc, daily_rec_cap=100, google_place_cap=0)  # D-068: 추천은 google:place를 잡지 않는다
     assert c.post("/api/routes", json=BODY).status_code == 200
-    used = g.limiter.count("google:place", guard.la_day_start(datetime.now(UTC)))
+    day = guard.la_day_start(datetime.now(UTC))
     rec = svc.repo.rec_logs[-1]
-    assert 0 < used == rec["google_calls"] - rec["meta"]["walk_calls"]  # 최악 값 중 안 쓴 만큼 돌려줬다
-    assert g.limiter.count("google:routes", guard.la_day_start(datetime.now(UTC))) == rec["meta"]["walk_calls"]
-    g.limiter.take("google:place", guard.la_day_start(datetime.now(UTC)), guard.PLACE_PER_REQUEST - used,
-                   guard.PLACE_PER_REQUEST)  # 오늘 몫을 다 쓴 상태
+    assert g.limiter.count("google:place", day) == 0 and rec["google_calls"] == rec["meta"]["walk_calls"]
+    assert g.limiter.count("google:routes", day) == rec["meta"]["walk_calls"]  # 최악 값 중 안 쓴 만큼 돌려줬다
+    left = g.google_routes_cap - g.limiter.count("google:routes", day)
+    g.limiter.take("google:routes", day, left, g.google_routes_cap)  # 오늘 몫을 다 쓴 상태
     r = c.post("/api/routes", json=BODY)
     assert r.status_code == 429 and r.json()["code"] == "DAILY_CAP" and "지도" in r.json()["hint"]
     assert r.json()["cap"] == "google"  # 화면은 hint 문구가 아니라 이 계약 필드로 구분한다
@@ -186,7 +184,7 @@ def test_routes_counter_exhausted_is_429(setup):
 
 def test_fake_mode_skips_daily_and_google_counters(setup):
     fake = pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=llm.PromptFakeLLM(),
-                             model=llm.MODELS["haiku"], status=FakeStatusChecker())
+                             model=llm.MODELS["haiku"])
     c, g = setup(svc=fake, daily_rec_cap=0, google_place_cap=0)
     assert c.post("/api/routes", json=BODY).status_code == 200
 
@@ -234,19 +232,11 @@ def test_build_guard_caps_from_env():
 
 def test_build_guard_blank_caps_use_defaults():
     """빈 값(`GOOGLE_PLACE_DAILY_CAP=`)은 기본값(EMBED 설정과 같은 규칙). 숫자가 아닌 값은 그대로 시작을 막는다."""
-    g = guard.build_guard({"DAILY_REC_CAP": "", "GOOGLE_PLACE_DAILY_CAP": "", "GOOGLE_ROUTES_DAILY_CAP": "",
-                           "REPLACE_PLACE_DAILY_CAP": ""})
-    assert (g.daily_rec_cap, g.google_place_cap, g.google_routes_cap, g.replace_place_cap) == (
-        guard.DEFAULT_DAILY_REC_CAP, guard.DEFAULT_GOOGLE_PLACE_CAP, guard.DEFAULT_GOOGLE_ROUTES_CAP,
-        guard.DEFAULT_REPLACE_PLACE_CAP)
+    g = guard.build_guard({"DAILY_REC_CAP": "", "GOOGLE_PLACE_DAILY_CAP": "", "GOOGLE_ROUTES_DAILY_CAP": ""})
+    assert (g.daily_rec_cap, g.google_place_cap, g.google_routes_cap) == (
+        guard.DEFAULT_DAILY_REC_CAP, guard.DEFAULT_GOOGLE_PLACE_CAP, guard.DEFAULT_GOOGLE_ROUTES_CAP)
     with pytest.raises(ValueError):
         guard.build_guard({"GOOGLE_PLACE_DAILY_CAP": "abc"})
-
-
-def test_build_guard_replace_place_cap_default_and_env():
-    assert guard.DEFAULT_REPLACE_PLACE_CAP == 60
-    assert guard.build_guard({}).replace_place_cap == 60 and guard.Guard().replace_place_cap == 60
-    assert guard.build_guard({"REPLACE_PLACE_DAILY_CAP": "5"}).replace_place_cap == 5
 
 
 class FakeHttp:
@@ -288,11 +278,10 @@ def test_disconnect_before_claude_gives_back_daily_cap():
     g = guard.Guard(limiter=guard.MemoryLimiter(), daily_rec_cap=5)
     now = datetime.now(UTC)
     rec_day, google_day = guard.jst_day_start(now), guard.la_day_start(now)
-    for key, day, n, cap in (("global:rec", rec_day, 1, 5), ("google:place", google_day, 9, 150),
-                             ("google:routes", google_day, 7, 300)):
+    for key, day, n, cap in (("global:rec", rec_day, 1, 5), ("google:routes", google_day, 7, 300)):
         assert g.limiter.take(key, day, n, cap)
     adm = main.Admission(req=main.RouteRequest(**BODY), rec_day=rec_day, google_day=google_day,
-                         rec=1, place=9, routes=7)
+                         rec=1, routes=7)
 
     async def go():
         gen = main.routes(adm, svc, g)
@@ -301,7 +290,6 @@ def test_disconnect_before_claude_gives_back_daily_cap():
         await gen.aclose()     # 사용자가 탭을 닫음(Claude 부르기 전)
     asyncio.run(go())
     assert g.limiter.count("global:rec", rec_day) == 0
-    assert g.limiter.count("google:place", google_day) == 0
     assert g.limiter.count("google:routes", google_day) == 0
 
 

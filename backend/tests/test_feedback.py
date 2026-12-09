@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 
 from app import guard, llm, main, pipeline, repo as repo_mod, routing
 from app.repo import FIXTURE_PATH, FixtureRepository
-from app.status import FakeStatusChecker
 from tests.test_ingest import BACKEND
 from tests.test_routes import BODY, parse_sse
 
@@ -16,7 +15,7 @@ from tests.test_routes import BODY, parse_sse
 @pytest.fixture
 def svc():
     return pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=llm.PromptFakeLLM(), model=llm.MODELS["haiku"],
-                             status=FakeStatusChecker(), walker=routing.FakeWalkRouter())
+                             walker=routing.FakeWalkRouter())
 
 
 @pytest.fixture
@@ -58,13 +57,25 @@ def test_first_rating_of_a_rec_is_kept(client, svc):
 def test_report_needs_a_place_of_that_rec_and_one_row_per_place(client, svc):
     rec = recommend(client, svc)
     pid = rec["result"]["order"][0]
-    for reason in ("closed", "intro"):
+    for reason in ("location", "intro"):
         r = client.post("/api/feedback", json={"rec_id": rec["id"], "kind": "report", "place_id": pid, "reason": reason})
         assert r.status_code == 204, r.text
     rate(client, rec["id"], 3)
     rows = sorted(svc.repo.feedback_rows(), key=lambda r: r["kind"])
     assert [(r["kind"], r["place_id"], r["reason"]) for r in rows] == [("rating", None, None), ("report", pid, "intro")]
     assert rows[1]["stars"] is None
+
+
+def test_closed_report_is_not_overwritten_by_a_later_reason(client, svc):
+    """D-068: 폐업 신고(closed)는 매일 작업의 영업 확인 계기라 같은 rec·장소의 나중 사유가 덮어쓰지 않는다."""
+    rec = recommend(client, svc)
+    pid = rec["result"]["order"][0]
+    for reason in ("closed", "intro"):
+        r = client.post("/api/feedback", json={"rec_id": rec["id"], "kind": "report", "place_id": pid, "reason": reason})
+        assert r.status_code == 204, r.text
+    assert [(r["place_id"], r["reason"]) for r in svc.repo.feedback_rows()] == [(pid, "closed")]
+    from app import repo
+    assert "WHERE feedback.reason <> 'closed'" in " ".join(repo.UPSERT_REPORT_SQL.split())
 
 
 def test_report_may_name_a_place_swapped_in_later(client, svc):

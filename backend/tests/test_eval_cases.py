@@ -13,7 +13,6 @@ import pytest
 from app import llm, pipeline, recommend, routing
 from app.contract import ErrorCode, RouteRequest, jst_today
 from app.repo import FIXTURE_PATH, FixtureRepository
-from app.status import FakeStatusChecker
 
 
 def next_weekday(iso: int):
@@ -53,7 +52,7 @@ def make_req(case: dict, seed: int = 7) -> RouteRequest:
 def run(req: RouteRequest):
     repo = FixtureRepository(FIXTURE_PATH)
     svc = pipeline.Services(repo=repo, llm=llm.PromptFakeLLM(), model=llm.MODELS["haiku"],
-                            status=FakeStatusChecker(), walker=routing.FakeWalkRouter())
+                            walker=routing.FakeWalkRouter())
 
     async def go():
         return [e async for e in pipeline.run_route(req, svc, is_test=True)]

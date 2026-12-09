@@ -7,7 +7,6 @@ from fastapi.testclient import TestClient
 from app import llm, main, pipeline, routing
 from app.contract import jst_today
 from app.repo import FIXTURE_PATH, FixtureRepository
-from app.status import FakeStatusChecker
 
 
 def thursday() -> str:
@@ -23,7 +22,7 @@ BODY = {"trip_date": thursday(), "duration": "full", "start_point": "namba", "bu
 
 def make_services(label="fake"):
     return pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=llm.PromptFakeLLM(),
-                             model=llm.MODELS["haiku"], status=FakeStatusChecker(), llm_label=label)
+                             model=llm.MODELS["haiku"], llm_label=label)
 
 
 @pytest.fixture
@@ -71,7 +70,7 @@ def test_stream_runs_real_pipeline_in_order(client, svc):
     assert all(e == d["type"] for e, d in events)  # SSE 이름 = 판별 필드
     assert names.index("stage") < names.index("place") < names.index("route") < names.index("intro")
     assert [d["name"] for e, d in events if e == "stage"] == [
-        "filtering", "selecting", "checking", "routing", "writing"]
+        "filtering", "selecting", "routing", "writing"]  # D-068: checking 안 보냄
     assert names.count("place") >= 5
     rec_id = events[0][1]["rec_id"]
     assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False, "note_unused": False}
@@ -170,18 +169,16 @@ def test_build_services_defaults_to_fixture_and_fakes():
     s = main.build_services({})
     assert isinstance(s.repo, FixtureRepository)
     assert isinstance(s.llm, llm.PromptFakeLLM) and s.llm_label == "fake"
-    assert isinstance(s.status, FakeStatusChecker)
     assert isinstance(s.walker, routing.FakeWalkRouter)
 
 
 def test_build_services_live_uses_haiku_and_db():
     from app.repo import DbRepository
-    from app.status import GooglePlaceStatus
     s = main.build_services({"LLM_MODE": "live", "DATABASE_URL": "postgresql://x", "GOOGLE_MODE": "live",
                              "GOOGLE_MAPS_SERVER_KEY": "k", "ANTHROPIC_API_KEY": "k"})
     assert isinstance(s.repo, DbRepository) and isinstance(s.llm, llm.AnthropicLLM)
     assert s.model.model_id == "claude-haiku-5-5" and s.llm_label == "claude-haiku-5-5"
-    assert isinstance(s.status, GooglePlaceStatus)
+    assert not hasattr(s, "status")  # D-068: 추천은 영업 확인을 하지 않는다
     assert isinstance(s.walker, routing.GoogleWalkRouter)
 
 
@@ -255,7 +252,7 @@ class RecordingLLM(llm.PromptFakeLLM):
 def test_companion_is_optional_and_left_out_of_prompt_when_missing(body, has_companion):
     rec = RecordingLLM()
     s = pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=rec, model=llm.MODELS["haiku"],
-                          status=FakeStatusChecker(), llm_label="fake")
+                          llm_label="fake")
     main.app.dependency_overrides[main.get_services] = lambda: s
     try:
         r = TestClient(main.app).post("/api/routes", json={**body, "note": "가족과 천천히"})

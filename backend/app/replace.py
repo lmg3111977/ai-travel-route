@@ -2,22 +2,18 @@
 
 - 후보: rec_log.candidate_ids ∩ 같은 필터(정본 1번: 휴무·예산·거리, 이미 본 장소 제외) ∩ 바꿀 장소와 같은 테마,
   지금 루트(kept_ids)·exclude_ids에 없는 곳. seed 무작위 순서로 하나씩 본다.
-- 시간창에 빼는 곳 없이 들어가는 후보만(추정 이동시간, routing.fits) → 영업 확인(CLOSED_*면 다음, 최대
-  guard.PLACE_PER_REPLACE곳, 확인 실패는 통과 — 정본 5번과 같음) → 순서·구간·타임라인 다시 계산(routing.plan).
+- 시간창에 빼는 곳 없이 들어가는 첫 후보(추정 이동시간, routing.fits) → 순서·구간·타임라인 다시 계산(routing.plan).
+  영업 확인은 하지 않는다(D-068: 구글 Places 호출 0, 폐업 신고 장소만 매일 작업이 확인).
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿). 체류 시간은 rec 결과의 값, 없으면 기본값.
-- rec_log에 새 행을 쓰지 않는다(스키마 그대로). 구글 호출 수는 usage로 알려 main이 카운터를 정산한다.
+- rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
 import asyncio
-import logging
 import random
 from datetime import date
 
-from app import guard, recommend, routing
+from app import recommend, routing
 from app.contract import ReplaceRequest, ReplaceResponse, RouteEvent, RouteRequest
 from app.pipeline import Pick, Services, _intro, _place_event
-from app.status import CLOSED
-
-log = logging.getLogger(__name__)
 
 
 class NoCandidate(Exception):
@@ -38,7 +34,7 @@ def _conditions(c: dict) -> RouteRequest:
 
 
 async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: dict) -> ReplaceResponse:
-    """usage["place"]·usage["routes"]: 실제로 나간(나갈) 구글 호출 수. 호출 전에 올린다(도중에 끊겨도 정산이 맞게)."""
+    """usage["routes"]: 실제로 나간(나갈) Routes 호출 수. 호출 전에 올린다(도중에 끊겨도 정산이 맞게)."""
     cond = _conditions(rec["conditions"])
     candidate_ids = set(rec["candidate_ids"] or [])
     if not set(req.kept_ids) <= candidate_ids:
@@ -62,27 +58,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
 
     start = city.start_points[cond.start_point]
     kept = [stop(rows[i]) for i in req.kept_ids if i != req.replace_id]
-    checks = 0
-    chosen = None
-    for row in pool:
-        if not routing.fits(start, [*kept, stop(row)], cond.duration, stations):
-            continue
-        if row.google_place_id:
-            if checks >= guard.PLACE_PER_REPLACE:
-                break
-            checks += 1
-            if getattr(svc.status, "real_calls", False):
-                usage["place"] += 1
-            try:
-                async with asyncio.timeout(svc.settings.status_timeout_s):
-                    status = await svc.status.check(row.google_place_id)
-            except Exception:
-                log.warning("businessStatus 확인 실패(바꾸기) — 통과", exc_info=True)
-                status = ""
-            if status in CLOSED:
-                continue
-        chosen = stop(row)
-        break
+    chosen = next((stop(r) for r in pool if routing.fits(start, [*kept, stop(r)], cond.duration, stations)), None)
     if chosen is None:
         raise NoCandidate(theme)
 

@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from app import llm, main, pipeline
 from app.contract import jst_today
 from app.repo import FIXTURE_PATH, FixtureRepository
-from app.status import FakeStatusChecker
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "verify_s4.py"
 START = {"lat": 34.6664, "lng": 135.5010}
@@ -69,7 +68,7 @@ def test_run_once_marks_slow_run_failed(vs):
 
 def test_nine_runs_against_fake_app_all_pass(vs):
     svc = pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=llm.PromptFakeLLM(),
-                            model=llm.MODELS["haiku"], status=FakeStatusChecker(), llm_label="fake")
+                            model=llm.MODELS["haiku"], llm_label="fake")
     main.app.dependency_overrides[main.get_services] = lambda: svc
     try:
         client = TestClient(main.app)

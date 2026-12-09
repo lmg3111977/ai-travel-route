@@ -1,11 +1,12 @@
 """POST /api/routes 실제 파이프라인(S3, 4_설계 정본 1차 추천 규칙 1~8번).
 
-filtering(필터) → selecting(후보 20곳 + Claude, 핀이 고르는 대로 하나씩) → checking(businessStatus)
+filtering(필터) → selecting(후보 20곳 + Claude, 핀이 고르는 대로 하나씩)
 → routing(순서 + 1.2km 이하 구글 도보·초과 전철 추정) → writing(소개) → done.
 - Claude: 검증 실패면 1회 재시도, 또 실패·예외·30초 초과면 AI 없는 대체(테마 할당 순 상위, 템플릿 소개). 이미 보낸 핀은 유지.
 - 서버 전체 마감 50초를 넘기면 error UPSTREAM_TIMEOUT. 그 밖의 예상 못 한 실패는 error INTERNAL(내부 문구는 숨김).
 - 생산자 작업이 이벤트를 큐에 넣고 run_route가 마감 시간 안에서 꺼내 보낸다(마감이 yield 사이를 끊지 않게).
-- rec_log에는 구글 유래 값(좌표·구간·타임라인·businessStatus)을 넣지 않는다.
+- rec_log에는 구글 유래 값(좌표·구간·타임라인)을 넣지 않는다.
+- 실시간 영업 확인(checking·businessStatus)은 D-068로 없앴다. 폐업 신고 장소만 매일 작업(app/jobs.py)이 확인한다.
 """
 import asyncio
 import contextvars
@@ -23,7 +24,6 @@ from app.contract import (
     PlaceRemovedEvent, RouteEvent, RouteRequest, StageEvent, new_rec_id,
 )
 from app.repo import PlaceRow, Repository
-from app.status import CLOSED, StatusChecker
 
 log = logging.getLogger(__name__)
 DATA_RELEASE = "overture-2026-11-18.0"
@@ -41,7 +41,6 @@ def _save_done(t: asyncio.Task) -> None:
 class Settings:
     deadline_s: float = 50
     llm_timeout_s: float = 30
-    status_timeout_s: float = 5
     walk_timeout_s: float = routing.WALK_TIMEOUT_S
 
 
@@ -50,7 +49,6 @@ class Services:
     repo: Repository
     llm: object          # FakeLLM·PromptFakeLLM·AnthropicLLM (stream(model, system, user))
     model: llm.ModelConfig
-    status: StatusChecker
     walker: routing.WalkRouter = field(default_factory=routing.FakeWalkRouter)
     settings: Settings = field(default_factory=Settings)
     llm_label: str = "fake"  # rec_log.model: 가짜면 'fake', 실제면 모델 ID
@@ -77,7 +75,6 @@ class _State:
     invalid_aliases: int = 0
     tokens: dict = field(default_factory=lambda: {"input_tokens": 0, "output_tokens": 0})
     google_calls: int = 0
-    status_failures: int = 0
     walk_calls: int = 0
     tokens_partial: bool = False
     walk_failures: int = 0
@@ -121,14 +118,13 @@ def _candidate(alias: str, r: PlaceRow) -> llm.Candidate:
                          lesser_known=r.lesser_known, excerpt=r.excerpt)
 
 
-async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], emit) -> tuple[list[Pick], list[PlaceRow]]:
-    """Claude로 고르고, 실패하면 대체. (고른 곳, 예비) — 고른 곳은 이미 place로 보냈다."""
+async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], emit) -> list[Pick]:
+    """Claude로 고르고, 실패하면 대체. 고른 곳은 이미 place로 보냈다."""
     by_alias = {a: r for a, r in zip(llm.ALIASES, cands)}
     user = llm.build_user_prompt([_candidate(a, r) for a, r in by_alias.items()], req)
     system = llm.system_prompt(req)
     hi = llm.PICK_RANGE[req.duration][1]
     chosen: list[Pick] = []
-    spare_aliases: list[str] | None = None
 
     def accept(item: dict) -> None:
         alias = item.get("alias")
@@ -167,11 +163,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
             return ["json: 닫히지 않은 응답"]
         if isinstance(result, dict) and isinstance(result.get("spares"), list):  # 예비의 지어낸 별칭도 센다
             st.invalid_aliases += sum(1 for a in result["spares"] if a not in by_alias)
-        errors = llm.validate_result(result, req.duration, list(by_alias))
-        if not errors:
-            nonlocal spare_aliases
-            spare_aliases = result["spares"]
-        return errors
+        return llm.validate_result(result, req.duration, list(by_alias))
 
     try:
         async with asyncio.timeout(svc.settings.llm_timeout_s):
@@ -202,45 +194,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
             chosen.append(pick)
             chosen_ids.add(row.id)
             emit(_place_event(pick))
-        rest = [r for r in cands if r.id not in chosen_ids]
-        return chosen, rest[:recommend.SPARE_COUNT]
-    spares = [by_alias[a] for a in spare_aliases or [] if by_alias[a].id not in chosen_ids]
-    spares += [r for r in cands if r.id not in chosen_ids and r not in spares]
-    return chosen, spares[:recommend.SPARE_COUNT]
-
-
-async def _check_open(svc: Services, st: _State, chosen: list[Pick], spares: list[PlaceRow], emit) -> list[Pick]:
-    """선택 + 예비를 병렬로 확인. CLOSED_*만 빼고(→ 예비로 교체), 확인 실패·place_id 없음은 그대로 둔다."""
-    targets = [r for r in [p.row for p in chosen] + spares if r.google_place_id]
-    if getattr(svc.status, "real_calls", False):  # 가짜 응답(A-1)은 구글 호출 수에 세지 않는다
-        st.google_calls += len(targets)
-
-    async def one(gid: str) -> str:  # 장소마다 시간 제한 → 늦은 한 곳 때문에 받은 CLOSED를 버리지 않는다
-        try:
-            async with asyncio.timeout(svc.settings.status_timeout_s):
-                return await svc.status.check(gid)
-        except Exception:
-            log.warning("businessStatus 확인 실패", exc_info=True)
-            st.status_failures += 1
-            return ""
-
-    results = await asyncio.gather(*(one(r.google_place_id) for r in targets))
-    if targets and st.status_failures == len(targets):
-        log.error("businessStatus 확인이 모두 실패(키·쿼터 확인) — 영업 확인 없이 진행")
-    closed = {r.id for r, s in zip(targets, results) if s in CLOSED}
-    open_spares = [r for r in spares if r.id not in closed]
-    kept: list[Pick] = []
-    for p in chosen:
-        if p.row.id not in closed:
-            kept.append(p)
-            continue
-        emit(PlaceRemovedEvent(id=p.row.id, reason="closed"))
-        if open_spares:
-            row = open_spares.pop(0)
-            sub = Pick(row, recommend.stay_minutes(row, None), None)
-            kept.append(sub)
-            emit(_place_event(sub))
-    return kept
+    return chosen
 
 
 async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
@@ -282,12 +236,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
             raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이미 본 장소를 빼니 후보가 모자랍니다. 본 장소를 초기화하고 다시 추천받아 보세요")
         raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "테마를 하나 더 고르거나 덜 알려진 곳 비율을 낮춰 보세요")
     st.candidate_ids = [r.id for r in cands]
-    chosen, spares = await _select(req, svc, st, cands, emit)
-
-    emit(StageEvent(name="checking"))
-    chosen = await _check_open(svc, st, chosen, spares, emit)
-    if not chosen:
-        raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "영업 중인 장소가 모자랍니다")
+    chosen = await _select(req, svc, st, cands, emit)
     st.picked_ids = [p.row.id for p in chosen]
 
     emit(StageEvent(name="routing"))
@@ -381,7 +330,7 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             "tokens": st.tokens, "google_calls": st.google_calls,
             "meta": {"llm_calls": st.llm_calls, "invalid_aliases": st.invalid_aliases,
                      "community_pick_ratio": st.community_pick_ratio, "llm_error": st.llm_error,
-                     "retry_reason": st.retry_reason, "status_failures": st.status_failures,
+                     "retry_reason": st.retry_reason,
                      "walk_calls": st.walk_calls, "walk_failures": st.walk_failures,
                      "tokens_partial": st.tokens_partial,
                      "exclude_count": len(req.exclude_ids),  # 본 장소 목록 자체는 남기지 않는다(D-018)

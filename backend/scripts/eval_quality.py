@@ -45,7 +45,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from app import db, embed, llm, pipeline, recommend, routing  # noqa: E402
 from app.contract import RouteRequest, jst_today  # noqa: E402
 from app.repo import FIXTURE_PATH, CityInfo, DbRepository, FixtureRepository, PlaceRow  # noqa: E402
-from app.status import FakeStatusChecker  # noqa: E402
 from measure_jaccard import env_value, jaccard  # noqa: E402
 
 CASES_FILE = BACKEND / "tests" / "fixtures" / "eval_cases.json"
@@ -217,7 +216,7 @@ def build_context(*, live: bool, db: bool, no_ai: bool, max_calls: int, live_emb
     else:
         embedder = embed.FakeEmbedder()
     svc = pipeline.Services(repo=repo, llm=CountingLLM(inner_llm, budget), model=model,
-                            status=FakeStatusChecker(), walker=routing.FakeWalkRouter(), llm_label=label,
+                            walker=routing.FakeWalkRouter(), llm_label=label,
                             embedder=embedder,
                             embed_settings=embed.EmbedSettings(mode="live" if live_embed else "fake"))
     city, places = load_places(repo)

@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 
 from app import guard, llm, logs, main, pipeline
 from app.repo import FIXTURE_PATH, FixtureRepository
-from app.status import FakeStatusChecker
 from tests.test_routes import BODY, parse_sse
 from tests.test_s5_jobs import FakeLocator, FakeStore, cache
 
@@ -50,8 +49,7 @@ def json_logs():
 
 def services(the_llm=None, **settings):
     return pipeline.Services(repo=FixtureRepository(FIXTURE_PATH), llm=the_llm or llm.PromptFakeLLM(),
-                             model=llm.MODELS["haiku"], status=FakeStatusChecker(),
-                             settings=pipeline.Settings(**settings))
+                             model=llm.MODELS["haiku"], settings=pipeline.Settings(**settings))
 
 
 @pytest.fixture
@@ -205,21 +203,21 @@ def failed_lines(caplog):
 
 
 def test_daily_job_502_logs_one_daily_job_failed_error(caplog, job_client):
-    r = job_client((FakeStore(cache(n_due=2)), FakeLocator(fail_after=1)))()
+    r = job_client((FakeStore(cache(n_due=2)), FakeLocator(fail_after=1), None))()
     assert r.status_code == 502
     (rec,) = failed_lines(caplog)
     assert rec.levelno == logging.ERROR
 
 
 def test_daily_job_ok_logs_no_failure(caplog, job_client):
-    assert job_client((FakeStore(cache(n_due=0)), None))().status_code == 200
+    assert job_client((FakeStore(cache(n_due=0)), None, None))().status_code == 200
     assert failed_lines(caplog) == []
 
 
 def test_daily_job_exception_logs_daily_job_failed(caplog, job_client):
     store = FakeStore(cache(n_due=0))
     store.wake = lambda: (_ for _ in ()).throw(RuntimeError("db gone"))
-    r = job_client((store, None))()
+    r = job_client((store, None, None))()
     assert r.status_code == 500
     (rec,) = failed_lines(caplog)
     assert rec.levelno == logging.ERROR and rec.exc_info

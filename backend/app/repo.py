@@ -147,6 +147,8 @@ class FixtureRepository:
         key = (fb["rec_id"], fb["place_id"] if fb["kind"] == "report" else None)
         if fb["kind"] == "rating" and key in self._feedback:
             return  # 별점은 첫 값 유지(INSERT_RATING_SQL의 DO NOTHING과 같음)
+        if fb["kind"] == "report" and self._feedback.get(key, {}).get("reason") == "closed":
+            return  # D-068: 폐업 신고는 나중 사유로 덮어쓰지 않는다(UPSERT_REPORT_SQL의 WHERE와 같음)
         self._feedback[key] = dict(fb)
 
     def feedback_rows(self) -> list[dict]:
@@ -218,6 +220,7 @@ INSERT INTO feedback (rec_id, kind, place_id, reason, created_at)
 VALUES (%(rec_id)s, 'report', %(place_id)s, %(reason)s, %(created_at)s)
 ON CONFLICT (rec_id, place_id) WHERE kind = 'report'
 DO UPDATE SET reason = EXCLUDED.reason, created_at = EXCLUDED.created_at
+WHERE feedback.reason <> 'closed'
 """
 
 

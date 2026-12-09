@@ -10,7 +10,6 @@ import pytest
 from app import llm, pipeline, recommend, routing
 from app.contract import ErrorCode, RouteRequest, jst_today
 from app.repo import FixtureRepository
-from app.status import FakeStatusChecker
 
 FIXTURE = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "osaka_places.json"
 RECORDED = sorted((Path(__file__).resolve().parent / "fixtures" / "llm").glob("haiku-*.json"))
@@ -56,12 +55,11 @@ def answer(picks, spares, stay=50, intro="조용히 둘러보기 좋은 곳이�
                        "spares": spares}, ensure_ascii=False)
 
 
-def services(llm_obj=None, repo=None, status=None, walker=None, **settings):
+def services(llm_obj=None, repo=None, walker=None, **settings):
     return pipeline.Services(
         repo=repo or FixtureRepository(FIXTURE),
         llm=llm_obj or llm.PromptFakeLLM(),
         model=llm.MODELS["haiku"],
-        status=status or FakeStatusChecker(),
         walker=walker or routing.FakeWalkRouter(),
         settings=pipeline.Settings(**settings),
         llm_label="fake",
@@ -95,7 +93,7 @@ def test_stream_order_with_prompt_fake_llm():
     assert t[0] == "accepted" and t[-1] == "done"
     assert t.index("stage") < t.index("place")
     stages = [e.name for e in ev if e.type == "stage"]
-    assert stages == ["filtering", "selecting", "checking", "routing", "writing"]
+    assert stages == ["filtering", "selecting", "routing", "writing"]  # D-068: checking 없음
     first_place, route_i = t.index("place"), t.index("route")
     assert first_place < t.index("route") < t.index("intro")
     assert all(x in ("place", "place_removed", "stage") for x in t[first_place:route_i])
@@ -197,8 +195,8 @@ def test_claude_over_timeout_gives_ai_less_result():
 
 def test_server_deadline_gives_upstream_timeout():
     repo = FixtureRepository(FIXTURE)
-    hang = FakeStatusChecker(delay_s=5)
-    ev = run(req(), services(repo=repo, status=hang, deadline_s=0.3, status_timeout_s=10))
+    hang = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])], delay_s=5)
+    ev = run(req(), services(hang, repo=repo, deadline_s=0.3, llm_timeout_s=10))
     assert ev[-1].type == "error" and ev[-1].code == ErrorCode.UPSTREAM_TIMEOUT
     assert repo.rec_logs[-1]["status"] == "error"
 
@@ -208,42 +206,20 @@ def test_default_time_limits_match_design():
     assert (s.deadline_s, s.llm_timeout_s) == (50, 30)
 
 
-# --- 영업 확인 ---
+# --- 영업 확인 없음(D-068) ---
 
-def test_closed_place_removed_and_replaced_by_spare():
-    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
-    repo = FixtureRepository(FIXTURE)
-    r = req()
-    cands = recommend.select_candidates(
-        recommend.filter_places(repo.places("osaka"), r, repo.cities()[0]), r, random.Random(42))
-    closed = cands[0]
-    assert closed.google_place_id
-    status = FakeStatusChecker({closed.google_place_id: "CLOSED_PERMANENTLY"})
-    ev = run(r, services(script, repo=repo, status=status))
-    removed = [e for e in ev if e.type == "place_removed"]
-    assert removed[0].id == closed.id and removed[0].reason == "closed"
-    assert closed.id not in final_ids(ev)
-    assert repo.rec_logs[-1]["candidate_ids"][5] in {e.id for e in places(ev)}  # 예비 c06(파이프라인의 MMR 순서)이 들어옴
-    assert repo.rec_logs[-1]["google_calls"] == 0  # 가짜 응답은 구글 호출로 세지 않는다(A-1)
-
-
-def test_google_calls_count_only_real_checker():
-    class RealLike(FakeStatusChecker):
+def test_recommendation_makes_no_places_calls_and_keeps_picks():
+    """D-068: 추천은 businessStatus를 부르지 않는다 → 고른 곳이 그대로 남고 구글 호출은 Routes 도보뿐."""
+    class RealWalk(routing.FakeWalkRouter):
         real_calls = True
     repo = FixtureRepository(FIXTURE)
     script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
-    run(req(), services(script, repo=repo, status=RealLike()))
+    ev = run(req(), services(script, repo=repo, walker=RealWalk()))
     rec = repo.rec_logs[-1]
-    assert rec["google_calls"] == 7  # 고른 5곳 + 예비 2곳(난바 6km 안 fixture 장소는 모두 place_id 있음)
-
-
-def test_status_error_keeps_place():
-    class Broken:
-        async def check(self, gid):
-            raise RuntimeError("network")
-    ev = run(req(), services(status=Broken()))
-    assert ev[-1].type == "done"
-    assert not [e for e in ev if e.type == "place_removed" and e.reason == "closed"]
+    assert not [e for e in ev if e.type == "place_removed"]
+    assert final_ids(ev) == rec["candidate_ids"][:5] or set(final_ids(ev)) == set(rec["candidate_ids"][:5])
+    assert rec["google_calls"] == rec["meta"]["walk_calls"]  # Places 0
+    assert "status_failures" not in rec["meta"]
 
 
 # --- 고정 오류 코드 ---
@@ -318,30 +294,6 @@ def test_fallback_uses_template_intro_even_for_pins_from_failed_attempt():
     ev = run(req(), services(script))
     assert ev[-1].fallback is True
     assert all(e.basis == "template" for e in ev if e.type == "intro")
-
-
-def test_slow_status_for_one_place_keeps_other_closed_results():
-    class Mixed:
-        real_calls = False
-
-        def __init__(self, closed_gid, slow_gid):
-            self.closed_gid, self.slow_gid = closed_gid, slow_gid
-
-        async def check(self, gid):
-            if gid == self.slow_gid:
-                await asyncio.sleep(5)
-            return "CLOSED_PERMANENTLY" if gid == self.closed_gid else "OPERATIONAL"
-
-    repo = FixtureRepository(FIXTURE)
-    r = req()
-    run(r, services(repo=repo))  # 같은 seed의 후보(R1: MMR 순서)를 rec_log에서 얻는다
-    by_id = {p.id: p for p in repo.places("osaka")}
-    cands = [by_id[i] for i in repo.rec_logs[-1]["candidate_ids"]]
-    script = ScriptLLM([answer(["c01", "c02", "c03", "c04", "c05"], ["c06", "c07"])])
-    ev = run(r, services(script, repo=repo, status=Mixed(cands[0].google_place_id, cands[1].google_place_id),
-                         status_timeout_s=0.2))
-    assert any(e.type == "place_removed" and e.id == cands[0].id for e in ev)
-    assert repo.rec_logs[-1]["meta"]["status_failures"] == 1
 
 
 def test_meta_records_error_code_and_llm_error_type():

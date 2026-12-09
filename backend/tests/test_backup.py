@@ -17,7 +17,7 @@ BUCKET = "gs://ai-travel-backup-test"
 NOW = datetime(2026, 12, 9, 23, 30, tzinfo=timezone.utc)  # 일본은 이미 12-10이지만 이름은 UTC 날짜
 
 # 데이터까지 담는 표(개인정보·구글 유래 좌표 없음). 새 표가 생기면 여기나 backup.EXCLUDED_DATA 중 하나에 넣어야 시험이 통과한다.
-DATA_TABLES = {"city", "place", "place_text", "station"}
+DATA_TABLES = {"city", "place", "place_text", "station", "place_check"}  # place_check: D-068 우리 판단 기록
 
 
 def toc(data_tables, extra_tables=()):

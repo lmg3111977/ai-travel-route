@@ -3,7 +3,7 @@
   로컬 가짜(무료): python -X utf8 scripts/verify_s4.py --fixture
       → http://localhost:8000(uvicorn을 --env-file 없이 띄운 가짜 백엔드)에 9회. --fixture = 휴무 정보도 서버와 같은 fixture에서
   배포 주소(유료, 민규 승인 후): python -X utf8 scripts/verify_s4.py --base-url https://api-368650278995.asia-northeast1.run.app --cold
-      → 실행마다 실제 Claude 1~2회(서비스 일일 상한 DAILY_REC_CAP에 1회씩 셈)·businessStatus 최대 9회·Routes 도보 최대 7회.
+      → 실행마다 실제 Claude 1~2회(서비스 일일 상한 DAILY_REC_CAP에 1회씩 셈)·Routes 도보 최대 7회(D-068부터 businessStatus 없음).
         --cold: 마지막(9번째) 실행 전에 15분 쉰다(Cloud Run 인스턴스가 내려간 뒤의 콜드 실행, 5_구현계획 "S4에 추가").
 
 기준(5_구현계획 S4): 9회 모두 60초 안에 done, 휴무 위반 0, 1.2km 넘는 구간은 모두 "추정"(estimated) + 대중교통 링크.

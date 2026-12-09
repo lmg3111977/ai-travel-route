@@ -20,7 +20,7 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from app import db, embed, guard, jobs, llm, logs, pipeline, replace, routing
 from app.contract import City, ErrorCode, ErrorEvent, FeedbackRequest, ReplaceRequest, ReplaceResponse, RouteRequest
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
-from app.status import FakeStatusChecker, GooglePlaceStatus
+from app.status import GooglePlaceStatus
 
 PIPELINE_MODEL = "haiku"  # D-041
 
@@ -41,7 +41,7 @@ def allowed_origins(env) -> list[str]:
 
 
 def build_services(env) -> pipeline.Services:
-    """DATABASE_URL이 있으면 DB, 없으면 fixture(손으로 만든 36곳). LLM_MODE·GOOGLE_MODE(businessStatus·Routes 도보)·EMBED_MODE(R1)는 기본 fake."""
+    """DATABASE_URL이 있으면 DB, 없으면 fixture(손으로 만든 36곳). LLM_MODE·GOOGLE_MODE(Routes 도보)·EMBED_MODE(R1)는 기본 fake."""
     repo = DbRepository(env["DATABASE_URL"]) if env.get("DATABASE_URL") else FixtureRepository(FIXTURE_PATH)
     model = llm.MODELS[PIPELINE_MODEL]
     mode = env.get("LLM_MODE", "fake")
@@ -51,15 +51,14 @@ def build_services(env) -> pipeline.Services:
         the_llm, label = llm.get_llm({"LLM_MODE": mode}), "fake"
     google_mode = env.get("GOOGLE_MODE", "fake")
     if google_mode == "live":
-        status = GooglePlaceStatus(env["GOOGLE_MAPS_SERVER_KEY"])
         walker = routing.GoogleWalkRouter(env["GOOGLE_MAPS_SERVER_KEY"])
     elif google_mode == "fake":
-        status, walker = FakeStatusChecker(), routing.FakeWalkRouter()
+        walker = routing.FakeWalkRouter()
     else:
         raise ValueError(f"GOOGLE_MODE must be fake or live, got {google_mode!r}")
     embed_settings = embed.EmbedSettings.from_env(env)  # R1: EMBED_MODE·MMR_LAMBDA·MMR_NOISE 범위 검사(틀리면 시작 안 함)
     embedder = embed.VoyageEmbedder(env.get("VOYAGE_API_KEY", "")) if embed_settings.mode == "live"         else embed.FakeEmbedder()
-    return pipeline.Services(repo=repo, llm=the_llm, model=model, status=status, walker=walker,
+    return pipeline.Services(repo=repo, llm=the_llm, model=model, walker=walker,
                              llm_label=label, embedder=embedder, embed_settings=embed_settings)
 
 
@@ -241,7 +240,6 @@ def get_guard() -> guard.Guard:
 get_guard()  # Cloud Run에서 TURNSTILE_SECRET이 비면 서버 시작에서 멈춘다
 
 GOOGLE_CAP_HINT = "지도 서비스의 하루 사용량을 다 썼습니다. 한국 시간 오후 4~5시(미국 서부 자정)에 다시 열립니다"
-REPLACE_CAP_HINT = "오늘은 다른 곳으로 바꾸기를 더 쓸 수 없습니다. 다시 추천은 쓸 수 있고, 바꾸기는 한국 시간 오후 4~5시(미국 서부 자정)에 다시 열립니다"
 
 
 @dataclass
@@ -250,7 +248,6 @@ class Admission:
     rec_day: datetime
     google_day: datetime
     rec: int = 0       # global:rec에 잡은 수
-    place: int = 0     # google:place에 미리 잡은 최악 값
     routes: int = 0    # google:routes에 미리 잡은 최악 값
 
 
@@ -271,9 +268,8 @@ def _request_ip(request: Request) -> str:
     return guard.client_ip(request.headers.get("x-forwarded-for"), request.client.host if request.client else None)
 
 
-def _give_back(g: guard.Guard, adm: Admission, rec_n: int, place_n: int, routes_n: int) -> None:
+def _give_back(g: guard.Guard, adm: Admission, rec_n: int, routes_n: int) -> None:
     _give_back_one(g, "global:rec", adm.rec_day, rec_n)
-    _give_back_one(g, "google:place", adm.google_day, place_n)
     _give_back_one(g, "google:routes", adm.google_day, routes_n)
 
 
@@ -291,7 +287,7 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
             return await asyncio.to_thread(g.limiter.take, key, day, n, cap)
         except Exception:  # 카운터를 못 세면 열지 않는다(닫힌 쪽). 앞서 잡은 몫은 돌려준다
             log.exception("카운터 실패(%s)", key)
-            await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.place, adm.routes)
+            await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.routes)
             if key != ip_key:
                 await asyncio.to_thread(_give_back_one, g, ip_key, hour, 1)
             raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
@@ -305,15 +301,11 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
             raise Refused(429, ErrorCode.DAILY_CAP, "오늘 추천 횟수를 다 썼습니다. 내일(한국 시간 자정 이후) 다시 시도해 주세요",
                           cap="service")
         adm.rec = 1
-    wants = (("google:place", guard.PLACE_PER_REQUEST if getattr(svc.status, "real_calls", False) else 0,
-              g.google_place_cap),
-             ("google:routes", guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0,
-              g.google_routes_cap))
-    for key, n, cap in wants:
-        if n and not await take(key, adm.google_day, n, cap):
-            await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.place, adm.routes)
-            raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT, cap="google")
-        setattr(adm, key.split(":")[1], n)
+    n = guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0
+    if n and not await take("google:routes", adm.google_day, n, g.google_routes_cap):
+        await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.routes)
+        raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT, cap="google")
+    adm.routes = n
     return adm
 
 
@@ -322,9 +314,7 @@ def _release_unused(g: guard.Guard, svc: pipeline.Services, adm: Admission, rec:
     if not rec:
         return  # 결과를 모르면 잡은 그대로 둔다(넘치는 쪽보다 모자라는 쪽)
     walk = rec["meta"]["walk_calls"] if getattr(svc.walker, "real_calls", False) else 0
-    _give_back(g, adm, adm.rec if rec["meta"]["llm_calls"] == 0 else 0,
-               adm.place - (rec["google_calls"] - walk) if adm.place else 0,
-               adm.routes - walk if adm.routes else 0)
+    _give_back(g, adm, adm.rec if rec["meta"]["llm_calls"] == 0 else 0, adm.routes - walk if adm.routes else 0)
 
 
 @app.post("/api/routes", response_class=EventSourceResponse, responses={403: {}, 422: {}, 429: {}, 503: {}})
@@ -359,12 +349,11 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
     """R2b: 한 장소 바꾸기(JSON). Claude를 부르지 않아 일일 추천 상한(global:rec)에 세지 않는다.
     IP 속도 제한은 별도 키(replace:ip:…, 시간당 replace_ip_cap) → rec_id 확인(없으면 404) → 구글 카운터(실제 구글일 때만,
     최악 값을 잡고 끝나면 안 쓴 만큼 돌려줌). Turnstile은 건너뛴다: 서버가 만든 rec_id(24시간 안·done)가 있어야만 쓸 수 있고,
-    구글 호출은 카운터가 막는다([제안]). 영업 확인은 바꾸기 전용 하루 몫(google:place:replace, replace_place_cap)을 먼저 잡고
-    google:place도 잡는다: 바꾸기만으로 google:place를 다 써서 추천이 막히지 않게."""
+    구글 호출(Routes 도보)은 카운터가 막는다([제안]). 영업 확인은 하지 않는다(D-068: Places 호출 0)."""
     now = datetime.now(timezone.utc)
     ip = _request_ip(request)
     ip_key, hour, day = "replace:" + guard.ip_key(ip, g.ip_hash_key), guard.hour_start(now), guard.la_day_start(now)
-    taken = {"google:place:replace": 0, "google:place": 0, "google:routes": 0}
+    taken = {"google:routes": 0}
 
     async def take(key, window, n, cap) -> bool:
         try:
@@ -385,17 +374,11 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
         raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
     if rec is None:
         raise Refused(404, ErrorCode.REC_NOT_FOUND, "이 추천은 더 바꿀 수 없습니다(24시간이 지났거나 없음). 다시 추천을 받아 주세요")
-    place_n = guard.PLACE_PER_REPLACE if getattr(svc.status, "real_calls", False) else 0
-    wants = (("google:place:replace", place_n, g.replace_place_cap), ("google:place", place_n, g.google_place_cap),
-             ("google:routes", guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0,
-              g.google_routes_cap))
-    for k, n, cap in wants:
-        if n and not await take(k, day, n, cap):
-            await asyncio.to_thread(_give_back_all, g, taken, day)
-            hint = REPLACE_CAP_HINT if k == "google:place:replace" else GOOGLE_CAP_HINT
-            raise Refused(429, ErrorCode.DAILY_CAP, hint, cap="google")
-        taken[k] = n
-    usage = {"place": 0, "routes": 0}
+    n = guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0
+    if n and not await take("google:routes", day, n, g.google_routes_cap):
+        raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT, cap="google")
+    taken["google:routes"] = n
+    usage = {"routes": 0}
     try:
         return await replace.replace_place(req, rec, svc, usage)
     except replace.StaleRec:
@@ -409,8 +392,7 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
         log.exception("바꾸기 실패")
         raise Refused(500, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
     finally:
-        used = {"google:place:replace": usage["place"], "google:place": usage["place"], "google:routes": usage["routes"]}
-        await asyncio.to_thread(_give_back_all, g, {k: n - used[k] for k, n in taken.items()}, day)
+        await asyncio.to_thread(_give_back_all, g, {"google:routes": taken["google:routes"] - usage["routes"]}, day)
 
 
 @app.post("/api/feedback", status_code=204, responses={404: {}, 422: {}, 429: {}, 503: {}})
@@ -526,21 +508,24 @@ def require_job_secret(x_job_secret: str = Header(default=""), authorization: st
 
 
 @lru_cache(maxsize=1)
-def get_job_deps() -> tuple[jobs.JobStore, jobs.Locator | None]:
+def get_job_deps() -> tuple[jobs.JobStore, jobs.Locator | None, GooglePlaceStatus | None]:
     url = os.environ.get("DATABASE_URL")
     if not url:
         raise HTTPException(503, "DATABASE_URL이 없어 매일 작업을 할 수 없습니다")
     live = os.environ.get("GOOGLE_MODE", "fake") == "live"
-    return jobs.DbJobStore(url), jobs.GoogleLocator(os.environ["GOOGLE_MAPS_SERVER_KEY"]) if live else None
+    if not live:
+        return jobs.DbJobStore(url), None, None
+    key = os.environ["GOOGLE_MAPS_SERVER_KEY"]
+    return jobs.DbJobStore(url), jobs.GoogleLocator(key), GooglePlaceStatus(key)  # D-068 신고 장소 영업 확인
 
 
 @app.post("/internal/jobs/daily", dependencies=[Depends(require_job_secret)], include_in_schema=False)
 async def daily_job(deps=Depends(get_job_deps), g: guard.Guard = Depends(get_guard)) -> JSONResponse:
     """구글 재조회 오류·재조회 못 해 지운 30일 초과 행·남은 캐시 없는 활성 장소가 있으면 502:
     저장·삭제는 끝냈지만 Cloud Scheduler가 실패로 기록하게 한다(jobs.needs_attention)."""
-    store, locator = deps
+    store, locator, checker = deps
     try:
-        result = await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap)
+        result = await jobs.run_daily(store, locator, g.limiter, place_cap=g.google_place_cap, checker=checker)
     except Exception:  # 로그 기반 알림이 같은 키(daily_job_failed)로 잡게 여기서 남기고 500
         log.exception("daily_job_failed 매일 작업 예외로 중단")
         return JSONResponse({"error": "internal"}, status_code=500)

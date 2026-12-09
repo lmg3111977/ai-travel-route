@@ -9,8 +9,13 @@
    하루 JOB_REFRESH_LIMIT건(rate_limit `job:refresh`, LA 자정 하루)과
    구글 카운터(`google:place`)에 한 건씩 잡고, 남은 몫이 없거나 전체 시간 예산(JOB_BUDGET_S)을 넘기면 멈춘다.
    404는 캐시 삭제, 그 밖의 오류는 재조회만 멈춘다. 30일 넘은 행은 재조회하지 못했으면 지운다(30일 넘게 두지 않음).
-4. 오래된 rate_limit 행 정리.
-5. rec_log 보존 30일(L3b, D-057): 만든 지 30일 넘은 행(is_test 포함)을 지운다. 정확히 30일은 남긴다.
+4. 폐업 신고 장소 확인(D-068): 신고(`feedback` report·closed)가 들어온 활성 장소와, 임시 휴업으로 숨긴 지 30일 넘은
+   장소만 Place Details `businessStatus`(Pro)로 확인한다. 하루 JOB_STATUS_LIMIT건(rate_limit `job:status`)·`google:place`
+   카운터 안. 결과는 우리 판단만 `place_check`에 남기고(구글 값은 저장 안 함, D-025) 확인 뒤 30일 안 같은 장소 신고로는
+   다시 부르지 않는다. 영구 폐업 → active=false, 임시 휴업 → active=false(30일 뒤 다시 확인해 영업 중이면 active=true),
+   구글 404·place_id 없음은 사람이 판단(status_review). 신고는 rec_log를 지우면 같이 지워지므로 6번보다 먼저 한다.
+5. 오래된 rate_limit 행 정리.
+6. rec_log 보존 30일(L3b, D-057): 만든 지 30일 넘은 행(is_test 포함)을 지운다. 정확히 30일은 남긴다.
    바꾸기(R2b)는 24시간 안, R4 운영 지표는 기본 7일 안 행만 읽어 겹치지 않는다.
 지워진 overdue 행이 있거나 끝난 뒤에도 캐시 없는 활성 장소가 남으면 needs_attention → 엔드포인트가 502로 답해
 Cloud Scheduler 실패로 보인다(다음 날 작업이 ①부터 다시 받는다).
@@ -33,6 +38,9 @@ JOB_REFRESH_LIMIT = 20   # [제안] 하루 재조회 상한(27~30일 사이 3일
 JOB_REFRESH_KEY = "job:refresh"  # 하루 상한 카운터(LA 자정, google:place와 같은 창)
 JOB_BUDGET_S = 90.0      # [제안] 재조회 전체 시간 예산(Scheduler attempt-deadline 120초 안)
 RATE_LIMIT_KEEP_DAYS = 2
+JOB_STATUS_LIMIT = 20    # [제안] D-068 하루 영업 확인 상한(신고 장소). 한 달 호출은 활성 장소 수 이하(30일 재확인 없음)
+JOB_STATUS_KEY = "job:status"
+CHECK_AGAIN_DAYS = 30    # [조정] D-068 확인 뒤 같은 장소를 다시 확인하지 않는 기간·임시 휴업 재확인 시점(SQL의 30 days와 같게)
 REC_LOG_KEEP_DAYS = 30   # D-057 민규 결정(최소 24시간 — 바꾸기 R2b — 이고 R4 집계 기간 이상)
 
 DETAILS_URL = "https://places.googleapis.com/v1/places/{pid}"
@@ -66,6 +74,23 @@ WHERE (lat IS NOT NULL OR lng IS NOT NULL) AND retrieved_at + interval '30 days'
 """
 PURGE_RATE_LIMIT_SQL = "DELETE FROM rate_limit WHERE window_start < %s"
 PURGE_REC_LOG_SQL = "DELETE FROM rec_log WHERE created_at < %s"
+# D-068: 확인할 장소 — 폐업 신고가 있고 (확인한 적 없음 | 마지막 확인 뒤 새 신고 + 30일 지남)인 활성 장소,
+# 그리고 임시 휴업으로 숨긴 지 30일 넘은 장소. 병합된 장소는 빼고, 오래 기다린 것부터.
+REPORT_TARGETS_SQL = """
+SELECT p.id, p.google_place_id, COALESCE(c.outcome = 'hidden_temp', false) AS recheck
+FROM place p LEFT JOIN place_check c ON c.place_id = p.id
+WHERE p.merged_into IS NULL AND (
+    (p.active AND EXISTS (
+        SELECT 1 FROM feedback f WHERE f.place_id = p.id AND f.kind = 'report' AND f.reason = 'closed'
+          AND (c.checked_at IS NULL OR (f.created_at > c.checked_at AND c.checked_at < now() - interval '30 days'))))
+    OR (NOT p.active AND c.outcome = 'hidden_temp' AND c.checked_at < now() - interval '30 days'))
+ORDER BY c.checked_at NULLS FIRST, p.id
+"""
+SAVE_CHECK_SQL = """
+INSERT INTO place_check (place_id, checked_at, outcome) VALUES (%s, now(), %s)
+ON CONFLICT (place_id) DO UPDATE SET checked_at = now(), outcome = EXCLUDED.outcome
+"""
+SET_ACTIVE_SQL = "UPDATE place SET active = %s, updated_at = now() WHERE id = %s"
 
 
 def refresh_targets(cache_rows, now):
@@ -110,6 +135,8 @@ class JobStore(Protocol):
     def delete_cache(self, gids: list[str]) -> None: ...
     def purge_rate_limit(self, before: datetime) -> int: ...
     def purge_rec_log(self, before: datetime) -> int: ...
+    def report_targets(self) -> list[dict]: ...
+    def save_check(self, place_id: str, outcome: str, active: bool | None) -> None: ...
 
 
 class DbJobStore:
@@ -158,6 +185,16 @@ class DbJobStore:
         with self._connect() as conn:
             return conn.execute(PURGE_REC_LOG_SQL, (before,)).rowcount
 
+    def report_targets(self) -> list[dict]:
+        with self._connect() as conn:
+            return [{"place_id": p, "google_place_id": g, "recheck": r} for p, g, r in conn.execute(REPORT_TARGETS_SQL)]
+
+    def save_check(self, place_id, outcome, active) -> None:
+        with self._connect() as conn:  # 기록과 활성 바꾸기를 한 트랜잭션으로
+            conn.execute(SAVE_CHECK_SQL, (place_id, outcome))
+            if active is not None:
+                conn.execute(SET_ACTIVE_SQL, (active, place_id))
+
 
 def _used(r) -> bool:
     return r.get("used", True)
@@ -171,12 +208,73 @@ def refresh_queue(targets, missing):
 
 
 def needs_attention(result: dict) -> bool:
-    """Cloud Scheduler가 실패로 봐야 하는 결과: 구글 오류, 재조회 못 해 지운 30일 초과 행, 남은 캐시 없는 활성 장소."""
-    return result["stopped"] == "google_error" or result["overdue_dropped"] > 0 or result["missing_left"] > 0
+    """Cloud Scheduler가 실패로 봐야 하는 결과: 구글 오류(위치·영업 확인), 재조회 못 해 지운 30일 초과 행, 남은 캐시 없는 활성 장소."""
+    return (result["stopped"] == "google_error" or result.get("status_stopped") == "google_error"
+            or result["overdue_dropped"] > 0 or result["missing_left"] > 0)
+
+
+def check_outcome(status: str, recheck: bool) -> tuple[str, bool | None]:
+    """구글 businessStatus → (우리 판단, active 바꿀 값 또는 None). 상태가 없는 곳(관광지 등)은 영업 중으로 본다."""
+    if status == "NOT_FOUND":
+        return "gone", None
+    if status == "CLOSED_PERMANENTLY":
+        return "deactivated", False
+    if status == "CLOSED_TEMPORARILY":
+        return "hidden_temp", False
+    return "kept", (True if recheck else None)
+
+
+async def check_reported(store: JobStore, checker, limiter: guard.Limiter, day, *, place_cap: int, limit: int,
+                         deadline: float) -> dict:
+    """4번 단계(D-068). 대상을 읽고 한 곳씩 카운터를 잡아 확인·기록한다(건별 저장)."""
+    t = asyncio.to_thread
+    out = {"status_checked": 0, "status_changed": [], "status_review": [], "status_stopped": None}
+    if checker is None:
+        out["status_stopped"] = "no_checker"  # GOOGLE_MODE가 live가 아님
+        return out
+    for tg in await t(store.report_targets):
+        pid, gid = tg["place_id"], tg["google_place_id"]
+        if not gid:
+            await t(store.save_check, pid, "no_google_id", None)
+            out["status_review"].append(pid)
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            out["status_stopped"] = "time_budget"
+            break
+        if not await t(limiter.take, JOB_STATUS_KEY, day, 1, limit):
+            out["status_stopped"] = "job_limit"
+            break
+        if not await t(limiter.take, "google:place", day, 1, place_cap):
+            await t(limiter.give_back, JOB_STATUS_KEY, day, 1)
+            out["status_stopped"] = "google_cap"
+            break
+        try:
+            status = await asyncio.wait_for(checker.check(gid), timeout=remaining)
+        except TimeoutError:
+            out["status_stopped"] = "time_budget"
+            break
+        except Exception:
+            log.warning("영업 확인 중단", exc_info=True)
+            out["status_stopped"] = "google_error"
+            break
+        out["status_checked"] += 1
+        outcome, active = check_outcome(status, tg["recheck"])
+        await t(store.save_check, pid, outcome, active)
+        if outcome == "gone":
+            out["status_review"].append(pid)
+        elif active is True:
+            out["status_changed"].append({"place_id": pid, "outcome": "reactivated"})
+        elif outcome == "deactivated" or (active is False and not tg["recheck"]):
+            out["status_changed"].append({"place_id": pid, "outcome": outcome})
+    if out["status_changed"]:
+        log.info("영업 확인으로 바꾼 장소: %s", out["status_changed"])  # 되돌리기용 목록
+    return out
 
 
 async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Limiter, *,
-                    place_cap: int, limit: int = JOB_REFRESH_LIMIT, budget_s: float = JOB_BUDGET_S) -> dict:
+                    place_cap: int, limit: int = JOB_REFRESH_LIMIT, budget_s: float = JOB_BUDGET_S,
+                    checker=None, status_limit: int = JOB_STATUS_LIMIT) -> dict:
     t = asyncio.to_thread
     deadline = time.monotonic() + budget_s
     now = await t(store.now)
@@ -225,9 +323,11 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     dropped = [r for r in leftover if _used(r)]  # 추천에 쓰는 장소의 좌표를 잃은 경우만 실패로 본다
     await t(store.delete_cache, deletes)
     missing_left = len(await t(store.missing_place_ids))
+    status = await check_reported(store, checker, limiter, day, place_cap=place_cap, limit=status_limit,
+                                  deadline=deadline)
     purged = await t(store.purge_rate_limit, now - timedelta(days=RATE_LIMIT_KEEP_DAYS))
     rec_purged = await t(store.purge_rec_log, now - timedelta(days=REC_LOG_KEEP_DAYS))
     return {"places_active": active, "pins_nulled": nulled, "refresh_due": len(targets["refresh"]),
             "missing": len(missing), "refreshed": len(refreshed), "deleted": len(deletes),
             "overdue_dropped": len(dropped), "missing_left": missing_left, "gone": gone, "stopped": stopped,
-            "rate_limit_purged": purged, "rec_log_purged": rec_purged}
+            "rate_limit_purged": purged, "rec_log_purged": rec_purged, **status}
