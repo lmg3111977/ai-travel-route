@@ -25,9 +25,9 @@ describe("추천 범위 권역 목록", () => {
 
   it("글 설명: 포함 값을 바꾸면 포함·제외 목록이 같이 바뀜", () => {
     expect(coverageDetail(only("kansai", "kanto"))).toBe(
-      "루트를 추천하는 곳: 간토, 간사이. 아직 안 되는 곳: 홋카이도, 도호쿠, 주부, 주고쿠·시코쿠, 규슈, 오키나와.",
+      "추천 범위: 간토, 간사이. 범위 밖: 홋카이도, 도호쿠, 주부, 주고쿠·시코쿠, 규슈, 오키나와.",
     );
-    expect(coverageDetail()).not.toContain("아직 안 되는 곳");
-    expect(coverageDetail(only())).toBe("아직 루트를 추천하는 권역이 없어요.");
+    expect(coverageDetail()).not.toContain("범위 밖");
+    expect(coverageDetail(only())).toBe("추천 범위가 아직 없어요.");
   });
 });

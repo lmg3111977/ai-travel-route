@@ -39,6 +39,6 @@ export function coverageDetail(list: readonly CoverageRegion[] = COVERAGE_REGION
   const names = (inc: boolean) => list.filter((r) => r.included === inc).map((r) => r.nameKo).join(", ");
   const yes = names(true);
   const no = names(false);
-  if (!yes) return "아직 루트를 추천하는 권역이 없어요.";
-  return no ? `루트를 추천하는 곳: ${yes}. 아직 안 되는 곳: ${no}.` : `루트를 추천하는 곳: ${yes}.`;
+  if (!yes) return "추천 범위가 아직 없어요.";
+  return no ? `추천 범위: ${yes}. 범위 밖: ${no}.` : `추천 범위: ${yes}.`;
 }

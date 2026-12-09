@@ -29,8 +29,8 @@ const PATH: Record<string, string> = {
               :data-region="r.id" :data-included="r.included" />
       </svg>
       <p id="cov-detail" class="cov-detail" data-testid="coverage-detail">{{ detail }}</p>
-      <p class="cov-legend"><span class="sw on" aria-hidden="true" />칠한 곳 = 루트를 추천하는 곳<template v-if="regions.some((r) => !r.included)">
-        <span class="sw" aria-hidden="true" />점선 = 아직 안 되는 곳</template></p>
+      <p class="cov-legend"><span class="sw on" aria-hidden="true" />칠한 곳 = 추천 범위<template v-if="regions.some((r) => !r.included)">
+        <span class="sw" aria-hidden="true" />점선 = 범위 밖</template></p>
     </div>
   </details>
 </template>
