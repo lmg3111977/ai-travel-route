@@ -94,6 +94,31 @@ def test_candidates_split_themes_evenly_when_enough():
     assert abs(by["sight"] - by["food"]) <= 2 or len(cands) < 20
 
 
+def _rich_pool() -> list:
+    """테마 3개 × 덜 알려진 곳 여부마다 15곳씩 합성(칸 부족이 없는 넉넉한 풀)."""
+    base = ROWS[0]
+    return [replace(base, id=f"pl_syn_{t}_{lk}_{i}", theme=t, lesser_known=bool(lk))
+            for t in ("sight", "food", "cafe") for lk in (0, 1) for i in range(15)]
+
+
+@pytest.mark.parametrize("level", ["low", "mid", "high"])
+def test_candidates_theme_slots_follow_canon_split(level):
+    pool = _rich_pool()
+    for seed in range(50):
+        cands = recommend.select_candidates(pool, req(lesser_known=level), random.Random(seed))
+        assert [sum(r.theme == t for r in cands) for t in ("sight", "food", "cafe")] == [7, 7, 6]
+        assert sum(r.lesser_known for r in cands) == recommend.LESSER_KNOWN_QUOTA[level]
+
+
+@pytest.mark.parametrize("level, lo, hi", [("low", 0, 2), ("mid", 2, 4), ("high", 3, 6)])
+def test_fallback_front_follows_lesser_known_quota(level, lo, hi):
+    pool = _rich_pool()
+    for seed in range(50):
+        cands = recommend.select_candidates(pool, req(lesser_known=level), random.Random(seed))
+        picks, _ = recommend.fallback_picks(cands, "full")
+        assert lo <= sum(r.lesser_known for r in picks) <= hi
+
+
 def test_candidates_same_seed_same_result_different_seed_differs():
     pool = recommend.filter_places(ROWS, req(), CITY)
     a = recommend.select_candidates(pool, req(), random.Random(7))

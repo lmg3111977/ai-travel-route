@@ -17,10 +17,10 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from app.contract import RouteRequest, Theme
+from app.recommend import SPARE_COUNT
 
 ALIASES = [f"c{i:02d}" for i in range(1, 21)]  # 후보가 12~19곳이어도 enum은 고정(형식 캐시 유지)
 PICK_RANGE = {"half": (3, 4), "full": (5, 7)}
-SPARE_COUNT = 2
 PROMPT_VERSION = "r3-2"  # R3: note 블록·규칙 / r3-2: 소개의 지어낸 사실 유형 명시, note를 소개 내용에 반영(R4 평가)
 SAMPLE_FIXTURE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "llm" / "sample.json"
 

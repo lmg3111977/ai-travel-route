@@ -41,8 +41,8 @@ def quota_violation(cands, ref, pool, req) -> bool:
     have = Counter((c.theme, c.lesser_known) for c in cands)
     avail = Counter((p.theme, p.lesser_known) for p in pool)
     quota = recommend.LESSER_KNOWN_QUOTA[req.lesser_known]
-    for is_lk, size in ((True, quota), (False, recommend.CANDIDATE_COUNT - quota)):
-        for theme, n in zip(req.themes, recommend._split(size, len(req.themes))):
+    for is_lk, sizes in recommend.slot_sizes(quota, len(req.themes)):
+        for theme, n in zip(req.themes, sizes):
             if have[(theme, is_lk)] < min(n, avail[(theme, is_lk)]):
                 return True
     return False

@@ -140,8 +140,8 @@ def test_quotas_same_with_mmr_order_as_with_random(level, note):
     assert sum(c.lesser_known for c in mmr) == sum(c.lesser_known for c in rnd)
     avail = mix(pool)
     quota = recommend.LESSER_KNOWN_QUOTA[level]
-    for is_lk, size in ((True, quota), (False, recommend.CANDIDATE_COUNT - quota)):
-        for theme, n in zip(r.themes, recommend._split(size, len(r.themes))):
+    for is_lk, sizes in recommend.slot_sizes(quota, len(r.themes)):
+        for theme, n in zip(r.themes, sizes):
             assert mix(mmr)[(theme, is_lk)] >= min(n, avail[(theme, is_lk)])
     assert len({c.id for c in mmr}) == len(mmr) and {c.id for c in mmr} <= set(by_id)
 

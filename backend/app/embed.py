@@ -17,6 +17,8 @@ import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from app.recommend import THEME_KO
+
 log = logging.getLogger(__name__)
 
 VOYAGE_URL = "https://api.voyageai.com/v1/embeddings"
@@ -25,7 +27,6 @@ VOYAGE_DIM = 1024
 FAKE_MODEL = "fake-hash-v1"
 FAKE_DIM = 256
 TEXT_MAX = 1000             # [조정] 장소 임베딩 입력 글자 상한(앞부분만)
-THEME_KO = {"sight": "관광지", "food": "맛집", "cafe": "카페"}
 
 
 def dot(a: Sequence[float], b: Sequence[float]) -> float:

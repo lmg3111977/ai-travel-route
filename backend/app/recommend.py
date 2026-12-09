@@ -69,7 +69,9 @@ def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.R
                       preordered: bool = False) -> list[PlaceRow]:
     """정본 2번. 덜 알려진 곳 몫 × 테마 칸으로 뽑기, 모자란 칸은 같은 묶음 → 아무 데서 채움.
     칸 안의 우선순위 = preordered면 받은 순서(R1 MMR 순서, embed.mmr_order), 아니면 seed 무작위.
-    몫·칸은 순서와 무관한 하드 제약(D-056). 돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체는 앞쪽을 쓴다."""
+    몫·칸은 순서와 무관한 하드 제약(D-056). 테마 칸 = 20/k곳씩(나머지는 앞 테마부터), 그 안의 덜 알려진 곳 칸 = 몫/k.
+    돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체는 앞쪽을 쓴다.
+    테마 안 순서는 덜 알려진 곳/아닌 곳을 몫 비율(몫/20)대로 섞음(AI 없는 대체 앞쪽도 몫을 따르게)."""
     if len(pool) < MIN_CANDIDATES:
         raise NotEnoughCandidates(len(pool))
     shuffled = list(pool)
@@ -91,19 +93,40 @@ def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.R
                 got += 1
         return got
 
-    for is_lk, size in ((True, quota), (False, CANDIDATE_COUNT - quota)):
+    for is_lk, sizes in slot_sizes(quota, len(themes)):
         short = 0
-        for theme, n in zip(themes, _split(size, len(themes))):
+        for theme, n in zip(themes, sizes):
             short += n - take(lambda r, t=theme: r.lesser_known == is_lk and r.theme == t, n)
         if short:
             take(lambda r: r.lesser_known == is_lk, short)
     take(lambda r: True, CANDIDATE_COUNT - len(used))
 
-    ordered: list[PlaceRow] = []
-    lists = [chosen[t] for t in themes]
-    for i in range(max(len(x) for x in lists)):
-        ordered.extend(x[i] for x in lists if i < len(x))
-    return ordered
+    return _interleave([chosen[t] for t in themes], quota)
+
+
+def slot_sizes(quota: int, k: int) -> list[tuple[bool, list[int]]]:
+    """테마 칸 크기: 테마마다 20/k곳(나머지는 앞 테마부터), 그 안의 덜 알려진 곳 칸 = 몫/k, 나머지는 아닌 곳.
+    [(True, 테마별 덜 알려진 곳 칸), (False, 테마별 아닌 곳 칸)]."""
+    totals = _split(CANDIDATE_COUNT, k)
+    lk = _split(quota, k)
+    return [(True, lk), (False, [t - n for t, n in zip(totals, lk)])]
+
+
+def _interleave(lists: list[list[PlaceRow]], quota: int) -> list[PlaceRow]:
+    """테마를 돌아가며 한 곳씩 내되, 앞에서 m곳 안의 덜 알려진 곳이 round(m × 몫/20)이 되게 고른다
+    (그 테마에 원하는 쪽이 없으면 다른 쪽). 각 테마 안 같은 종류끼리는 받은 순서를 지킨다."""
+    queues = [[[r for r in x if not r.lesser_known], [r for r in x if r.lesser_known]] for x in lists]
+    out: list[PlaceRow] = []
+    lk_taken = 0
+    for _ in range(max(len(x) for x in lists)):
+        for q in queues:
+            if not q[0] and not q[1]:
+                continue
+            want = int(lk_taken < (2 * quota * (len(out) + 1) + CANDIDATE_COUNT) // (2 * CANDIDATE_COUNT))
+            k = want if q[want] else 1 - want
+            out.append(q[k].pop(0))
+            lk_taken += k
+    return out
 
 
 def fallback_picks(cands: Sequence[PlaceRow], duration: str) -> tuple[list[PlaceRow], list[PlaceRow]]:

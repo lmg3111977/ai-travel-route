@@ -223,7 +223,7 @@ def test_closed_place_removed_and_replaced_by_spare():
     removed = [e for e in ev if e.type == "place_removed"]
     assert removed[0].id == closed.id and removed[0].reason == "closed"
     assert closed.id not in final_ids(ev)
-    assert cands[5].id in {e.id for e in places(ev)}  # 예비 c06이 들어옴
+    assert repo.rec_logs[-1]["candidate_ids"][5] in {e.id for e in places(ev)}  # 예비 c06(파이프라인의 MMR 순서)이 들어옴
     assert repo.rec_logs[-1]["google_calls"] == 0  # 가짜 응답은 구글 호출로 세지 않는다(A-1)
 
 
@@ -299,9 +299,15 @@ def test_seed_is_generated_when_missing():
 
 def test_lesser_known_high_records_community_pick_ratio():
     repo = FixtureRepository(FIXTURE)
-    run(req(lesser_known="high"), services(repo=repo))
-    ratio = repo.rec_logs[-1]["meta"]["community_pick_ratio"]
-    assert 0 <= ratio <= 1
+    # seed 2는 최종 순서에 커뮤니티 픽과 아닌 곳이 섞여 나온다(분모·분자가 틀리면 값이 달라짐)
+    run(req(lesser_known="high", seed=2), services(repo=repo))
+    rec = repo.rec_logs[-1]
+    ratio = rec["meta"]["community_pick_ratio"]
+    by_id = {r.id: r for r in repo.places("osaka")}
+    order = rec["result"]["order"]
+    expected = sum(by_id[pid].is_community_pick for pid in order) / len(order)
+    assert 0 < expected < 1
+    assert ratio == pytest.approx(expected)
 
 
 # --- 1회차 리뷰 반영 ---
