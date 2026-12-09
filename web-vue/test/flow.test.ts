@@ -980,3 +980,16 @@ it("문서 팝업 안의 /privacy 같은 내부 링크는 팝업 내용만 바�
   expect(dlg.attributes("aria-label")).toBe("개인정보처리방침");
   await vi.waitFor(() => expect(document.activeElement).toBe(dlg.get(".doc-body").element)); // 누른 링크가 사라져도 초점은 창 안에
 });
+
+it("메인 화면 바닥 링크도 팝업으로 연다(대기 화면도 같은 바닥, 민규 2026-12-09 '전 화면')", async () => {
+  const w = await ready();
+  const link = w.get('footer.ft [data-testid="terms-link"]');
+  const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+  link.element.dispatchEvent(ev);
+  await flushPromises();
+  expect(ev.defaultPrevented).toBe(true);
+  const dlg = w.get('[data-testid="doc-dialog"]');
+  expect(dlg.attributes("open")).toBeDefined();
+  expect(dlg.attributes("aria-label")).toBe("이용약관");
+  expect(w.find('[data-testid="submit"]').exists()).toBe(true); // 조건 화면 그대로
+});

@@ -424,7 +424,7 @@ async function run(excludeIds: string[] = []) {
                                          :failed="botFail" :action="halted ? '[다시 시도]를' : '[본 장소도 다시 넣고 다시 추천]을'" /></template>
         </WaitingPanel>
       </div></div>
-      <footer class="ft"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a>
+      <footer class="ft doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a>
         <a href="/terms" data-testid="terms-link">이용약관</a>
         <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></footer>
     </section>
@@ -440,7 +440,7 @@ async function run(excludeIds: string[] = []) {
         <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
                                        :failed="botFail" action="[다시 추천]을" /></template>
         <template #footer>
-          <!-- 누르면 팝업(DocDialog), 주소로 직접 들어오면 페이지. 다른 화면 바닥에 붙일 때도 @click="openDoc"만 더한다 -->
+          <!-- 누르면 팝업(DocDialog), 주소로 직접 들어오면 페이지(메인·대기 바닥 .ft도 같음) -->
           <span class="doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
             <a href="/terms" data-testid="terms-link">이용약관</a> ·
             <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></span>
@@ -590,6 +590,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 /* 출처·방침·약관 팝업(DocDialog, 2026-12-09 민규): 화면 가운데·둥근 모서리·바깥 어둡게. 비율은 --doc-ratio(가로 / 세로) 하나만 바꾸면 되고,
    크기는 가로 90%·세로 85%·960px 중 작은 쪽에 맞춰 화면을 가득 채우지 않는다. 본문만 창 안에서 스크롤 */
 dialog.doc { --doc-ratio: 4 / 3; border: 0; border-radius: var(--radius-lg); padding: 0; box-sizing: border-box; aspect-ratio: var(--doc-ratio); width: min(90vw, 960px, calc(85vh * var(--doc-ratio))); width: min(90vw, 960px, calc(85dvh * var(--doc-ratio))); max-width: none; max-height: none; overflow: hidden; box-shadow: 0 8px 32px var(--color-shadow); }
+@media (orientation: portrait) { dialog.doc { --doc-ratio: 3 / 4; } } /* 휴대폰 세로 화면은 세운 비율(민규 2026-12-09 "3:4") */
 dialog.doc::backdrop { background: var(--color-shadow); }
 dialog.doc .doc-in { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
 dialog.doc .doc-x { justify-self: end; width: var(--size-touch); height: var(--size-touch); margin: var(--space-xs) var(--space-xs) 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--color-ink); font: inherit; font-size: var(--font-size-lg); cursor: pointer; }
