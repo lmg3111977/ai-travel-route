@@ -513,7 +513,7 @@ async function run(excludeIds: string[] = []) {
         <a href="/terms" data-testid="terms-link">이용약관</a>
         <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></footer>
     </section>
-    <!-- 결과: 지도 왼쪽 + 시간표 오른쪽 400px, 버튼은 아래 고정 띠(D-059 ④) -->
+    <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
       <ResultPanel :state="state" :conditions="condSummary"
                    :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
@@ -534,7 +534,10 @@ async function run(excludeIds: string[] = []) {
         </template>
       </ResultPanel>
     </section>
-    <div v-show="showMap" class="map-wrap" data-testid="map-area">
+    <!-- 지도 무대(D-078): 머리 줄(오른쪽 위 브랜드) · 둥근 지도 · 오른쪽 세로 칸과 아래 띠는 광고·기능용으로 비워 둔 자리 -->
+    <div v-show="showMap" class="stage">
+     <header class="stage-top"><a href="/" class="home" data-testid="brand-link">AI 여행 루트</a></header>
+     <div class="map-wrap" data-testid="map-area">
       <!-- 기본 지도는 상세 지도를 보는 동안 숨기기만 한다(이미지를 다시 받지 않고, 확대·위치도 그대로) -->
       <div v-show="!liveMap" class="static-wrap" data-testid="static-wrap">
         <StaticMap v-if="canStatic" :src="staticSrc" :overlay="overlay" :focus="focus" :alt="mapAlt" :names="placeNames"
@@ -549,6 +552,7 @@ async function run(excludeIds: string[] = []) {
       <button v-if="liveMap && liveMoved" type="button" class="map-btn zoom-reset live" data-testid="live-reset"
               @click="renderer?.resetView()">위치 초기화</button>
       <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
+     </div>
     </div>
     <ExampleDialog v-if="!isTextPage" ref="example" @fill="fillExample" />
     <ReportDialog v-if="!isTextPage" ref="report" :api-base="apiBase" :rec-id="state.recId" />
@@ -558,14 +562,14 @@ async function run(excludeIds: string[] = []) {
 </template>
 
 <style>
-/* 값은 모두 tokens.css(원본 core design-tokens.ts)의 변수. 배치: 데스크톱은 지도 왼쪽·시간표 오른쪽 400px(시안 v2 12번). */
+/* 값은 모두 tokens.css(원본 core design-tokens.ts)의 변수. 배치: 데스크톱은 시간표 왼쪽 400px·오른쪽 지도 무대(D-078). */
 html, body, #app { margin: 0; height: 100%; font-family: var(--font-family); color: var(--color-ink); background: var(--color-bg); line-height: 1.5; word-break: keep-all; }
 [tabindex="-1"]:focus { outline: none; }
 a { color: var(--color-route); }
 :focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; } /* 선택 표시(파랑)와 구분되는 검정 포커스 고리 */
 .num { font-variant-numeric: tabular-nums; }
 .layout { display: flex; height: 100%; }
-.panel { width: var(--size-panel); flex: none; padding: var(--space-lg) var(--space-xl) var(--space-xxl); box-sizing: border-box; overflow-y: auto; border-left: 1px solid var(--color-line); }
+.panel { width: var(--size-panel); flex: none; padding: var(--space-lg) var(--space-xl) var(--space-xxl); box-sizing: border-box; overflow-y: auto; border-right: 1px solid var(--color-line); }
 .panel h1 { font-size: var(--font-size-xl); margin: 0 0 var(--space-md); }
 .home { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: var(--size-touch); font-weight: 700; font-size: var(--font-size-xl); }
 button, input, textarea { font: inherit; color: inherit; }
@@ -846,7 +850,13 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .panel.wide { width: 100%; max-width: 760px; margin: 0 auto; border: 0; }
 
 /* 지도 칸(D-044·D-049·D-052): 정적 이미지 + SVG 핀·선, 라이브 지도는 [상세 지도 보기] 뒤 */
-.map-wrap { flex: 1; position: relative; order: -1; overflow: hidden; /* 버튼 파동이 칸 밖으로 나가 가로 스크롤을 만들지 않게 */ background: var(--color-map-bg); }
+/* 지도 무대(D-078): 줄 = 머리(브랜드) · 지도 · 아래 띠(728×90 배너 자리), 열 = 지도 · 오른쪽 세로 칸(300px 광고 자리).
+   빈 자리는 요소 없이 격자 칸만 잡아 둔다(지금은 흰 여백). 나중에 넣어도 지도 크기가 바뀌지 않게 */
+.stage { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--size-ad-side);
+  grid-template-rows: var(--size-touch) minmax(0, 1fr) var(--size-ad-banner); gap: var(--space-lg) var(--space-xxl); padding: var(--space-md) var(--space-xxl) var(--space-xxl); box-sizing: border-box; }
+.stage-top { grid-column: 1 / -1; display: flex; justify-content: flex-end; align-items: center; }
+.result > .panel-scroll > .home { display: none; } /* 데스크톱 브랜드는 무대 오른쪽 위 하나만(좁은 화면은 시간표 위 그대로) */
+.map-wrap { position: relative; overflow: hidden; /* 버튼 파동이 칸 밖으로 나가 가로 스크롤을 만들지 않게 */ border-radius: var(--radius-lg); background: var(--color-map-bg); }
 .map { position: absolute; inset: 0; }
 .static-map { position: absolute; inset: 0; overflow: hidden; background: var(--color-map-bg); touch-action: none; cursor: grab; user-select: none; }
 .static-map:active { cursor: grabbing; }
@@ -883,11 +893,16 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+/* 중간 폭: 오른쪽 세로 칸을 접어 지도를 넓힘(아래 띠는 유지) */
+@media (max-width: 1100px) { .stage { grid-template-columns: minmax(0, 1fr); } }
 /* 좁은 화면: 메인·대기는 한 열(제목 22px), 결과는 지도 위(45%)·시간표 아래, 버튼 띠는 아래에 붙음 */
 @media (max-width: 640px) {
   .layout { flex-direction: column; }
-  .map-wrap { flex: none; height: min(45%, 320px); } /* 시간표 칸을 넓힘(감사 A5: 375×812에서 360px 이상, 명세 결과.md 3절 시안 320px) */
-  .panel { width: 100%; flex: 1; min-height: 0; padding: var(--space-lg); border-left: 0; border-top: 1px solid var(--color-line); }
+  .stage { display: block; flex: none; height: min(45%, 320px); padding: 0; order: -1; } /* 지금처럼 지도 위·꽉 참. 높이는 시간표 칸을 넓힘(감사 A5: 375×812에서 360px 이상, 명세 결과.md 3절 시안 320px) */
+  .stage-top { display: none; }
+  .result > .panel-scroll > .home { display: inline-flex; }
+  .map-wrap { height: 100%; border-radius: 0; }
+  .panel { width: 100%; flex: 1; min-height: 0; padding: var(--space-lg); border-right: 0; border-top: 1px solid var(--color-line); }
   .panel.wide { border-top: 0; }
   .panel-scroll { padding: var(--space-sm) var(--space-lg) var(--space-lg); }
   .actbar { padding: var(--space-md) var(--space-lg); }
