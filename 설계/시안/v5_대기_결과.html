@@ -109,8 +109,7 @@ a{color:var(--color-route)}
 .intro{margin:var(--space-xs) 0 0;font-size:var(--font-size-md);color:var(--color-muted)}
 .src{font-size:var(--font-size-xs);color:var(--color-muted)}
 .acts{display:flex;flex-wrap:wrap;gap:0 var(--space-md);margin-top:var(--space-xs)}
-.act{display:inline-flex;align-items:center;padding:var(--space-xxs) 0;border:0;background:none;font-size:var(--font-size-sm);color:var(--color-route);text-decoration:underline;cursor:pointer}
-.act:disabled{color:var(--color-muted);cursor:default;text-decoration:none}
+.act{display:inline-flex;align-items:center;padding:var(--space-xxs) 0;border:0;background:none;font-size:var(--font-size-sm);color:var(--color-route);text-decoration:underline;cursor:pointer;white-space:nowrap} /* 링크마다 줄바꿈 금지(결과.md 3절 "카드 링크 한 줄") */.act:disabled{color:var(--color-muted);cursor:default;text-decoration:none}
 /* 카드 상태(D-052가 V로 넘긴 일) [제안]: 호버 = 회색 바탕, 선택 = 파란 테두리 + 번호 원 채움·선 굵게, 바꾼 곳 = 옅은 파랑 + "변경함" */
 [data-focus]{cursor:pointer}
 .tl [data-focus]:hover{background:var(--color-surface)}
@@ -295,7 +294,7 @@ function timeline(places, o) {
       <div class="body"><div class="pname">${p.n}<small lang="ja">${p.l}</small></div>${tags(p, ch)}
         ${o.fallback ? `<p class="intro">${THEME_KO[p.theme]} · 시안용 기본 소개 문장</p>` : `<p class="intro">${p.intro}</p>${srcLink(p)}`}
         <div class="meta num">${p.arrive}–${p.depart} · 영업시간 미확인</div>
-        <div class="acts"><a class="act" href="#">구글 지도에서 열기</a>
+        <div class="acts"><a class="act" href="#">구글 지도<span class="sr">에서 열기(새 창)</span></a>
           <button type="button" class="act" ${o.replacing ? "disabled" : ""}>${o.replacing === p.id ? "바꾸는 중…" : "다른 곳으로 바꾸기"}</button></div>
       </div></li>`;
   });

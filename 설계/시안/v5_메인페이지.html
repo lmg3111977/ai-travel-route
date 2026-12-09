@@ -90,6 +90,8 @@ h1.title{font-size:var(--font-size-display);line-height:1.3;font-weight:700;marg
 .dseg .sep{color:var(--color-muted)}
 .derr{display:block;font-size:var(--font-size-xs);color:var(--color-warn);margin-top:var(--space-xxs)}
 .derr:empty{display:none}
+.dseg input[aria-invalid="true"]{border-bottom:2px solid var(--color-warn)} /* 제출 때 검사에 걸린 첫 칸(메인.md 3절) */
+.sent{font-size:var(--font-size-sm);color:var(--color-muted);text-align:center;margin:var(--space-sm) 0 0} /* 시안 전용: 보낼 값 표시 */
 
 /* 더 보기 [제안: 칸 모양] — 지금 조건 화면(ConditionForm.vue)의 나머지 칸 4개 */
 .more-panel{padding:var(--space-lg);display:grid;gap:var(--space-lg)}
@@ -177,7 +179,7 @@ body.cap .design-bar{display:none}
   <div class="presets" id="presets"></div>
   <div class="conds" id="col"></div>
 </div></main>
-<footer class="ft"><a href="#">출처·라이선스</a><a href="#">이용 안내</a><a href="#">개인정보처리방침</a></footer>
+<footer class="ft"><a href="#">출처·라이선스</a><a href="#">이용약관</a><a href="#">개인정보처리방침</a></footer>
 
 <dialog id="ex" aria-labelledby="exTitle">
   <h2 id="exTitle">예시 루트</h2>
@@ -198,7 +200,7 @@ body.cap .design-bar{display:none}
 
 <div class="design-bar" data-memo>
   <label>상태 <select id="stateSel" aria-label="시안 상태 고르기">
-    <option value="default">기본(모두 접힘)</option><option value="city">질문 열림(도시)</option><option value="date">질문 열림(날짜)</option><option value="open">질문 열림(기간)</option><option value="themes">질문 열림(테마, 여러 개)</option>
+    <option value="default">기본(모두 접힘)</option><option value="city">질문 열림(도시)</option><option value="date">질문 열림(날짜)</option><option value="dateBlocked">날짜 덜 씀(제출 막음)</option><option value="open">질문 열림(기간)</option><option value="themes">질문 열림(테마, 여러 개)</option>
     <option value="more">더 보기 열림</option><option value="clamp">출발 시각 당김(D-043)</option><option value="typing">입력 중(80자 가까이)</option>
     <option value="submitting">제출 중(사람 확인)</option><option value="botfail">사람 확인 실패</option><option value="example">예시 루트 창</option>
   </select></label>
@@ -217,7 +219,9 @@ body.cap .design-bar{display:none}
     <tr><td>포커스</td><td>파랑 → 검정 고리</td><td>v4는 선택 상자 테두리(파랑)와 같아 고른 상자에 초점이 오면 구분 안 됨. 지금 App.vue와 같게</td></tr>
     <tr><td>호버</td><td>선택 상자 호버 = 회색 바탕(파란 테두리 아님)</td><td>v4는 호버와 선택이 같은 파랑</td></tr>
     <tr><td>예시 창</td><td>왼쪽 칸 = 도착 시각 + 머무는 시간(결과 화면과 같은 칸), 해요체</td><td>D-059 ②. v4는 왼쪽 숫자가 머무는 시간이라 결과 화면과 뜻이 다름. 시각은 예시 값</td></tr>
-    <tr><td>남는 문제</td><td>동행 충돌(입력 "가족과" vs 동행 기본 "혼자") — 화면에서 정하지 않음</td><td>README 열린 질문 4, D-055 "메인페이지 구현 때"</td></tr>
+    <tr><td>동행</td><td>처음엔 아무것도 눌리지 않음(기본값 없음), 더 보기 요약에서도 뺌. 눌린 버튼을 다시 누르면 풀림 [제안]</td><td>D-055 동행 충돌 → 계약 companion 선택(null). 메인.md 3절 "동행 칸"</td></tr>
+    <tr><td>다른 날짜 제출 검사</td><td>세 칸에 글자가 있는데 덜 썼거나 틀리면 [루트 만들기]가 요청을 막고 상자 안 안내 + 첫 문제 칸 초점·aria-invalid. 세 칸이 비면 그 전 날짜로 보냄</td><td>메인.md 3절 "제출 때 검사"</td></tr>
+    <tr><td>바닥 링크</td><td>"이용 안내" → "이용약관"(구현 수용)</td><td>메인.md 5절 바닥 링크</td></tr>
   </table>
   <div class="row2" style="display:flex;margin-top:var(--space-md)"><button class="btn-close" id="memoClose" style="flex:1;min-height:44px;border-radius:8px">닫기</button></div>
 </dialog>
@@ -230,7 +234,9 @@ const fmt = d => `${d.getMonth()+1}월 ${d.getDate()}일 (${W[d.getDay()]})`;
 const THEMES = { sight: "관광지", food: "맛집", cafe: "카페" };
 const LATEST = { full: "14:00", half: "18:00" }; // D-043
 const DEF = { city: "osaka", date: days[0], duration: "full", start: "namba", themes: ["sight", "food"] };
-const MORE_DEF = { time: "10:00", budget: "mid", companion: "solo", lesser: "mid" };
+const MORE_DEF = { time: "10:00", budget: "mid", companion: null, lesser: "mid" }; // 동행은 기본값 없음(null = 고르지 않음, D-055 동행 충돌)
+const COMPANION = { solo: "혼자", friends: "친구", couple: "연인", family: "가족" };
+let dateGuard = null;    // 날짜 질문이 열려 있을 때만: 제출 때 검사(메인.md 3절 "제출 때 검사"), 통과하면 true
 const S = { city: null, date: null, duration: null, start: null, themes: null };
 const M = { ...MORE_DEF };
 const v = k => S[k] ?? DEF[k];
@@ -260,7 +266,7 @@ function opt(a, b, on, sel) {
 /* 다른 날짜(메인.md 3절 "다른 날짜 칸") — 연 4자리·월 2자리·일 2자리가 차면 다음 칸으로. 범위는 계약과 같이 오늘~90일 뒤 */
 const dMin = new Date(day0), dMax = new Date(day0); dMax.setDate(dMax.getDate() + 90);
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-function dateSeg(onDone) {
+function dateSeg(onDone, onSet) {
   const o = document.createElement("div"); o.className = "opt other";
   o.innerHTML = `<span class="b" id="dLab">다른 날짜</span>
     <span class="dseg" role="group" aria-labelledby="dLab">
@@ -287,13 +293,37 @@ function dateSeg(onDone) {
     }
     to(segs[i], true);
   }
-  function check() {
-    if (y.value.length < 4 || m.value.length < 2 || dd.value.length < 2) { err.textContent = ""; return; }
+  // 세 칸이 찼을 때 판정: { d } 또는 { msg, bad(첫 문제 칸) }
+  function judge() {
     const Y = +y.value, M = +m.value, D = +dd.value, d = new Date(Y, M - 1, D);
-    if (M < 1 || M > 12 || d.getMonth() !== M - 1 || d.getDate() !== D) { err.textContent = "없는 날짜예요. 월과 일을 확인해 주세요."; return; }
-    if (d < dMin || d > dMax) { err.textContent = `${ymd(dMin)}부터 ${ymd(dMax)}까지 고를 수 있어요.`; return; }
-    err.textContent = ""; onDone(d);
+    if (M < 1 || M > 12) return { msg: "없는 날짜예요. 월과 일을 확인해 주세요.", bad: m };
+    if (d.getMonth() !== M - 1 || d.getDate() !== D) return { msg: "없는 날짜예요. 월과 일을 확인해 주세요.", bad: dd };
+    if (d < dMin || d > dMax) return { msg: `${ymd(dMin)}부터 ${ymd(dMax)}까지 고를 수 있어요.`, bad: y };
+    return { d };
   }
+  const mark = bads => segs.forEach(s => bads.includes(s) ? s.setAttribute("aria-invalid", "true") : s.removeAttribute("aria-invalid"));
+  function check() { // 입력할 때마다: 덜 쓴 동안은 안내·aria-invalid 없음. 찼는데 틀리면 안내 + 문제 칸 표시
+    if (y.value.length < 4 || m.value.length < 2 || dd.value.length < 2) { err.textContent = ""; mark([]); return; }
+    const r = judge(); err.textContent = r.msg || ""; mark(r.bad ? [r.bad] : []);
+    if (r.d) onDone(r.d);
+  }
+  // 제출 때 검사(메인.md 3절): 세 칸이 모두 비면 통과(그 전 날짜로 보냄). 한 자리 월·일은 0을 붙여 찬 것으로 봄
+  dateGuard = () => {
+    if (segs.every(s => !s.value)) return true;
+    [m, dd].forEach(pad);
+    const short = segs.filter((s, k) => s.value.length < LEN[k]);
+    let r;
+    if (y.value.length > 0 && y.value.length < 4) r = { msg: "연도는 4자리로 입력해 주세요.", bads: short };
+    else if (short.length) {
+      const names = short.map(s => s.getAttribute("aria-label"));
+      r = { msg: `${names.join("·")}${names.at(-1) === "연도" ? "를" : "을"} 입력해 주세요.`, bads: short };
+    } else { r = judge(); r.bads = r.bad ? [r.bad] : []; }
+    if (r.d) { err.textContent = ""; mark([]); onSet(r.d); return true; } // 제출 경로: 값만 정함(다음 질문 열기·초점 이동 없음)
+    err.textContent = r.msg;
+    mark(r.bads);
+    to(r.bads[0], true); // 초점이 옮겨 가면 aria-describedby(dErr)로 안내를 다시 읽음 — 같은 문구라 alert가 다시 안 울려도 들림
+    return false;
+  };
   function fill(text) { // 붙여넣기 "2026-12-10"·"2026.12.10"·"2026 12 10"·숫자만 "20261210"
     const t = text.trim(), parts = t.match(/^(\d{4})\D(\d{1,2})\D(\d{1,2})$/);
     if (parts) { y.value = parts[1]; m.value = parts[2].padStart(2, "0"); dd.value = parts[3].padStart(2, "0"); to(dd, true); check(); return true; }
@@ -328,7 +358,7 @@ function body(i) {
   } else if (key === "date") {
     w.className = "opts three";
     days.slice(0, 2).forEach((d, j) => w.append(opt(j ? "모레" : "내일", fmt(d), () => pick(i, "date", d), +v("date") === +d)));
-    w.append(dateSeg(d => pick(i, "date", d)));
+    w.append(dateSeg(d => pick(i, "date", d), d => { S.date = d; }));
   } else if (key === "duration") {
     w.className = "opts two";
     w.append(opt("반나절", "약 4시간", () => pick(i, "duration", "half"), v("duration") === "half"),
@@ -356,7 +386,8 @@ function seg(name, label, items, key) {
   f.innerHTML = `<span class="lab" id="lab-${key}">${label}</span>`;
   const g = document.createElement("div"); g.className = "seg"; g.setAttribute("role", "group"); g.setAttribute("aria-labelledby", `lab-${key}`);
   items.forEach(([val, txt]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = txt; b.setAttribute("aria-pressed", M[key] === val);
-    b.onclick = () => { M[key] = val; render(false); }; g.append(b); });
+    // 동행만: 눌린 버튼을 다시 누르면 풀림(고르지 않음으로) [제안]. 나머지 칸은 기본값이 있어 늘 하나가 눌림
+    b.onclick = () => { M[key] = key === "companion" && M[key] === val ? null : val; render(false); }; g.append(b); });
   f.append(g); return f;
 }
 function morePanel() {
@@ -374,7 +405,7 @@ function morePanel() {
 }
 const moreVal = () => {
   const changed = M.time !== MORE_DEF.time || M.budget !== MORE_DEF.budget || M.companion !== MORE_DEF.companion || M.lesser !== MORE_DEF.lesser;
-  return { text: `출발 ${M.time} · 예산 ${({low:"아껴서",mid:"보통",high:"넉넉히"})[M.budget]} · ${({solo:"혼자",friends:"친구",couple:"연인",family:"가족"})[M.companion]}`, dflt: !changed };
+  return { text: `출발 ${M.time} · 예산 ${({low:"아껴서",mid:"보통",high:"넉넉히"})[M.budget]}${M.companion ? ` · ${COMPANION[M.companion]}` : ""}`, dflt: !changed };
 };
 function row(k, val, dflt, onclick, expanded, controls) {
   const d = document.createElement("button"); d.type = "button"; d.className = "row" + (dflt ? " dflt" : ""); d.onclick = onclick;
@@ -383,8 +414,17 @@ function row(k, val, dflt, onclick, expanded, controls) {
   return d;
 }
 function go(i) { cur = i; render(true); }
+// [루트 만들기]: 날짜 검사에 걸리면 아무것도 보내지 않음(사람 확인도 안 돌림). 시안은 보낼 값을 버튼 아래 한 줄로 보임(시안 전용)
+let sentCount = 0;
+function submit() {
+  if (dateGuard && !dateGuard()) return;
+  sentCount++;
+  const p = document.createElement("p"); p.className = "sent"; p.id = "sent"; p.setAttribute("role", "status");
+  p.textContent = `시안: 사람 확인(숨은 Turnstile) 뒤 대기 화면으로 넘어감 — 보내는 날짜 ${ymd(v("date"))} · 동행 ${M.companion ? COMPANION[M.companion] : note.value.trim() ? "보내지 않음(고르지 않음)" : "혼자(고르지 않았고 문장도 없어 지금 companionFor 대체값 — 메인.md 3절 결정 대기)"} (${sentCount}번째)`;
+  document.getElementById("sent")?.remove(); document.getElementById("make").after(p);
+}
 function render(focusMoved) {
-  const col = document.getElementById("col"); col.innerHTML = "";
+  const col = document.getElementById("col"); col.innerHTML = ""; dateGuard = null; // 날짜 질문을 그리면 dateSeg가 다시 채움
   col.insertAdjacentHTML("beforeend", '<p class="conds-h">조건</p>');
   const list = document.createElement("div"); list.className = "list";
   steps.forEach((s, i) => {
@@ -403,7 +443,7 @@ function render(focusMoved) {
   if (botFail) col.insertAdjacentHTML("beforeend", `<div class="notice" role="alert"><p class="notice-head">확인 실패</p><div class="notice-body">
     <p class="notice-title">사람인지 확인하지 못했어요</p><p class="notice-detail">잠시 뒤 [루트 만들기]를 다시 눌러 주세요. 확인 상자가 보이면 체크해 주세요.</p></div></div>`);
   col.insertAdjacentHTML("beforeend", `<button class="primary" id="make" type="button" ${submitting ? "disabled" : ""}>${submitting ? "루트 만드는 중…" : "루트 만들기"}</button>`);
-  document.getElementById("make").onclick = () => alert("시안: 여기서 사람 확인(숨은 Turnstile) 뒤 대기 화면(v5_대기_결과.html)으로 넘어갑니다.");
+  document.getElementById("make").onclick = submit;
   const l = document.createElement("button"); l.type = "button"; l.className = "exlink"; l.textContent = "예시 루트 보기"; l.onclick = () => document.getElementById("ex").showModal();
   col.append(l);
   if (focusMoved) { const h = document.getElementById("q"); if (h) h.focus(); else document.getElementById("make").focus(); }
@@ -428,7 +468,7 @@ function setState(name) {
   moved = ""; botFail = false; submitting = false; cur = -1; note.value = "";
   document.querySelectorAll("dialog[open]").forEach(d => d.close());
   if (name === "city") cur = 0;
-  if (name === "date") cur = 1;
+  if (name === "date" || name === "dateBlocked") cur = 1;
   if (name === "open") cur = 2;
   if (name === "themes") { S.duration = "full"; S.start = "namba"; cur = 4; S.themes = ["sight", "food", "cafe"]; }
   if (name === "more") cur = MORE;
@@ -438,6 +478,7 @@ function setState(name) {
   if (name === "botfail") { note.value = "친구랑 먹방 위주로"; botFail = true; }
   grow(); render(false);
   if (name === "example") document.getElementById("ex").showModal();
+  if (name === "dateBlocked") { document.querySelector('.dseg input[aria-label="연도"]').value = "2026"; submit(); }
   document.getElementById("stateSel").value = name;
 }
 document.getElementById("stateSel").onchange = e => setState(e.target.value);
