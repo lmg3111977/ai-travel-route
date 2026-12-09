@@ -35,20 +35,26 @@ def section(text: str, title: str) -> str:
 
 def is_worktree(path: Path) -> bool:
     """git-dir와 git-common-dir가 다르면 연결된 워크트리(.claude/worktrees·T3 워크트리 모두)."""
-    try:
-        dirs = []
-        for arg in ("--git-dir", "--git-common-dir"):
-            r = subprocess.run(["git", "rev-parse", arg], cwd=path, capture_output=True,
-                               text=True, encoding="utf-8", timeout=5)
-            if r.returncode != 0 or not r.stdout.strip():
-                raise OSError(r.stderr)
-            dirs.append((path / r.stdout.strip()).resolve())
-        return dirs[0] != dirs[1]
-    except (OSError, subprocess.SubprocessError):
-        return ".claude" in path.parts and "worktrees" in path.parts  # git을 못 쓰면 옛 경로 판별
+    try:  # 한 번만 부르고 3초 제한(훅 전체 제한은 settings.json 10초. git 런처의 자식 프로세스까지 끊는 보장은 없음)
+        r = subprocess.run(["git", "rev-parse", "--git-dir", "--git-common-dir"], cwd=path,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=3)
+        dirs = r.stdout.split("\n")[:2] if r.returncode == 0 else []
+        if len(dirs) != 2 or not all(d.strip() for d in dirs):
+            raise OSError(r.stderr.strip())
+        return (path / dirs[0].strip()).resolve() != (path / dirs[1].strip()).resolve()
+    except (OSError, subprocess.SubprocessError) as e:
+        print("(git 워크트리 판별 실패, 경로로 판별: " + (str(e) or type(e).__name__) + ")")
+        # 연결된 워크트리는 .git 파일이 "gitdir: <공통 git>/worktrees/<이름>"을 가리킨다(T3·.claude/worktrees 모두).
+        # 서브모듈·--separate-git-dir의 .git 파일은 worktrees를 가리키지 않는다. 옛 경로 판별도 유지
+        try:
+            linked = "/worktrees/" in (path / ".git").read_text(encoding="utf-8", errors="replace").replace("\\", "/")
+        except OSError:  # .git이 폴더이거나 없음
+            linked = False
+        return linked or (".claude" in path.parts and "worktrees" in path.parts)
 
 
 if is_worktree(root):
+    print("(워크트리라 진행판을 보여 주지 않음. 오케스트레이터면 메인 폴더의 진행판을 읽는다)")
     print()
     print(DESIGN_NOTE)
     sys.exit(0)  # 워크트리(하위 세션)는 옛 진행판을 갖고 있고 읽을 필요도 없다
