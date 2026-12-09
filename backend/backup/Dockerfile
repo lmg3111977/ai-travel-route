@@ -24,7 +24,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY backup.py .
 ENV PYTHONUNBUFFERED=1
-# 일반 사용자로 실행(덤프는 tempfile 임시 폴더에만 씀)
-RUN useradd --system --uid 10001 backup
-USER backup
+# 일반 사용자로 실행(덤프는 tempfile 임시 폴더에만 씀). Debian 기본 계정에 이미 backup이 있어 이름을 dbbackup으로
+RUN useradd --system --uid 10001 dbbackup
+USER dbbackup
 CMD ["python", "backup.py"]
