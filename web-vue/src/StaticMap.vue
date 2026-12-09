@@ -3,8 +3,8 @@
 // 핀·선은 이미지 위 SVG로 그려(같은 transform), 카드를 누르면 다른 선을 연하게 하고 그 대상으로 확대한다.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  INITIAL_VIEW, MAX_ZOOM, MIN_ZOOM, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, color, fitBox, focusBox, isInitialView, panBy, pinchStep,
-  wheelFactor, zoomAt, type MapFocus, type Point, type StaticOverlay,
+  INITIAL_VIEW, MAX_ZOOM, MIN_ZOOM, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, color, fitBox, flyPath, focusBox, isInitialView, motion, panBy,
+  pinchStep, wheelFactor, zoomAt, type MapFocus, type Point, type StaticOverlay, type ZoomView,
 } from "@ai-travel/core";
 
 // names: 장소 id → 이름(번호 핀 버튼 이름 "{n}번 {이름}"용)
@@ -17,9 +17,32 @@ const onPin = (e: Event) => !!(e.target as Element).closest?.("[data-pin]");
 
 const frame = ref<HTMLElement>();
 const view = ref({ ...INITIAL_VIEW });
-const anim = ref(false); // 카드·초기화로 바뀔 때만 부드럽게, 손으로 움직일 때는 바로
+const layer = ref<HTMLElement>();
 const size = ref({ w: STATIC_SIZE, h: STATIC_SIZE });
-function setView(v: typeof INITIAL_VIEW, animate = false) { anim.value = animate; view.value = v; }
+// M4: 카드·번호·초기화·[+][−]로 바뀔 때만 움직임(motion 토큰), 손으로 끌기·휠·핀치·더블클릭은 바로.
+// CSS transition 대신 Web Animations로 "지금 보이는 위치 → (멀면 둘 다 보이는 보기) → 새 목표"를 그린다.
+let run: Animation | undefined;
+/** 화면에 지금 보이는 보기(움직이는 중이면 그 중간 값). */
+function shown(): ZoomView {
+  const m = run && layer.value && /^matrix\(([^)]+)\)/.exec(getComputedStyle(layer.value).transform);
+  if (!m) return view.value;
+  const [a, , , , e, f] = m[1].split(",").map(Number);
+  return { scale: a, x: e, y: f };
+}
+const css = (v: ZoomView) => `translate(${v.x}px, ${v.y}px) scale(${v.scale})`;
+function setView(v: ZoomView, animate = false) {
+  const from = shown(); // 이동 중에 다시 누르면 지금 위치에서 이어 간다
+  run?.cancel(); run = undefined;
+  view.value = v;
+  const el = layer.value;
+  if (!animate || !el?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  const a = el.animate(flyPath(from, v, size.value.w, size.value.h).map((p) => ({ transform: css(p) })),
+    { duration: parseFloat(motion.focus), easing: motion.easing });
+  a.onfinish = () => { if (run === a) run = undefined; };
+  run = a;
+}
+/** 손으로 움직이기 시작: 움직임을 멈추고 지금 보이는 곳에서 이어 간다. */
+function settle() { if (run) setView(shown()); }
 
 watch(() => props.src, () => setView({ ...INITIAL_VIEW })); // 새 결과 이미지는 원래 크기로
 watch(() => props.focus, (f) => {
@@ -30,12 +53,13 @@ const moved = computed(() => !isInitialView(view.value));
 // 확대 끝에 닿으면 그 버튼은 더 할 일이 없으니 비활성(감사 A24). zoomAt이 1~4배로 묶는다
 const atMax = computed(() => view.value.scale >= MAX_ZOOM);
 const atMin = computed(() => view.value.scale <= MIN_ZOOM);
-const layerStyle = computed(() => ({ transform: `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.scale})` }));
+const layerStyle = computed(() => ({ transform: css(view.value) }));
 // SVG 한 단위가 화면에서 몇 px인지의 역수: 확대해도 핀·선 굵기는 화면 기준으로 같게
 const u = computed(() => STATIC_SIZE / Math.min(size.value.w, size.value.h) / view.value.scale);
 const lit = (to: string) => props.focus?.kind !== "leg" || props.focus.to === to;
-// 출발 표시는 맨 나중에 그려 가까운 1번 핀에 가리지 않게
-const pins = computed(() => [...props.overlay.pins].sort((a, b) => Number(a.start) - Number(b.start)));
+// 출발 표시는 맨 나중에 그려 가까운 1번 핀에 가리지 않게, 고른 번호는 그 앞(다른 번호에 가리지 않게)
+const rank = (p: { id: string; start: boolean }) => (p.start ? 2 : picked(p.id) ? 1 : 0);
+const pins = computed(() => [...props.overlay.pins].sort((a, b) => rank(a) - rank(b)));
 const picked = (id: string) => props.focus?.kind === "place" && props.focus.id === id;
 
 let ro: ResizeObserver | undefined;
@@ -56,6 +80,7 @@ function local(e: { clientX: number; clientY: number }): Point {
 }
 function onDown(e: PointerEvent) {
   if (e.button !== 0 || onPin(e)) return; // 마우스 왼쪽·터치·펜 접촉만, 핀 위는 끌지 않음(포인터를 잡으면 click이 핀에 안 감)
+  settle();
   frame.value!.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, local(e));
 }
@@ -72,11 +97,13 @@ function onMove(e: PointerEvent) {
 }
 function onUp(e: PointerEvent) { pointers.delete(e.pointerId); }
 function onWheel(e: WheelEvent) {
+  settle();
   const p = local(e);
   setView(zoomAt(view.value, wheelFactor(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY), p.x, p.y)); // 1 = 줄 단위(Firefox)
 }
 function onDbl(e: MouseEvent) {
   if (onPin(e)) return;
+  settle();
   const p = local(e);
   setView(zoomAt(view.value, 2, p.x, p.y));
 }
@@ -99,7 +126,7 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
 <template>
   <div ref="frame" class="static-map" data-testid="static-map-frame" @pointerdown="onDown" @pointermove="onMove"
        @pointerup="onUp" @pointercancel="onUp" @wheel.prevent="onWheel" @dblclick="onDbl" @scroll="unscroll">
-    <div class="static-layer" :class="{ anim }" :style="layerStyle">
+    <div ref="layer" class="static-layer" :style="layerStyle">
       <img data-testid="static-map" :src="src" :alt="alt" draggable="false" @error="emit('error')">
       <svg :viewBox="`0 0 ${STATIC_SIZE} ${STATIC_SIZE}`">
         <g aria-hidden="true">
@@ -122,8 +149,8 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
              @focus="onPinFocus" @click="emit('pick', p.id)" @keydown.enter.prevent="emit('pick', p.id)" @keydown.space.prevent="emit('pick', p.id)">
             <circle class="pin-hit" :cx="p.x" :cy="p.y" :r="22 * u" fill="transparent" />
             <circle class="pin-ring" :cx="p.x" :cy="p.y" :r="17 * u" fill="none" :stroke="color.ink" :stroke-width="3 * u" />
-            <circle :cx="p.x" :cy="p.y" :r="12 * u" :fill="picked(p.id) ? WALK_COLOR : color.bg" :stroke="WALK_COLOR" :stroke-width="3 * u" />
-            <text :x="p.x" :y="p.y" :font-size="13 * u" :fill="picked(p.id) ? color.onDark : WALK_COLOR"
+            <circle :cx="p.x" :cy="p.y" :r="(picked(p.id) ? 15 : 12) * u" :fill="picked(p.id) ? WALK_COLOR : color.bg" :stroke="WALK_COLOR" :stroke-width="3 * u" />
+            <text :x="p.x" :y="p.y" :font-size="(picked(p.id) ? 15 : 13) * u" :fill="picked(p.id) ? color.onDark : WALK_COLOR"
                   font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
           </g>
         </template>

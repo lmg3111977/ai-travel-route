@@ -53,4 +53,6 @@
   --size-rail: 32px;
   --size-line: 4px;
   --size-col: 640px;
+  --motion-focus: 600ms;
+  --motion-easing: ease-in-out;
 }

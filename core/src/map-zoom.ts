@@ -44,3 +44,17 @@ export function fitBox(b: { x0: number; y0: number; x1: number; y1: number }, w:
   const cx = (w - side) / 2 + k * (b.x0 + b.x1) / 2, cy = (h - side) / 2 + k * (b.y0 + b.y1) / 2;
   return { scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy };
 }
+
+/**
+ * 시점 from → to로 옮길 때 지나갈 보기들(M4). 두 보기가 비추는 곳이 겹치지 않을 만큼 멀면(확대한 A → 먼 B)
+ * 둘 다 들어오는 보기를 가운데에 끼워 "물러났다 들어가기"로 현재 위치를 잃지 않게 한다. w·h = 틀 크기(px).
+ */
+export function flyPath(from: ZoomView, to: ZoomView, w: number, h: number): ZoomView[] {
+  const area = (v: ZoomView) => ({ x0: -v.x / v.scale, y0: -v.y / v.scale, x1: (w - v.x) / v.scale, y1: (h - v.y) / v.scale });
+  const a = area(from), b = area(to);
+  const x0 = Math.min(a.x0, b.x0), y0 = Math.min(a.y0, b.y0), x1 = Math.max(a.x1, b.x1), y1 = Math.max(a.y1, b.y1);
+  const low = Math.min(from.scale, to.scale);
+  const scale = Math.max(MIN_ZOOM, Math.min(low, w / (x1 - x0), h / (y1 - y0)));
+  if (scale > low * 0.9) return [from, to]; // 거의 겹침: 곧장
+  return [from, { scale, x: w / 2 - scale * (x0 + x1) / 2, y: h / 2 - scale * (y0 + y1) / 2 }, to];
+}
