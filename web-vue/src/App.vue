@@ -15,6 +15,8 @@ import LegalPage from "./LegalPage.vue";
 import StaticMap from "./StaticMap.vue";
 import ExampleDialog from "./ExampleDialog.vue";
 import ReportDialog from "./ReportDialog.vue";
+import DocDialog from "./DocDialog.vue";
+import { DOC_TITLE, docLinkPath, isDocPath } from "./docs";
 
 const NAMBA = { lat: 34.6662, lng: 135.5013 };
 const START_KO = { namba: "난바", umeda: "우메다" } as const;
@@ -26,10 +28,9 @@ const siteKey = env.VITE_TURNSTILE_SITE_KEY || "";
 // 라우터 없이 경로만 나눈다(Workers not_found_handling=single-page-application이 /attributions·/privacy·/terms도 index.html로 보냄)
 const path = location.pathname.replace(/\/+$/, "");
 const legalPath = Object.hasOwn(LEGAL_DOCS, path) ? (path as LegalPath) : null;
-const isTextPage = path === "/attributions" || !!legalPath; // 글만 있는 화면(출처·방침·약관): 지도·도시 목록을 안 씀
+const isTextPage = isDocPath(path); // 글만 있는 화면(출처·방침·약관): 지도·도시 목록을 안 씀
 // 탭·방문 기록에서 화면을 구분하게 화면마다 제목(감사 A29, WCAG 2.4.2). 메인은 index.html 그대로
-const PAGE_TITLE: Record<string, string> = { "/privacy": "개인정보처리방침", "/terms": "이용약관", "/attributions": "출처·라이선스" };
-if (PAGE_TITLE[path]) document.title = `${PAGE_TITLE[path]} · AI 여행 루트`;
+if (isTextPage) document.title = `${DOC_TITLE[path]} · AI 여행 루트`;
 
 const mapEl = ref<HTMLElement>();
 const mapNote = ref("");
@@ -98,7 +99,13 @@ const liveMoved = ref(false); // 라이브 지도가 전체 보기에서 벗어�
 function pick(f: MapFocus) { focus.value = sameFocus(focus.value, f) ? null : f; }
 function onLayoutClick(e: MouseEvent) {
   const t = e.target as Element;
-  if (focus.value && !t.closest(".map-wrap, [data-focus]")) focus.value = null;
+  // 문서 팝업 링크·팝업 안 클릭은 고른 카드를 그대로 둔다(팝업을 닫으면 보던 그대로)
+  if (focus.value && !t.closest(".map-wrap, [data-focus], .doc-links, dialog.doc")) focus.value = null;
+}
+const docDlg = ref<InstanceType<typeof DocDialog>>();
+function openDoc(e: MouseEvent) {
+  const p = docLinkPath(e);
+  if (p && docDlg.value) { e.preventDefault(); docDlg.value.open(p); }
 }
 watch(focus, (f) => { if (liveMap.value) renderer?.focus(f); });
 
@@ -433,9 +440,10 @@ async function run(excludeIds: string[] = []) {
         <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
                                        :failed="botFail" action="[다시 추천]을" /></template>
         <template #footer>
-          <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
+          <!-- 누르면 팝업(DocDialog), 주소로 직접 들어오면 페이지. 다른 화면 바닥에 붙일 때도 @click="openDoc"만 더한다 -->
+          <span class="doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
             <a href="/terms" data-testid="terms-link">이용약관</a> ·
-            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></footer>
+            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></span>
         </template>
       </ResultPanel>
     </section>
@@ -453,6 +461,7 @@ async function run(excludeIds: string[] = []) {
     </div>
     <ExampleDialog v-if="!isTextPage" ref="example" @fill="fillExample" />
     <ReportDialog v-if="!isTextPage" ref="report" :api-base="apiBase" :rec-id="state.recId" />
+    <DocDialog v-if="!isTextPage" ref="docDlg" />
   </main>
 </template>
 
@@ -578,6 +587,14 @@ dialog.report .radio input { width: 20px; height: 20px; margin: 0; accent-color:
 dialog.report .row2 { display: flex; gap: var(--space-sm); margin-top: var(--space-lg); }
 dialog.report .row2 button { flex: 1; }
 dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-md); }
+/* 출처·방침·약관 팝업(DocDialog, 2026-12-09 민규): 화면 가운데·둥근 모서리·바깥 어둡게. 비율은 --doc-ratio(가로 / 세로) 하나만 바꾸면 되고,
+   크기는 가로 90%·세로 85%·960px 중 작은 쪽에 맞춰 화면을 가득 채우지 않는다. 본문만 창 안에서 스크롤 */
+dialog.doc { --doc-ratio: 4 / 3; border: 0; border-radius: var(--radius-lg); padding: 0; box-sizing: border-box; aspect-ratio: var(--doc-ratio); width: min(90vw, 960px, calc(85vh * var(--doc-ratio))); width: min(90vw, 960px, calc(85dvh * var(--doc-ratio))); max-width: none; max-height: none; overflow: hidden; box-shadow: 0 8px 32px var(--color-shadow); }
+dialog.doc::backdrop { background: var(--color-shadow); }
+dialog.doc .doc-in { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; }
+dialog.doc .doc-x { justify-self: end; width: var(--size-touch); height: var(--size-touch); margin: var(--space-xs) var(--space-xs) 0 0; border: 0; border-radius: 50%; background: transparent; color: var(--color-ink); font: inherit; font-size: var(--font-size-lg); cursor: pointer; }
+dialog.doc .doc-x:hover { background: var(--color-surface); }
+dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space-xl); }
 
 /* 버튼 묶음(D-048 ⑪ GOV.UK): 주 버튼 진한 색, 보조 버튼 회색. 누르면 1px 내려감, 비활성은 회색 글자 */
 .btns { display: flex; gap: var(--space-sm); margin-top: var(--space-lg); flex-wrap: wrap; }
@@ -725,7 +742,8 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .back { display: inline-flex; align-items: center; min-height: var(--size-touch); font-size: var(--font-size-md); }
 .notice-txt { background: var(--color-surface); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
 .notice-txt p { margin: var(--space-xxs) 0; }
-.sources { font-size: var(--font-size-xs); color: var(--color-muted); line-height: 1.5; margin-top: var(--space-lg); }
+.sources { color: var(--color-muted); line-height: 1.5; } /* 결과 바닥 줄 안(링크 뒤에 이어짐), 글자 크기는 .footer */
+.footer .sources a { display: inline; } /* 문장 속 링크라 44px 대상 아님(접근성.md 1절) */
 .footer { margin-top: var(--space-lg); font-size: var(--font-size-xs); }
 .footer a { display: inline-flex; align-items: center; min-height: var(--size-touch); } /* 메인·대기 바닥(.ft a)과 같게(감사 A13) */
 /* 방침·약관(L5): 출처 페이지 모양 + 표. 표는 좁은 화면에서 표 안에서만 가로로 밀린다. */
@@ -786,6 +804,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
   dialog.example { padding: var(--space-lg); }
   dialog.example .exmap { height: 150px; }
   dialog.example .row2 { flex-direction: column; } /* 375에서 [이 조건으로 채우기]가 두 줄로 꺾이지 않게 세로로 쌓음(감사 A28) */
+  dialog.doc .doc-body { padding: 0 var(--space-lg) var(--space-lg); }
   dialog.report { margin: auto 0 0; width: 100%; max-width: none; border-radius: var(--radius-lg) var(--radius-lg) 0 0; padding: var(--space-lg); }
 }
 </style>

@@ -156,11 +156,10 @@ function legText(l: Leg) {
     <p class="sr" role="status">{{ fb === "thanks" ? THANKS_TEXT : "" }}</p>
 
     <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>
-    <p class="sources" data-testid="sources">
-      장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
-      지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 주로 가까운 역 위치(<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors<span class="sr">(새 창)</span></a>)로 어림한 값이라 "추정"으로 표시해요.
-    </p>
-    <slot name="footer" />
+    <!-- 바닥 한 줄: 링크(App이 넣음) 바로 뒤에 출처 안내를 이어 붙여 따로 문단을 두지 않는다(2026-12-09 민규, 문구는 그대로) -->
+    <footer class="footer" data-testid="result-footer"><slot name="footer" /> ·
+      <span class="sources" data-testid="sources">장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
+      지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 주로 가까운 역 위치(<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors<span class="sr">(새 창)</span></a>)로 어림한 값이라 "추정"으로 표시해요.</span></footer>
    </div>
    <!-- 아래 고정 띠(D-059 ④): 타임라인이 길어도 [다시 추천]·[조건 바꾸기]가 보인다. 사람 확인 위젯은 주 버튼 바로 위(D-048 ⑯) -->
    <div class="actbar" data-testid="actbar">

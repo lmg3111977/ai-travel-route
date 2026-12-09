@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** /attributions 출처 화면(S5, A-13·D-032·D-039). 모양은 시안 v2 1번(맨 위 돌아가기, 자료마다 같은 형식). */
+defineProps<{ inDialog?: boolean }>(); // 바닥 링크 팝업 안이면 돌아가기 링크를 뺀다
 const CDLA = "https://cdla.dev/permissive-2-0/";
 const OVERTURE_CDLA_SOURCES = ["Meta", "Microsoft", "PinMeTo", "Krick", "RenderSEO", "DAC", "BrightQuery", "Birdeye",
   "Uberall", "OpenTravel Alliance"];
@@ -8,7 +9,7 @@ const GALLERY_MAP = "https://www.google.com/maps/d/viewer?mid=1EiQnB5tzN-QwCPq-X
 
 <template>
   <section class="attributions" data-testid="attributions">
-    <a href="/" class="back" data-testid="home">← 루트로 돌아가기</a>
+    <a v-if="!inDialog" href="/" class="back" data-testid="home">← 루트로 돌아가기</a>
     <h2>출처와 라이선스</h2>
     <p>이 서비스의 장소·소개·지도는 아래 자료로 만들었습니다.</p>
 

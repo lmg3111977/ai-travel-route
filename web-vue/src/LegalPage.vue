@@ -3,7 +3,7 @@
 import { h, type FunctionalComponent } from "vue";
 import { LEGAL_DOCS, type Block, type Inline, type LegalPath } from "@ai-travel/core";
 
-const props = defineProps<{ path: LegalPath }>();
+const props = defineProps<{ path: LegalPath; inDialog?: boolean }>(); // inDialog: 바닥 링크 팝업 안(돌아가기 링크 없음)
 const blocks = LEGAL_DOCS[props.path];
 
 const Inl: FunctionalComponent<{ inl: Inline[] }> = (p) => p.inl.map((x) => {
@@ -27,7 +27,7 @@ function tableLabel(i: number) {
 
 <template>
   <section class="attributions legal" data-testid="legal">
-    <a href="/" class="back" data-testid="home">← 루트로 돌아가기</a>
+    <a v-if="!inDialog" href="/" class="back" data-testid="home">← 루트로 돌아가기</a>
     <template v-for="(b, i) in blocks" :key="i">
       <h2 v-if="b.t === 'h1'"><Inl :inl="b.inl" /></h2>
       <h3 v-else-if="b.t === 'h2'"><Inl :inl="b.inl" /></h3>
