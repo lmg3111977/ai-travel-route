@@ -17,6 +17,7 @@ export const color = {
   routeInk: "#123f80", // 옅은 파랑 위 진한 파랑 글자
   est: "#c9661a", // 전철 추정 구간 선(D-044 주황)
   estText: "#8f4410", // 추정 글자
+  pick: "#a23bc4", // 고른 지도 핀 테두리(민규 2026-12-10, 보라)
   sight: "#1e5b31", sightBg: "#e2f0e6", // 테마 스티커(D-003): 관광지
   food: "#8a2e14", foodBg: "#fbe5de", // 맛집
   cafe: "#5e3d1c", cafeBg: "#efe6da", // 카페
