@@ -510,6 +510,13 @@ def test_status_checks_run_before_rec_log_purge():
     assert store.calls == ["report_targets", "purge_rec_log"]
 
 
+def test_status_checks_run_before_location_refresh_time_budget():
+    """위치 재조회가 시간 예산을 다 써도 신고 확인은 먼저 끝난다."""
+    store = StatusStore([target("pl_a", "ga")], cache_rows=cache(n_due=3, n_fresh=0))
+    out = run(store, FakeLocator(delay=0.2), place_cap=150, budget_s=0.1, checker=FakeChecker())
+    assert store.checks == [("pl_a", "kept", None)] and out["stopped"] == "time_budget"
+
+
 def test_no_checker_skips_status_step():
     store = StatusStore([target("pl_a", "ga")])
     out = run(store, None, place_cap=150)
@@ -520,8 +527,10 @@ def test_no_checker_skips_status_step():
 def test_report_targets_sql_dedupes_within_30_days_and_rechecks_temp():
     """같은 장소는 확인 뒤 30일 안 신고로 다시 부르지 않는다. 임시 휴업은 30일 뒤 다시 본다(SQL 문구 고정)."""
     sql = " ".join(jobs.REPORT_TARGETS_SQL.split())
-    assert "f.reason = 'closed'" in sql and "f.created_at > c.checked_at" in sql
-    assert "c.checked_at < now() - interval '30 days'" in sql
+    mark = " ".join(jobs.MARK_REPORTED_SQL.split())
+    assert "f.reason = 'closed'" in mark and "f.created_at > c.checked_at" in mark and "reported_again = true" in mark
+    assert "c.reported_again AND c.checked_at < now() - interval '30 days'" in sql
+    assert "reported_again = false" in jobs.SAVE_CHECK_SQL
     assert "c.outcome = 'hidden_temp'" in sql
     assert jobs.CHECK_AGAIN_DAYS == 30
 

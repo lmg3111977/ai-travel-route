@@ -7,7 +7,8 @@
 CREATE TABLE IF NOT EXISTS place_check (
     place_id   text PRIMARY KEY REFERENCES place(id),
     checked_at timestamptz NOT NULL DEFAULT now(),
-    outcome    text NOT NULL CHECK (outcome IN ('kept', 'deactivated', 'hidden_temp', 'gone', 'no_google_id'))
+    outcome    text NOT NULL CHECK (outcome IN ('kept', 'deactivated', 'hidden_temp', 'gone', 'no_google_id')),
+    reported_again boolean NOT NULL DEFAULT false  -- 확인 뒤 다시 폐업 신고됨(신고 행은 30일 뒤 지워져도 표시는 남음)
 );
 -- L1과 같게: Data API 롤은 못 본다(서버 롤 postgres만 씀).
 ALTER TABLE place_check ENABLE ROW LEVEL SECURITY;

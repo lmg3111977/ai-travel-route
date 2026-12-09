@@ -69,7 +69,7 @@ describe("reduceRoute", () => {
 
 describe("stages", () => {
   it("has a Korean label for every server stage", () => {
-    expect(STAGES).toEqual(["filtering", "selecting", "checking", "routing", "writing"]);
+    expect(STAGES).toEqual(["filtering", "selecting", "routing", "writing"]);
     for (const s of STAGES) expect(stageLabel(s)).toMatch(/[가-힣]/);
   });
 });

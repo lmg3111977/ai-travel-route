@@ -13,7 +13,8 @@
    장소만 Place Details `businessStatus`(Pro)로 확인한다. 하루 JOB_STATUS_LIMIT건(rate_limit `job:status`)·`google:place`
    카운터 안. 결과는 우리 판단만 `place_check`에 남기고(구글 값은 저장 안 함, D-025) 확인 뒤 30일 안 같은 장소 신고로는
    다시 부르지 않는다. 영구 폐업 → active=false, 임시 휴업 → active=false(30일 뒤 다시 확인해 영업 중이면 active=true),
-   구글 404·place_id 없음은 사람이 판단(status_review). 신고는 rec_log를 지우면 같이 지워지므로 6번보다 먼저 한다.
+   구글 404·place_id 없음은 사람이 판단(status_review). 신고는 rec_log를 지우면 같이 지워지므로 6번보다 먼저 하고,
+   확인 뒤 들어온 신고는 place_check.reported_again 표시로 남긴다. 실제로는 3번(위치 재조회) 앞에서 돈다(시간 예산을 먼저 씀).
 5. 오래된 rate_limit 행 정리.
 6. rec_log 보존 30일(L3b, D-057): 만든 지 30일 넘은 행(is_test 포함)을 지운다. 정확히 30일은 남긴다.
    바꾸기(R2b)는 24시간 안, R4 운영 지표는 기본 7일 안 행만 읽어 겹치지 않는다.
@@ -74,21 +75,28 @@ WHERE (lat IS NOT NULL OR lng IS NOT NULL) AND retrieved_at + interval '30 days'
 """
 PURGE_RATE_LIMIT_SQL = "DELETE FROM rate_limit WHERE window_start < %s"
 PURGE_REC_LOG_SQL = "DELETE FROM rec_log WHERE created_at < %s"
-# D-068: 확인할 장소 — 폐업 신고가 있고 (확인한 적 없음 | 마지막 확인 뒤 새 신고 + 30일 지남)인 활성 장소,
+# D-068: 확인 뒤 들어온 폐업 신고는 표시만 남긴다(신고 행은 rec_log와 30일 뒤 지워지므로, 30일 기다리는 동안 잃지 않게).
+MARK_REPORTED_SQL = """
+UPDATE place_check c SET reported_again = true
+WHERE NOT c.reported_again AND EXISTS (
+    SELECT 1 FROM feedback f WHERE f.place_id = c.place_id AND f.kind = 'report' AND f.reason = 'closed'
+      AND f.created_at > c.checked_at)
+"""
+# 확인할 장소 — 활성이고 (확인한 적 없는데 폐업 신고 있음 | 확인 뒤 다시 신고됐고 30일 지남),
 # 그리고 임시 휴업으로 숨긴 지 30일 넘은 장소. 병합된 장소는 빼고, 오래 기다린 것부터.
 REPORT_TARGETS_SQL = """
 SELECT p.id, p.google_place_id, COALESCE(c.outcome = 'hidden_temp', false) AS recheck
 FROM place p LEFT JOIN place_check c ON c.place_id = p.id
 WHERE p.merged_into IS NULL AND (
-    (p.active AND EXISTS (
-        SELECT 1 FROM feedback f WHERE f.place_id = p.id AND f.kind = 'report' AND f.reason = 'closed'
-          AND (c.checked_at IS NULL OR (f.created_at > c.checked_at AND c.checked_at < now() - interval '30 days'))))
+    (p.active AND c.place_id IS NULL AND EXISTS (
+        SELECT 1 FROM feedback f WHERE f.place_id = p.id AND f.kind = 'report' AND f.reason = 'closed'))
+    OR (p.active AND c.reported_again AND c.checked_at < now() - interval '30 days')
     OR (NOT p.active AND c.outcome = 'hidden_temp' AND c.checked_at < now() - interval '30 days'))
 ORDER BY c.checked_at NULLS FIRST, p.id
 """
 SAVE_CHECK_SQL = """
 INSERT INTO place_check (place_id, checked_at, outcome) VALUES (%s, now(), %s)
-ON CONFLICT (place_id) DO UPDATE SET checked_at = now(), outcome = EXCLUDED.outcome
+ON CONFLICT (place_id) DO UPDATE SET checked_at = now(), outcome = EXCLUDED.outcome, reported_again = false
 """
 SET_ACTIVE_SQL = "UPDATE place SET active = %s, updated_at = now() WHERE id = %s"
 
@@ -186,7 +194,8 @@ class DbJobStore:
             return conn.execute(PURGE_REC_LOG_SQL, (before,)).rowcount
 
     def report_targets(self) -> list[dict]:
-        with self._connect() as conn:
+        with self._connect() as conn:  # 표시를 먼저 남기고 대상을 읽는다(한 트랜잭션)
+            conn.execute(MARK_REPORTED_SQL)
             return [{"place_id": p, "google_place_id": g, "recheck": r} for p, g, r in conn.execute(REPORT_TARGETS_SQL)]
 
     def save_check(self, place_id, outcome, active) -> None:
@@ -284,6 +293,9 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     missing = await t(store.missing_place_ids)
     queue = refresh_queue(targets, missing)
     day = guard.la_day_start(now)
+    # 영업 확인(하루 최대 20건)을 위치 재조회보다 먼저: 재조회가 시간 예산을 다 써도 신고 확인이 밀리지 않게
+    status = await check_reported(store, checker, limiter, day, place_cap=place_cap, limit=status_limit,
+                                  deadline=deadline)
     refreshed, deletes = set(), []
     stopped = "no_locator" if queue and not locator else None  # GOOGLE_MODE가 live가 아님
     for gid in queue if locator else []:
@@ -323,8 +335,6 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     dropped = [r for r in leftover if _used(r)]  # 추천에 쓰는 장소의 좌표를 잃은 경우만 실패로 본다
     await t(store.delete_cache, deletes)
     missing_left = len(await t(store.missing_place_ids))
-    status = await check_reported(store, checker, limiter, day, place_cap=place_cap, limit=status_limit,
-                                  deadline=deadline)
     purged = await t(store.purge_rate_limit, now - timedelta(days=RATE_LIMIT_KEEP_DAYS))
     rec_purged = await t(store.purge_rec_log, now - timedelta(days=REC_LOG_KEEP_DAYS))
     return {"places_active": active, "pins_nulled": nulled, "refresh_due": len(targets["refresh"]),

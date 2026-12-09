@@ -6,7 +6,8 @@ export type StageName = Extract<RouteEvent, { type: "stage" }>["name"];
 export type Intro = Extract<RouteEvent, { type: "intro" }>;
 
 /** 서버 단계 순서와 화면 문구(피치의 한국어 단계명, 문구는 프론트가 정함). */
-export const STAGES: StageName[] = ["filtering", "selecting", "checking", "routing", "writing"];
+// checking(영업 확인)은 D-068부터 서버가 보내지 않는다(계약 값만 남음) → 화면 단계에서 뺀다
+export const STAGES: StageName[] = ["filtering", "selecting", "routing", "writing"];
 const STAGE_LABELS: Record<StageName, string> = {
   filtering: "조건에 맞는 장소 찾는 중",
   selecting: "AI가 장소 고르는 중",
