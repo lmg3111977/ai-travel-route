@@ -1,5 +1,6 @@
 """배포 후 S4 확인 스크립트: 검사 함수와, 앱(가짜 LLM·가짜 구글)에 직접 붙인 9회 실행."""
 import importlib.util
+import json
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -71,7 +72,7 @@ def test_long_walk_leg_must_be_within_tie_of_transit(vs):
            {"type": "done", "rec_id": "r", "fallback": False}]
     r = vs.check_run(far, START, {}, weekday=1)
     assert r["long_walk_bad"] == ["start→b"]
-    assert not vs.run_once(lambda body: [*(f'data: {__import__("json").dumps(e)}' for e in far), ""],
+    assert not vs.run_once(lambda body: [*(f'data: {json.dumps(e)}' for e in far), ""],
                            {}, START, {"b": ()}, 1)["ok"]
     # 1.3km 도보(22분) vs 다른 노선 전철(약 20분 이상): 2분 안이라 서버가 도보를 고를 수 있음 → 통과
     lat = START["lat"] + 1300 / 111_195
