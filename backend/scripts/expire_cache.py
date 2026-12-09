@@ -2,28 +2,27 @@
 
   python -X utf8 scripts/expire_cache.py --dry-run --sample   → DB·구글 없이 가짜 입력으로 대상·검사 출력
   python -X utf8 scripts/expire_cache.py --dry-run            → DB 읽기만
-  python -X utf8 scripts/expire_cache.py [--limit 140]        → 재조회·삭제·핀 NULL 후 검사
+  python -X utf8 scripts/expire_cache.py [--limit 20]         → 매일 작업(run_daily)을 한 번 돌린 뒤 검사
 
-place_geo_cache: fetched_at이 27일 넘으면 Place Details Essentials(id·location)로 다시 받는다(resolve_google_ids와
-  같은 PlacesClient.get_location). 30일을 넘긴 행은 재조회에 실패하거나 --limit에 걸려 못 하면 지운다(30일 넘게 두지 않음).
-  구글에서 사라진 장소(404)는 캐시를 지운다 → 그 장소는 위치가 없어 추천 SQL에서 빠진다.
+반영 모드는 매일 작업과 같은 app.jobs.run_daily를 그대로 부른다(구글 카운터 google:place·job:refresh 하루 --limit건,
+  캐시 없는 활성 장소 먼저·추천에 쓰는 장소만 재조회·30일 넘은 행은 못 받으면 삭제·404는 캐시 삭제). 그래서 매일 작업처럼
+  내 지도 핀 30일 NULL·오래된 rate_limit 정리·30일 넘은 rec_log 삭제도 같이 한다. GOOGLE_MAPS_SERVER_KEY가 없으면
+  재조회 없이 stopped=no_locator.
 mymaps_row: retrieved_at + 30일이 지나면 lat·lng를 NULL(검색 전이라도). KML 원본 삭제 기한도 출력한다(A-12, 파일은 지우지 않음).
 끝 기준 "핀 좌표가 DB에 남지 않음·재적재로 되살아나지 않음"을 PASS/FAIL로 출력한다.
-GetPlace 하루 쿼터 150 — --limit(기본 140)만큼만 부른다. 매일 도는 작업은 S5부터 app/jobs.py(POST /internal/jobs/daily)이고
-이 스크립트는 손으로 돌리는 검사용이다. 반영 모드는 서비스의 구글 카운터(rate_limit google:place)를 거치지 않으니
-그날 사용자 요청 몫이 모자랄 수 있다.
+매일 도는 작업은 S5부터 app/jobs.py(POST /internal/jobs/daily)이고 이 스크립트는 손으로 돌리는 검사용이다.
 """
 import argparse
+import asyncio
 import json
 from datetime import datetime, timedelta
 
 from ingest_common import BACKEND, env_value, print_stats
-from resolve_google_ids import PlacesClient, PlacesError
 
-# 대상 계산·SQL은 매일 작업(app/jobs.py, S5 Cloud Scheduler)과 같이 쓴다
-from app.jobs import (CACHE_SQL, DELETE_CACHE_SQL, MAX_DAYS, NULL_PINS_SQL, REFRESH_AFTER_DAYS,  # noqa: F401
-                      UPDATE_CACHE_SQL, refresh_targets)
-DEFAULT_LIMIT = 140
+# 대상 계산·SQL·반영은 매일 작업(app/jobs.py, S5 Cloud Scheduler)과 같이 쓴다
+from app import guard, jobs
+from app.jobs import JOB_CACHE_SQL, MAX_DAYS, MISSING_SQL, REFRESH_AFTER_DAYS, refresh_queue, refresh_targets  # noqa: F401
+DEFAULT_LIMIT = jobs.JOB_REFRESH_LIMIT
 SAMPLE = BACKEND / "tests" / "fixtures" / "s2b_sample.json"
 
 
@@ -53,22 +52,16 @@ def end_checks(s):
     ]
 
 
-def refresh(client, targets, limit):
-    """반환 (캐시 갱신 [(gid, lat, lng)], 캐시 삭제 [gid])."""
-    updates, deletes = [], []
-    for r in targets["refresh"][:limit]:
-        try:
-            lat, lng = client.get_location(r["google_place_id"])
-        except PlacesError as e:
-            if e.code != 404:  # 쿼터·네트워크: 재조회만 멈추고 받은 것 저장·30일 넘은 행 삭제는 한다
-                print(f"[expire] 재조회 중단: {e}")
-                break
-            deletes.append(r["google_place_id"])
-            continue
-        updates.append((r["google_place_id"], lat, lng))
-    done = {g for g, _, _ in updates} | set(deletes)
-    deletes += [r["google_place_id"] for r in targets["overdue"] if r["google_place_id"] not in done]
-    return updates, deletes
+def apply(store, locator, limiter, place_cap, limit=jobs.JOB_REFRESH_LIMIT) -> dict:
+    """반영 모드: 매일 작업(run_daily)을 한 번 돌리고 그 결과를 그대로 돌려준다."""
+    return asyncio.run(jobs.run_daily(store, locator, limiter, place_cap=place_cap, limit=limit))
+
+
+def _optional_env(name: str) -> str:
+    try:
+        return env_value(name)
+    except RuntimeError:
+        return ""
 
 
 # ---------- DB ----------
@@ -99,6 +92,9 @@ def sample_input():
     cache = [{**r, "fetched_at": ts(r["fetched_at"])} for r in data["geo_cache"]]
     rows = [{**r, "retrieved_at": ts(r["retrieved_at"])} for r in data["mymaps_rows"]]
     cached = {c["google_place_id"] for c in cache}
+    # MISSING_SQL과 같은 기준: 활성(가짜 입력은 모두 활성)·테마 있음·geom 없음·캐시 없음
+    missing = [p["google_place_id"] for p in data["places"] if p.get("theme") and not p.get("has_geom")
+               and p.get("google_place_id") and p["google_place_id"] not in cached]
     t = refresh_targets(cache, now)
     stats = {"searched_with_pin": sum(r["has_pin"] and r["match_status"] != "pending" for r in rows),
              "expired_pins": len(pin_expiry_targets(rows, now)),
@@ -107,21 +103,23 @@ def sample_input():
              "cache_over_30d": len(t["overdue"]),
              "google_cache_without_cache": sum(p.get("coord_source") == "google_cache"
                                                and p.get("google_place_id") not in cached for p in data["places"])}
-    return now, cache, rows, stats
+    return now, cache, missing, rows, stats
 
 
-def print_plan(t, pins, limit):
-    n = min(len(t["refresh"]), limit)
+def print_plan(t, missing, pins, limit):
+    # 매일 작업(run_daily)과 같은 대기열. 오늘 이미 쓴 job:refresh·google:place 몫은 빼지 않아 최대치다
+    n = min(len(refresh_queue(t, missing)), limit)
     print_stats("expire 계획", {"캐시_재조회": len(t["refresh"]), "그중_30일_넘음": len(t["overdue"]),
-                               "핀_NULL": len(pins)})
-    print(f"[expire] 예상 호출: Place Details Essentials {n} (GetPlace 하루 150, --limit {limit})")
+                               "캐시_없음": len(missing), "핀_NULL": len(pins)})
+    print(f"[expire] 예상 호출: Place Details Essentials {n}(최대, 오늘 쓴 몫은 빼지 않음) "
+          f"(캐시 없음 먼저·추천에 안 쓰는 캐시 제외, GetPlace 하루 150, --limit {limit})")
 
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="구글 호출·DB 쓰기 없이 대상·검사만")
     ap.add_argument("--sample", action="store_true", help="DB 대신 tests/fixtures/s2b_sample.json(가짜 입력)")
-    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT)
+    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="하루 재조회 상한(job:refresh, 매일 작업과 같은 몫)")
     return ap.parse_args(argv)
 
 
@@ -129,51 +127,43 @@ def main(argv=None):
     args = parse_args(argv)
     if args.sample:
         print("[expire] [가짜 입력] tests/fixtures/s2b_sample.json")
-        now, cache, rows, stats = sample_input()
-        print_plan(refresh_targets(cache, now), pin_expiry_targets(rows, now), args.limit)
+        now, cache, missing, rows, stats = sample_input()
+        print_plan(refresh_targets(cache, now), missing, pin_expiry_targets(rows, now), args.limit)
         for line in end_checks(stats):
             print(f"  {line}")
         return
 
-    from app.db import connect
+    from app.db import connect, database_url
 
     with connect() as conn:
         with conn.cursor() as cur:
             now = cur.execute("SELECT now()").fetchone()[0]
-            cache = [dict(zip(("google_place_id", "fetched_at"), r)) for r in cur.execute(CACHE_SQL)]
+            cache = [dict(zip(("google_place_id", "fetched_at", "used"), r)) for r in cur.execute(JOB_CACHE_SQL)]
+            missing = [g for (g,) in cur.execute(MISSING_SQL)]
             cols = ("map_id", "layer", "name_norm", "match_status", "retrieved_at", "has_pin")
             rows = [dict(zip(cols, r)) for r in cur.execute(MYMAPS_SQL)]
             kml_deadline = cur.execute(KML_DEADLINE_SQL).fetchone()[0]
         conn.commit()
         t = refresh_targets(cache, now)
-        print_plan(t, pin_expiry_targets(rows, now), args.limit)
+        print_plan(t, missing, pin_expiry_targets(rows, now), args.limit)
         if kml_deadline:
             print(f"[expire] data/*.kml 원본 삭제 기한(A-12): {kml_deadline:%Y-%m-%d} (파일은 직접 지움)")
+        failed = False
         if not args.dry_run:
-            with conn.transaction(), conn.cursor() as cur:  # 구글과 무관한 핀 NULL은 먼저 커밋
-                nulled = cur.execute(NULL_PINS_SQL).rowcount
-            updates, deletes = [], [r["google_place_id"] for r in t["overdue"]]
-            client, error = None, None
-            if t["refresh"]:
-                try:
-                    client = PlacesClient(env_value("GOOGLE_MAPS_SERVER_KEY"))
-                    updates, deletes = refresh(client, t, args.limit)
-                except Exception as e:  # 키 없음 등: 재조회는 못 해도 30일 넘은 캐시는 지운다
-                    error = e
-            with conn.transaction(), conn.cursor() as cur:
-                cur.executemany(UPDATE_CACHE_SQL, [(lat, lng, g) for g, lat, lng in updates])
-                cur.executemany(DELETE_CACHE_SQL, [(g,) for g in deletes])
-            print_stats("expire 결과", {"캐시_갱신": len(updates), "캐시_삭제": len(deletes), "핀_NULL": nulled,
-                                       **(client.calls if client else {})})
-            if error:
-                raise error
+            url, key = database_url(), _optional_env("GOOGLE_MAPS_SERVER_KEY")
+            place_cap = guard._int_env({"GOOGLE_PLACE_DAILY_CAP": _optional_env("GOOGLE_PLACE_DAILY_CAP")},
+                                       "GOOGLE_PLACE_DAILY_CAP", guard.DEFAULT_GOOGLE_PLACE_CAP)
+            result = apply(jobs.DbJobStore(url), jobs.GoogleLocator(key) if key else None, guard.DbLimiter(url),
+                           place_cap, args.limit)
+            print_stats("expire 결과", result)
+            failed = jobs.needs_attention(result) or result["stopped"] == "no_locator"
         with conn.cursor() as cur:
             stats = dict(zip(STAT_KEYS, cur.execute(STATS_SQL).fetchone()))
     lines = end_checks(stats)
     for line in lines:
         print(f"  {line}")
-    if any(line.startswith("FAIL") for line in lines):
-        raise SystemExit(1)  # 스케줄러가 실패로 보게
+    if any(line.startswith("FAIL") for line in lines) or failed:
+        raise SystemExit(1)  # 실패로 보이게(구글 오류·키 없음·재조회 못 해 지운 행·캐시 없는 활성 장소 포함)
 
 if __name__ == "__main__":
     main()

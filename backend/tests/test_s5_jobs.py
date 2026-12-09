@@ -408,3 +408,16 @@ def test_rec_log_keep_covers_replace_and_ops_window():
     keep = timedelta(days=jobs.REC_LOG_KEEP_DAYS)
     assert keep > repo.REC_REPLACE_TTL
     assert keep >= timedelta(days=7)
+
+
+def test_unused_cache_is_not_refreshed_even_with_spare_quota():
+    """추천에 안 쓰는 캐시(비활성·병합 장소)는 몫이 남아도 재조회하지 않는다 — 구글 호출만 쓰고 기여가 없다."""
+    rows = [{"google_place_id": "unused_due", "fetched_at": days_ago(28), "used": False},
+            {"google_place_id": "unused_old", "fetched_at": days_ago(31), "used": False},
+            {"google_place_id": "used_due", "fetched_at": days_ago(28), "used": True}]
+    store = FakeStore(rows)
+    loc = FakeLocator()
+    out = run(store, loc, place_cap=150, limit=20)
+    assert loc.calls == ["used_due"]
+    assert store.deletes == ["unused_old"]                # 30일이 지나면 재조회 없이 지운다
+    assert out["overdue_dropped"] == 0 and not jobs.needs_attention(out)

@@ -7,6 +7,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND / "scripts"))
 
 import expire_cache as ec  # noqa: E402
+from app import guard, jobs  # noqa: E402
 
 NOW = datetime(2026, 12, 7, tzinfo=timezone.utc)
 
@@ -45,34 +46,77 @@ def test_reimport_sql_never_revives_pins():
     assert ec.reimport_keeps_nulls()
 
 
-class FakeClient:
+class FakeStore:
+    """jobs.JobStore 가짜: 캐시 행만 들고 있고 DB는 없다."""
+
+    def __init__(self, cache):
+        self.cache, self.updates, self.deletes = list(cache), [], []
+
+    def now(self):
+        return NOW
+
+    def wake(self):
+        return 1
+
+    def null_expired_pins(self):
+        return 0
+
+    def cache_rows(self):
+        return list(self.cache)
+
+    def missing_place_ids(self):
+        return []
+
+    def upsert_cache(self, gid, lat, lng):
+        self.updates.append((gid, lat, lng))
+
+    def delete_cache(self, gids):
+        self.deletes += list(gids)
+
+    def purge_rate_limit(self, before):
+        return 0
+
+    def purge_rec_log(self, before):
+        return 0
+
+
+class FakeLocator:
     def __init__(self, gone=()):
         self.gone, self.calls = set(gone), []
 
-    def get_location(self, pid):
+    async def get_location(self, pid):
         self.calls.append(pid)
         if pid in self.gone:
-            raise ec.PlacesError(404, "NOT_FOUND")
-        return (34.0, 135.0)
+            raise jobs.LocationError(404, "NOT_FOUND")
+        return 34.0, 135.0
 
 
-def test_refresh_uses_details_and_drops_missing():
-    targets = {"refresh": [{"google_place_id": "B", "fetched_at": days_ago(28)},
-                           {"google_place_id": "C", "fetched_at": days_ago(31)}],
-               "overdue": [{"google_place_id": "C", "fetched_at": days_ago(31)}]}
-    client = FakeClient(gone={"C"})
-    updates, deletes = ec.refresh(client, targets, limit=10)
-    assert updates == [("B", 34.0, 135.0)] and deletes == ["C"]
+def test_apply_runs_daily_job_with_counters_and_used_first():
+    """반영 모드는 매일 작업(run_daily)을 그대로 부른다: 구글 카운터에 잡고, 추천에 쓰는 장소만 재조회."""
+    store = FakeStore([{"google_place_id": "B", "fetched_at": days_ago(28)},
+                       {"google_place_id": "C", "fetched_at": days_ago(31)},
+                       {"google_place_id": "U", "fetched_at": days_ago(31), "used": False}])
+    loc, lim = FakeLocator(gone={"B"}), guard.MemoryLimiter()
+    out = ec.apply(store, loc, lim, place_cap=150)
+    assert loc.calls == ["C", "B"]                          # 만료 임박 순, 추천에 안 쓰는 U는 부르지 않음
+    assert store.updates == [("C", 34.0, 135.0)] and store.deletes == ["B", "U"]
+    assert out["refreshed"] == 1 and out["deleted"] == 2 and out["stopped"] is None
+    assert lim.count("google:place", guard.la_day_start(NOW)) == 2
 
 
-def test_refresh_respects_limit_and_deletes_unrefreshed_overdue():
-    targets = {"refresh": [{"google_place_id": "C", "fetched_at": days_ago(31)},
-                           {"google_place_id": "D", "fetched_at": days_ago(32)}],
-               "overdue": [{"google_place_id": "C", "fetched_at": days_ago(31)},
-                           {"google_place_id": "D", "fetched_at": days_ago(32)}]}
-    client = FakeClient()
-    updates, deletes = ec.refresh(client, targets, limit=1)
-    assert client.calls == ["C"] and updates == [("C", 34.0, 135.0)] and deletes == ["D"]
+def test_apply_respects_limit_and_google_counter():
+    store = FakeStore([{"google_place_id": g, "fetched_at": days_ago(28)} for g in ("A", "B", "C")])
+    lim = guard.MemoryLimiter()
+    assert lim.take("google:place", guard.la_day_start(NOW), 149, 150)   # 사용자 요청이 이미 149건 씀
+    loc = FakeLocator()
+    out = ec.apply(store, loc, lim, place_cap=150, limit=2)
+    assert loc.calls == ["A"] and out["stopped"] == "google_cap"
+
+
+def test_apply_without_key_reports_no_locator_but_deletes_overdue():
+    store = FakeStore([{"google_place_id": "C", "fetched_at": days_ago(31)}])
+    out = ec.apply(store, None, guard.MemoryLimiter(), place_cap=150)
+    assert out["stopped"] == "no_locator" and store.deletes == ["C"]
 
 
 def test_sample_dry_run(capsys):
@@ -81,19 +125,14 @@ def test_sample_dry_run(capsys):
     assert "[가짜 입력]" in out and "Place Details Essentials 1" in out and "FAIL" in out
 
 
-def test_refresh_stops_on_quota_but_still_deletes_overdue():
-    class QuotaClient(FakeClient):
-        def get_location(self, pid):
-            self.calls.append(pid)
-            if pid == "C":
-                raise ec.PlacesError(429, "RESOURCE_EXHAUSTED")
-            return (34.0, 135.0)
-
-    targets = {"refresh": [{"google_place_id": "B", "fetched_at": days_ago(28)},
-                           {"google_place_id": "C", "fetched_at": days_ago(31)},
-                           {"google_place_id": "D", "fetched_at": days_ago(32)}],
-               "overdue": [{"google_place_id": "C", "fetched_at": days_ago(31)},
-                           {"google_place_id": "D", "fetched_at": days_ago(32)}]}
-    client = QuotaClient()
-    updates, deletes = ec.refresh(client, targets, limit=10)
-    assert client.calls == ["B", "C"] and updates == [("B", 34.0, 135.0)] and deletes == ["C", "D"]
+def test_plan_counts_same_queue_as_daily_job(capsys):
+    """계획의 예상 호출 수는 매일 작업과 같은 대기열: 캐시 없는 장소 포함, 추천에 안 쓰는 캐시 제외."""
+    cache = [{"google_place_id": "B", "fetched_at": days_ago(28)},
+             {"google_place_id": "U", "fetched_at": days_ago(31), "used": False}]
+    t = ec.refresh_targets(cache, NOW)
+    assert jobs.refresh_queue(t, ["M1", "M2"]) == ["M1", "M2", "B"]
+    ec.print_plan(t, ["M1", "M2"], [], limit=20)
+    out = capsys.readouterr().out
+    assert "Place Details Essentials 3(최대" in out
+    ec.print_plan(t, ["M1", "M2"], [], limit=2)
+    assert "Place Details Essentials 2(최대" in capsys.readouterr().out

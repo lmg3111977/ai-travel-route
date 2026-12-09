@@ -5,7 +5,8 @@
 2. 30일 삭제 — 내 지도 핀 좌표(retrieved_at + 30일) NULL.
 3. 구글 위치 30일 캐시 — Place Details Essentials(id·location)로 다시 받아 건별로 UPSERT한다. 순서는
    ① 캐시 행이 없는 활성 장소(geom 없음·google_place_id 있음 = 갤러리 장소, 추천에서 빠져 있는 상태) →
-   ② 27일 넘은 행을 오래된 것(만료 임박)부터. 하루 JOB_REFRESH_LIMIT건(rate_limit `job:refresh`, LA 자정 하루)과
+   ② 추천에 쓰는 장소의 27일 넘은 행을 오래된 것(만료 임박)부터(추천에 안 쓰는 캐시는 재조회하지 않음).
+   하루 JOB_REFRESH_LIMIT건(rate_limit `job:refresh`, LA 자정 하루)과
    구글 카운터(`google:place`)에 한 건씩 잡고, 남은 몫이 없거나 전체 시간 예산(JOB_BUDGET_S)을 넘기면 멈춘다.
    404는 캐시 삭제, 그 밖의 오류는 재조회만 멈춘다. 30일 넘은 행은 재조회하지 못했으면 지운다(30일 넘게 두지 않음).
 4. 오래된 rate_limit 행 정리.
@@ -13,7 +14,8 @@
    바꾸기(R2b)는 24시간 안, R4 운영 지표는 기본 7일 안 행만 읽어 겹치지 않는다.
 지워진 overdue 행이 있거나 끝난 뒤에도 캐시 없는 활성 장소가 남으면 needs_attention → 엔드포인트가 502로 답해
 Cloud Scheduler 실패로 보인다(다음 날 작업이 ①부터 다시 받는다).
-대상 계산(refresh_targets)과 SQL 일부는 scripts/expire_cache.py(손으로 돌리는 끝 기준 검사)와 같이 쓴다.
+scripts/expire_cache.py(손으로 돌리는 끝 기준 검사)는 대상 계산(refresh_targets)·SQL 일부를 같이 쓰고,
+반영 모드는 run_daily를 그대로 부른다.
 """
 import asyncio
 import logging
@@ -37,7 +39,6 @@ DETAILS_URL = "https://places.googleapis.com/v1/places/{pid}"
 MASK_DETAILS = "id,location"  # Place Details Essentials
 
 WAKE_SQL = "SELECT count(*) FROM place WHERE active"
-CACHE_SQL = "SELECT google_place_id, fetched_at FROM place_geo_cache ORDER BY fetched_at"
 # 매일 작업용: used = 추천이 이 캐시로 좌표를 얻는 장소(활성·테마 있음·geom 없음)가 있는지
 JOB_CACHE_SQL = """
 SELECT c.google_place_id, c.fetched_at,
@@ -158,6 +159,17 @@ class DbJobStore:
             return conn.execute(PURGE_REC_LOG_SQL, (before,)).rowcount
 
 
+def _used(r) -> bool:
+    return r.get("used", True)
+
+
+def refresh_queue(targets, missing):
+    """재조회 순서(매일 작업·expire_cache 계획 공용): 캐시 없음 → 추천에 쓰는 장소의 만료 임박 순.
+    추천에 안 쓰는 캐시(비활성·병합 장소)는 몫이 남아도 재조회하지 않고 30일이 지나면 지운다
+    (다시 쓰이면 캐시 없음으로 먼저 받는다)."""
+    return list(dict.fromkeys(missing + [r["google_place_id"] for r in targets["refresh"] if _used(r)]))
+
+
 def needs_attention(result: dict) -> bool:
     """Cloud Scheduler가 실패로 봐야 하는 결과: 구글 오류, 재조회 못 해 지운 30일 초과 행, 남은 캐시 없는 활성 장소."""
     return result["stopped"] == "google_error" or result["overdue_dropped"] > 0 or result["missing_left"] > 0
@@ -172,10 +184,7 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     nulled = await t(store.null_expired_pins)
     targets = refresh_targets(sorted(await t(store.cache_rows), key=lambda r: r["fetched_at"]), now)
     missing = await t(store.missing_place_ids)
-    used = lambda r: r.get("used", True)  # noqa: E731
-    # 캐시 없음 → 추천에 쓰는 장소의 만료 임박 순 → 추천에 안 쓰는 캐시(비활성·병합 장소)
-    queue = list(dict.fromkeys(missing + [r["google_place_id"] for r in targets["refresh"] if used(r)]
-                               + [r["google_place_id"] for r in targets["refresh"] if not used(r)]))
+    queue = refresh_queue(targets, missing)
     day = guard.la_day_start(now)
     refreshed, deletes = set(), []
     stopped = "no_locator" if queue and not locator else None  # GOOGLE_MODE가 live가 아님
@@ -213,7 +222,7 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     leftover = [r for r in targets["overdue"] if r["google_place_id"] not in done]
     gone = list(deletes)
     deletes += [r["google_place_id"] for r in leftover]
-    dropped = [r for r in leftover if used(r)]  # 추천에 쓰는 장소의 좌표를 잃은 경우만 실패로 본다
+    dropped = [r for r in leftover if _used(r)]  # 추천에 쓰는 장소의 좌표를 잃은 경우만 실패로 본다
     await t(store.delete_cache, deletes)
     missing_left = len(await t(store.missing_place_ids))
     purged = await t(store.purge_rate_limit, now - timedelta(days=RATE_LIMIT_KEEP_DAYS))
