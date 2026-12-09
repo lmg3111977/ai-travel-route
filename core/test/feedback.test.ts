@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  FEEDBACK_ASKED_KEY, REPORT_NOTE_MAX, REPORT_REASONS, THANKS_HOLD_MS, reportRequest, THANKS_TEXT, feedbackErrorText, markFeedbackAsked, sendFeedback,
+  FEEDBACK_ASKED_KEY, COMMENT_NOTE_MAX, COMMENT_STARS_MAX, REPORT_NOTE_MAX, REPORT_REASONS, commentRequest, THANKS_HOLD_MS, reportRequest, THANKS_TEXT, feedbackErrorText, markFeedbackAsked, sendFeedback,
   starFill, starsLabel, starsPicked, stepStars, wasFeedbackAsked,
 } from "../src/feedback";
 import { HttpError } from "../src/sse-client";
@@ -38,6 +38,17 @@ describe("reportRequest ('그 밖의 문제' 글)", () => {
   });
   it("matches the server limit", () => {
     expect(REPORT_NOTE_MAX).toBe(300);
+  });
+});
+
+describe("commentRequest (별점 3점 이하 글 의견)", () => {
+  it("trims the note and has a 500-char limit, threshold 3 stars", () => {
+    expect(commentRequest("r1", "  길이 너무 멀어요 ")).toEqual({ rec_id: "r1", kind: "comment", note: "길이 너무 멀어요" });
+    expect(COMMENT_NOTE_MAX).toBe(500);
+    expect(COMMENT_STARS_MAX).toBe(3);
+  });
+  it("returns null when there is nothing to send", () => {
+    expect(commentRequest("r1", "   ")).toBeNull();
   });
 });
 

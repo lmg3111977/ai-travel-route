@@ -4,7 +4,7 @@ import {
   addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
-  FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
+  COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -133,6 +133,10 @@ const stars = ref(0);
 const fb = ref<"idle" | "sending" | "thanks" | "leaving" | "done">("idle");
 const voteMsg = ref("");
 const prompt = ref(false);
+// 별점이 3점 이하면 별점 저장 뒤 글 의견 창이 열린다(off 닫힘 → idle 쓰는 중 → sending → thanks → leaving → off)
+const comment = ref<"off" | "idle" | "sending" | "thanks" | "leaving">("off");
+const commentText = ref("");
+const commentMsg = ref("");
 const report = ref<InstanceType<typeof ReportDialog>>();
 const replaceAsk = ref<InstanceType<typeof ReplaceDialog>>();
 
@@ -156,11 +160,18 @@ function closePrompt() {
   clearTimeout(promptTimer);
   prompt.value = false;
 }
+function closeComment() {
+  clearTimeout(thanksTimer);
+  comment.value = "off";
+  commentText.value = "";
+  commentMsg.value = "";
+}
 // 화면이 내려간 뒤 타이머가 남아 저장값을 쓰지 않게(테스트에서 앞 화면의 타이머가 뒤 테스트를 깨뜨렸음)
 onBeforeUnmount(() => { clearTimeout(promptTimer); clearTimeout(thanksTimer); });
 // 결과가 다 그려지고 몇 초 뒤에 묻는다. 그 전에 결과 화면을 떠나면(다시 추천·조건 바꾸기) 묻지 않고 다음 결과로 미룬다
 watch(showMap, (on) => {
   closePrompt();
+  closeComment();
   if (!on || feedbackAsked) return;
   promptTimer = setTimeout(() => {
     feedbackAsked = true;
@@ -178,6 +189,12 @@ async function rate() {
   try {
     await sendFeedback(apiBase, { rec_id: recId, kind: "rating", stars: stars.value });
     if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다(run이 단계를 되돌림)
+    if (stars.value <= COMMENT_STARS_MAX) { // 낮은 별점: 감사 문구 대신 글 의견 창을 연다(별점은 이미 저장됨)
+      fb.value = "done";
+      prompt.value = false;
+      comment.value = "idle";
+      return;
+    }
     fb.value = "thanks";
     thanksTimer = setTimeout(() => {
       fb.value = "leaving";
@@ -188,6 +205,29 @@ async function rate() {
     if (state.value.recId !== recId) return;
     fb.value = "idle";
     voteMsg.value = feedbackErrorText(e);
+  }
+}
+
+// 글 의견 보내기: 글은 rec마다 첫 것만 서버가 받는다. 보낸 뒤 감사 문구가 올라와 2초 머문 뒤 내려가고 창이 사라진다
+async function sendComment() {
+  const recId = state.value.recId;
+  const req = recId ? commentRequest(recId, commentText.value) : null;
+  if (!recId || !req || comment.value !== "idle") return;
+  comment.value = "sending";
+  commentMsg.value = "";
+  try {
+    await sendFeedback(apiBase, req);
+    if (state.value.recId !== recId) return;
+    comment.value = "thanks";
+    thanksTimer = setTimeout(() => {
+      comment.value = "leaving";
+      thanksTimer = setTimeout(closeComment, LEAVE_MS);
+    }, THANKS_HOLD_MS);
+  } catch (e) {
+    if (!(e instanceof HttpError)) console.error("글 의견 보내기 실패", e);
+    if (state.value.recId !== recId) return;
+    comment.value = "idle";
+    commentMsg.value = feedbackErrorText(e);
   }
 }
 
@@ -406,6 +446,7 @@ async function run(excludeIds: string[] = []) {
   stars.value = 0;
   fb.value = "idle";
   voteMsg.value = "";
+  closeComment();
   lastExcluded.value = excludeIds.length;
   focus.value = null;
   liveMoved.value = false;
@@ -479,6 +520,8 @@ async function run(excludeIds: string[] = []) {
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt"
+                   :comment="comment" :comment-text="commentText" :comment-msg="commentMsg"
+                   @comment-text="(v) => (commentText = v)" @send-comment="sendComment" @close-comment="closeComment"
                    @stars="(v) => (stars = v)" @rate="rate" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
                    @back="toForm" @again="again()" @reset-seen="resetSeen" @replace="askReplace">
         <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
@@ -729,6 +772,8 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .fb-err { flex-basis: 100%; margin: 0; font-size: var(--font-size-sm); color: var(--color-err); font-weight: 600; }
 .fb-close { width: var(--size-touch); height: var(--size-touch); border: 0; background: none; color: var(--color-muted); font-size: var(--font-size-lg); cursor: pointer; border-radius: var(--radius-md); }
 .fb-close:hover { color: var(--color-ink); }
+.fb-text { flex-basis: 100%; box-sizing: border-box; margin-right: var(--space-md); min-height: 4.5em; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-line-input); border-radius: var(--radius-md); font: inherit; font-size: var(--font-size-md); color: var(--color-ink); background: var(--color-bg); resize: vertical; }
+.fb-count { flex: 1 1 auto; font-size: var(--font-size-sm); color: var(--color-muted); }
 .stop.selected .stopno { background: var(--color-route); color: var(--color-on-dark); }
 .leg.selected .line { width: calc(var(--size-line) * 2); }
 

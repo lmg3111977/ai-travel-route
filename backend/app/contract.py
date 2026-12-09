@@ -233,6 +233,7 @@ class ReplaceRequest(BaseModel):
         return self
 
 
+COMMENT_NOTE_MAX = 500  # [제안] 별점 3점 이하 글 의견(정리한 뒤 글자 수, migrations/0007 CHECK와 같음)
 REPORT_NOTE_MAX = 300  # [제안] '그 밖의 문제' 신고 글(정리한 뒤 글자 수, migrations/0005 CHECK와 같음)
 ReportReason = Literal["closed", "location", "intro", "other"]  # 문 닫음·없어짐 / 위치가 다름 / 소개가 틀림 / 그 밖
 
@@ -248,15 +249,16 @@ def clean_report_note(v):
 class FeedbackRequest(BaseModel):
     """L7 POST /api/feedback(응답 204, 본문 없음). 별점(stars 0.5~5, 반 개 단위)은 rec마다 하나(첫 별점 유지,
     다시 보내도 204), 신고는 rec·장소마다 한 행(나중 사유·글이 바꿈). place_id는 그 rec의 후보여야 한다(아니면 422).
-    글(note)은 '그 밖의 문제'(reason=other) 신고에만, 정리한 뒤 300자까지. 모르는 필드는 받지 않는다(extra=forbid)."""
+    글(note)은 '그 밖의 문제'(reason=other) 신고(정리한 뒤 300자까지)와 글 의견(kind=comment, 필수, 500자까지, rec마다 첫 글 유지)에만.
+    모르는 필드는 받지 않는다(extra=forbid)."""
     model_config = ConfigDict(extra="forbid")
 
     rec_id: uuid.UUID
-    kind: Literal["rating", "report"]
+    kind: Literal["rating", "report", "comment"]
     stars: float | None = Field(default=None, ge=0.5, le=5, multiple_of=0.5, strict=True)
     place_id: PlaceId | None = None
     reason: ReportReason | None = None
-    note: str | None = Field(default=None, max_length=REPORT_NOTE_MAX)
+    note: str | None = Field(default=None, max_length=COMMENT_NOTE_MAX)
 
     _clean_note = field_validator("note", mode="before")(clean_report_note)
 
@@ -269,8 +271,15 @@ class FeedbackRequest(BaseModel):
             raise ValueError("report needs place_id and reason")
         if self.kind != "report" and any(report):
             raise ValueError("place_id and reason are only for report")
-        if self.note is not None and self.reason != "other":
-            raise ValueError("note is only for report with reason other")
+        if self.kind == "comment" and self.note is None:
+            raise ValueError("comment needs a note")
+        if self.kind == "rating" and self.note is not None:
+            raise ValueError("note is not for rating")
+        if self.kind == "report" and self.note is not None:
+            if self.reason != "other":
+                raise ValueError("note is only for report with reason other")
+            if len(self.note) > REPORT_NOTE_MAX:
+                raise ValueError(f"report note must be at most {REPORT_NOTE_MAX} characters")
         return self
 
 
