@@ -122,9 +122,15 @@ def test_all_walks_without_polyline_is_flagged(vs):
 
 def test_stream_headers_send_job_secret_without_printing(vs, monkeypatch, capsys):
     monkeypatch.setenv("JOB_SECRET", "s3cret-value")
-    assert vs.bypass_headers("https://api.run.app") == {"X-Job-Secret": "s3cret-value"}
+    deploy = "https://api-368650278995.asia-northeast1.run.app"
+    assert vs.bypass_headers(deploy) == {"X-Job-Secret": "s3cret-value"}
     assert vs.bypass_headers("http://localhost:8000") == {"X-Job-Secret": "s3cret-value"}
+    assert vs.bypass_headers("http://127.0.0.1:8000") == {"X-Job-Secret": "s3cret-value"}
     assert vs.bypass_headers("http://api.run.app") == {}  # 평문 원격 주소에는 안 보냄
+    assert vs.bypass_headers("https://api.run.app") == {}  # 배포 주소가 아닌 https 호스트에도 안 보냄
+    assert vs.bypass_headers("https://example.com") == {}
+    assert vs.bypass_headers("http://example.com") == {}
+    assert vs.bypass_headers("http://api-368650278995.asia-northeast1.run.app") == {}  # 배포 호스트라도 평문은 안 보냄
     monkeypatch.setattr(vs, "env_value", lambda name: None)
-    assert vs.bypass_headers("https://api.run.app") == {}
+    assert vs.bypass_headers(deploy) == {}
     assert "s3cret-value" not in capsys.readouterr().out

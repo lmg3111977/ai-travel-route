@@ -115,18 +115,23 @@ def load_closed_days(force_fixture: bool = False) -> tuple[dict, str]:
     return {r.id: r.closed_days for r in FixtureRepository(FIXTURE_PATH).places("osaka")}, "fixture"
 
 
+DEPLOY_HOST = "api-368650278995.asia-northeast1.run.app"
+
+
 def bypass_headers(base_url: str) -> dict[str, str]:
     u = urlsplit(base_url)
-    if u.scheme != "https" and u.hostname not in ("localhost", "127.0.0.1"):
-        return {}  # 평문으로 다른 호스트에 비밀을 보내지 않는다
+    local = u.hostname in ("localhost", "127.0.0.1")
+    if not local and not (u.scheme == "https" and u.hostname == DEPLOY_HOST):
+        print("[verify] 알 수 없는 호스트라 X-Job-Secret을 보내지 않음")  # 비밀은 로컬·배포 주소(https)에만 보낸다
+        return {}
     secret = env_value("JOB_SECRET")
     return {"X-Job-Secret": secret} if secret else {}
 
 
-def http_stream(base_url: str, timeout_s: float) -> Callable[[dict], Iterable[str]]:
+def http_stream(base_url: str, timeout_s: float, client_headers: dict[str, str]) -> Callable[[dict], Iterable[str]]:
     import httpx2
 
-    client = httpx2.Client(timeout=timeout_s, headers=bypass_headers(base_url))
+    client = httpx2.Client(timeout=timeout_s, headers=client_headers)
 
     def stream(body: dict) -> Iterable[str]:
         with client.stream("POST", f"{base_url}/api/routes", json=body) as r:
@@ -154,8 +159,9 @@ def main() -> int:
     closed_days, source = load_closed_days(args.fixture)
     trip_date = args.trip_date or (jst_today() + timedelta(days=1)).isoformat()
     weekday = date.fromisoformat(trip_date).isoweekday()
-    stream = http_stream(base, timeout_s=DONE_LIMIT_S + 30)
-    print(f"대상 {base} · 여행 날짜 {trip_date}(ISO 요일 {weekday}) · 휴무 정보 {source} {len(closed_days)}곳 · Turnstile 우회 헤더 {'있음' if bypass_headers(base) else '없음'}")
+    headers = bypass_headers(base)
+    stream = http_stream(base, timeout_s=DONE_LIMIT_S + 30, client_headers=headers)
+    print(f"대상 {base} · 여행 날짜 {trip_date}(ISO 요일 {weekday}) · 휴무 정보 {source} {len(closed_days)}곳 · Turnstile 우회 헤더 {'있음' if headers else '없음'}")
 
     runs = [(i, s) for i, s in enumerate(SETS) for _ in range(RUNS_PER_SET)]
     results = []

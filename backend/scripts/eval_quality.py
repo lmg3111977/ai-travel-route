@@ -3,7 +3,7 @@
   가짜(기본, 네트워크 없음): python -X utf8 scripts/eval_quality.py
       → 프롬프트를 읽는 가짜 LLM + fixture 장소 36곳 + 가짜 구글. 흐름·검사 확인용(품질 수치는 대표성 없음)
   DB 장소(읽기만):            python -X utf8 scripts/eval_quality.py --db
-  실제 생성(유료, 민규 승인 후): python -X utf8 scripts/eval_quality.py --live --db --judge-live --max-calls 90
+  실제 생성(유료, 민규 승인 후): python -X utf8 scripts/eval_quality.py --live --db --live-embed --judge-live --max-calls 90
       → 생성 Claude(Haiku 5.5)·심사 Claude(기본 Opus 5.5). 구글은 늘 가짜(A-1). rec_log에 쓰지 않는다
   AI 없는 대체만:             python -X utf8 scripts/eval_quality.py --no-ai --out noai
   블라인드 비교 시트:          python -X utf8 scripts/eval_quality.py --blind eval_out/A.json eval_out/B.json
@@ -15,7 +15,7 @@
 AI 대체 비율 ≤10%, AI 소개 비율(대체 아닌 실행에서 발췌 있는 장소 중 basis=wikivoyage) ≥50% — 이 셋은 --no-ai면 건너뜀,
 덜 알려진 곳 비율 평균 high ≥ low(둘 중 하나가 없으면 판정 불가 = 실패).
 종료 코드 0 = 모두 통과, 1 = 검사 하나라도 미달·호출 상한에 멈춤·심사 못 한 사례 있음·결과에 금지 필드,
-2 = 설정 문제(DB 주소·키 없음, DB 연결 실패, --judge-live를 --live 없이 씀, 블라인드 두 파일의 사례가 다름).
+2 = 설정 문제(DB 주소·키 없음, DB 연결 실패, --judge-live를 --live 없이 씀, --live --db인데 --live-embed 없음, 블라인드 두 파일의 사례가 다름).
 LLM 심사(--judge 가짜 결정적 점수 / --judge-live 실제 Claude, --live와 함께만): AI 소개(basis=wikivoyage)마다 1~5점 —
 사실 주장 없음(A-5)·발췌와 어긋남 없음·자연스러운 한국어·note 반영(있을 때). 점수는 종료 코드에 넣지 않는다(품질 수치).
 호출 상한 --max-calls(기본 90)는 생성·심사 합계다. 생성은 사례마다 2회(재시도) 여유가 있을 때만 시작하고, 재시도가 많아
@@ -209,7 +209,13 @@ def build_context(*, live: bool, db: bool, no_ai: bool, max_calls: int, live_emb
     budget = Budget(max_calls)
     repo = MemoryRepo(inner_repo)
     # R1: 서버(main.py)와 같은 임베딩. DB 벡터는 voyage-4 공간이라 --db 실제 평가는 --live-embed와 함께 쓴다
-    embedder = embed.VoyageEmbedder(env_value("VOYAGE_API_KEY")) if live_embed else embed.FakeEmbedder()
+    if live_embed:
+        voyage_key = env_value("VOYAGE_API_KEY")
+        if not voyage_key:
+            raise ConfigError("VOYAGE_API_KEY가 필요합니다(환경변수 또는 backend/.env)")
+        embedder = embed.VoyageEmbedder(voyage_key)
+    else:
+        embedder = embed.FakeEmbedder()
     svc = pipeline.Services(repo=repo, llm=CountingLLM(inner_llm, budget), model=model,
                             status=FakeStatusChecker(), walker=routing.FakeWalkRouter(), llm_label=label,
                             embedder=embedder,
@@ -831,6 +837,8 @@ def _main(args) -> int:
         return run_blind(args)
     if args.judge_live and not args.live:
         raise ConfigError("--judge-live는 --live와 함께만 씁니다(가짜 소개를 유료로 심사하지 않게)")
+    if args.live and args.db and not args.live_embed:
+        raise ConfigError("--live --db는 --live-embed와 함께 씁니다(빠지면 DB의 voyage-4 벡터를 못 읽어 MMR이 꺼진 채 평가됨)")
     judge_key = env_value("ANTHROPIC_API_KEY") if args.judge_live else None
     if args.judge_live and not judge_key:
         raise ConfigError("ANTHROPIC_API_KEY가 필요합니다(환경변수 또는 backend/.env)")

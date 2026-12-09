@@ -364,6 +364,29 @@ def test_config_problems_exit_2(tmp_path, monkeypatch, capsys):
     assert not list(tmp_path.glob("*.json"))
 
 
+def test_live_db_without_live_embed_exits_2_before_any_call(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "x")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db.invalid/x")
+
+    def no_call(*a, **k):
+        raise AssertionError("설정 검사 전에 호출되면 안 됨")
+    monkeypatch.setattr(eq, "build_context", no_call)
+    monkeypatch.setattr(eq.llm, "AnthropicLLM", no_call)
+    monkeypatch.setattr(eq, "ReadOnlyDbRepository", no_call)
+    assert eq.main(["--live", "--db", "--out-dir", str(tmp_path)]) == 2  # MMR이 꺼진 채 유료 평가 금지
+    out = capsys.readouterr().out
+    assert "--live-embed" in out and "Traceback" not in out
+
+
+def test_live_embed_without_voyage_key_exits_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
+    monkeypatch.setattr(eq, "env_value", lambda name: None)  # backend/.env를 읽지 않게
+    monkeypatch.setattr(eq.embed, "VoyageEmbedder", lambda *a, **k: (_ for _ in ()).throw(AssertionError("호출 금지")))
+    assert eq.main(["--live-embed", "--out-dir", str(tmp_path)]) == 2
+    out = capsys.readouterr().out
+    assert "VOYAGE_API_KEY" in out and "Traceback" not in out
+
+
 def test_db_connection_failure_is_config_problem(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(eq, "env_value", lambda name: "postgresql://user:pw@db.invalid/x")
 
