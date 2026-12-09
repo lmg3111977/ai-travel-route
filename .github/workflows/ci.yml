@@ -4,6 +4,7 @@ name: CI
 
 on:
   push:
+    branches: [main] # 다른 브랜치는 PR에서만 돌린다(PR 브랜치 push가 두 번 돌지 않게)
   pull_request:
 
 permissions:
