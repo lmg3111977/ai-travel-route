@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CRASH_NOTICE, errorNotice, isOwnRejection, isOwnScriptError, noticeFor, relaxSuggestions, type RelaxForm } from "../src/notices";
 
 const form: RelaxForm = {
-  duration: "half", budget: "low", themes: ["cafe"], lesser_known: "high",
+  duration: "half", start_time: "10:00", budget: "low", themes: ["cafe"], lesser_known: "high",
 };
 
 describe("errorNotice", () => {
@@ -58,13 +58,20 @@ describe("relaxSuggestions", () => {
   });
 
   it("returns nothing when conditions are already the widest", () => {
-    expect(relaxSuggestions({ duration: "full", budget: "high", themes: ["sight", "food", "cafe"],
+    expect(relaxSuggestions({ duration: "full", start_time: "10:00", budget: "high", themes: ["sight", "food", "cafe"],
       lesser_known: "low" })).toEqual([]);
+  });
+
+  it("clamps the start time to the full-day limit when suggesting a full day", () => {
+    const late = relaxSuggestions({ duration: "half", start_time: "15:00", budget: "mid", themes: ["sight"], lesser_known: "mid" });
+    expect(late.find((x) => x.label.startsWith("하루 일정으로"))?.patch).toEqual({ duration: "full", start_time: "14:00" });
+    const early = relaxSuggestions({ ...form, start_time: "10:00" });
+    expect(early.find((x) => x.label.startsWith("하루 일정으로"))?.patch.start_time).toBe("10:00");
   });
 });
 
 describe("noticeFor", () => {
-  const widest: RelaxForm = { duration: "full", budget: "high", themes: ["sight", "food", "cafe"], lesser_known: "low" };
+  const widest: RelaxForm = { duration: "full", start_time: "10:00", budget: "high", themes: ["sight", "food", "cafe"], lesser_known: "low" };
 
   it("offers relax buttons when a condition can be widened", () => {
     const { notice, suggestions } = noticeFor({ code: "NOT_ENOUGH_CANDIDATES", hint: "후보 9곳" }, form);

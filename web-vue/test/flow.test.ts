@@ -3,6 +3,17 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mount, type VueWrapper } from "@vue/test-utils";
 import App from "../src/App.vue";
+import StaticMap from "../src/StaticMap.vue";
+
+// 상세 지도(Maps JS)는 가짜 렌더러로 바꾼다. 나머지 core 함수는 진짜를 쓴다.
+const maps = vi.hoisted(() => ({ onAuthFailure: undefined as (() => void) | undefined }));
+vi.mock("@ai-travel/core", async (orig) => ({
+  ...(await orig<typeof import("@ai-travel/core")>()),
+  createMapRenderer: vi.fn(async (_el: HTMLElement, opts: { onAuthFailure?: () => void }) => {
+    maps.onAuthFailure = opts.onAuthFailure;
+    return { addPlace() {}, removePlace() {}, showRoute() {}, focus() {}, resetView() {}, clear() {} };
+  }),
+}));
 
 const API = "http://api.test";
 const CITIES = [{
@@ -103,4 +114,24 @@ it.each([
   } finally {
     history.pushState({}, "", "/");
   }
+});
+
+it("상세 지도를 연 뒤 구글 인증 실패가 오면 정적 지도와 [상세 지도 보기]로 돌아가고 안내가 보인다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+  wrapper = mount(App, { attachTo: document.body });
+  const submit = wrapper.get('[data-testid="submit"]');
+  await vi.waitFor(() => expect(submit.attributes("disabled")).toBeUndefined());
+  await wrapper.get("form").trigger("submit");
+  await vi.waitFor(() => expect(wrapper!.find('[data-testid="result"]').exists()).toBe(true));
+
+  await wrapper.get('[data-testid="live-map"]').trigger("click");
+  await vi.waitFor(() => expect(maps.onAuthFailure).toBeDefined());
+  await vi.waitFor(() => expect(wrapper!.find('[data-testid="live-map"]').exists()).toBe(false)); // 상세 지도가 열림
+  expect(wrapper.findComponent(StaticMap).exists()).toBe(false);
+
+  maps.onAuthFailure!(); // 구글이 로드가 끝난 뒤 gm_authFailure를 알리는 경우
+  await vi.waitFor(() => expect(wrapper!.find('[data-testid="live-map"]').exists()).toBe(true));
+  expect(wrapper.findComponent(StaticMap).exists()).toBe(true);
+  expect(wrapper.get('[data-testid="map-note"]').text()).toBe("구글 지도 인증 실패(키·허용 주소 확인)");
 });

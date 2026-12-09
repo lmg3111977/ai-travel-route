@@ -87,7 +87,8 @@ async function loadMap() {
     renderer = await createMapRenderer(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: NAMBA,
       onMoved: (m) => { liveMoved.value = m; },
-      onAuthFailure: () => { authFailed = true; renderer = undefined; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
+      // 로드가 끝난 뒤에 와도 정적 지도로 돌아가게 liveMap도 끈다
+      onAuthFailure: () => { authFailed = true; renderer = undefined; liveMap.value = false; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
     if (authFailed) renderer = undefined; // 로드 중에 인증 실패가 먼저 온 경우
     else mapNote.value = "";

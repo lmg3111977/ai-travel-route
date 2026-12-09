@@ -1,3 +1,4 @@
+import { clampStartTime } from "./conditions";
 import type { CapKind, ErrorCode, RouteRequest, Theme } from "./contract";
 
 /** 오류·거절 안내 화면(S5). limit = 한도 초과(429), bot = Turnstile 실패(403), relax = 조건 완화 제안, retry = 다시 시도. */
@@ -30,7 +31,7 @@ export function errorNotice(code: ErrorCode, hint = "", cap?: CapKind | null): N
   return { ...base, detail: hint || base.detail };
 }
 
-export type RelaxForm = Pick<Required<RouteRequest>, "duration" | "budget" | "themes" | "lesser_known">;
+export type RelaxForm = Pick<Required<RouteRequest>, "duration" | "start_time" | "budget" | "themes" | "lesser_known">;
 export interface RelaxSuggestion {
   label: string;
   patch: Partial<RelaxForm>;
@@ -48,7 +49,10 @@ export function relaxSuggestions(f: RelaxForm): RelaxSuggestion[] {
     out.push({ label: "덜 알려진 곳 비율 낮추기", patch: { lesser_known: f.lesser_known === "high" ? "mid" : "low" } });
   }
   if (f.budget !== "high") out.push({ label: "예산 넉넉히", patch: { budget: f.budget === "low" ? "mid" : "high" } });
-  if (f.duration === "half") out.push({ label: "하루 일정으로(더 넓은 범위에서 찾기)", patch: { duration: "full" } });
+  // 하루 일정은 출발 시각 상한이 더 이르다(D-043): 바로 제출할 수 있게 같이 맞춘다
+  if (f.duration === "half") {
+    out.push({ label: "하루 일정으로(더 넓은 범위에서 찾기)", patch: { duration: "full", start_time: clampStartTime(f.start_time, "full") } });
+  }
   return out;
 }
 
