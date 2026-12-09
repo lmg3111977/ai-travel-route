@@ -72,9 +72,11 @@ def long_walk_ok(a: tuple, b: tuple, stations) -> bool:
 
 def check_run(events: list[dict], start: dict, closed_days: dict[str, tuple | None], weekday: int,
               stations=()) -> dict:
-    """한 실행의 검사 결과. closed_days: 장소 id → 휴무 요일(ISO) 또는 None(모름). stations: 서버와 같은 역 데이터."""
+    """한 실행의 검사 결과. closed_days: 장소 id → 휴무 요일(ISO) 또는 None(모름). stations: 서버와 같은 역 데이터.
+    start: 출발점 기본값. P4부터 서버가 출발점을 고르므로 route 이벤트에 start가 있으면 그 좌표를 쓴다."""
     types = [e["type"] for e in events]
     route = next((e for e in events if e["type"] == "route"), None)
+    start = (route or {}).get("start") or start
     pos = {"start": (start["lat"], start["lng"])} | {e["id"]: (e["lat"], e["lng"]) for e in events if e["type"] == "place"}
     order = route["order"] if route else []
     unknown = [pid for pid in order if pid not in closed_days]

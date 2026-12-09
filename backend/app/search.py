@@ -7,9 +7,10 @@
 - 같은 값이면 먼저 나온 묶음(축소 목록 순서 기준)을 고른다 → 같은 입력이면 같은 답.
 - P2 한 번 이동 상한: 이동 분표에서 상한을 넘는 구간은 무한대(routing.cost_table) → 그 구간을 잇지 않는다.
   상한 안 루트가 하나도 없으면 값이 -무한대(feasible로 확인).
+- P4 꼭 갈 곳(must_ids, D-065): 점수와 상관없이 축소 목록 맨 앞에 넣고, 고르는 묶음은 꼭 갈 곳을 모두 포함해야 한다.
 """
 import math
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 # P1d(2026-12-09, 실제 Haiku 40사례 점수로 격자 재탐색): 0.5·0.1은 모든 사례가 최대 장소 수(총 이동 66.6분).
 # 0.3·0.2 → 하루 5·6·7곳이 13·8·5사례로 갈리고 총 이동 42.6분·테마 충족 0.99(점수 7인 곳 ≈ 이동 10분 값)
@@ -35,17 +36,19 @@ def objective(order: Sequence[str], scores: Scores, minutes: Minutes, alpha: flo
     return cover + alpha * sum(fit(scores[i]) for i in order) - lam * travel
 
 
-def shortlist(ids: Sequence[str], scores: Scores, top_n: int = TOP_N, alpha: float = ALPHA) -> list[str]:
-    """테마마다 최고 점수 곳을 먼저 넣고, 나머지는 (최고 점수 + α·적합도) 순으로 채운다. 원래 순서가 같은 값의 순위를 정한다."""
+def shortlist(ids: Sequence[str], scores: Scores, top_n: int = TOP_N, alpha: float = ALPHA,
+              must_ids: Collection[str] = ()) -> list[str]:
+    """꼭 갈 곳(must_ids, 점수 무관)과 테마마다 최고 점수 곳을 먼저 넣고, 나머지는 (최고 점수 + α·적합도) 순으로 채운다.
+    원래 순서가 같은 값의 순위를 정한다."""
     rank = {i: n for n, i in enumerate(ids)}
     themes = sorted({t for i in ids for t in scores[i]})
-    keep: list[str] = []
+    keep: list[str] = [i for i in ids if i in must_ids]
     for t in themes:
         best = max(ids, key=lambda i: (scores[i].get(t, 0.0), -rank[i]))
         if best not in keep:
             keep.append(best)
     rest = sorted((i for i in ids if i not in keep), key=lambda i: (-(1 + alpha) * fit(scores[i]), rank[i]))
-    return (keep + rest)[:top_n]
+    return (keep + rest)[:max(top_n, len(must_ids))]
 
 
 def feasible(value: float) -> bool:
@@ -53,11 +56,14 @@ def feasible(value: float) -> bool:
 
 
 def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range: tuple[int, int],
-               alpha: float = ALPHA, lam: float = LAMBDA, top_n: int = TOP_N) -> tuple[float, list[str]]:
-    """(목적식 값, 방문 순서). 후보가 최소 개수보다 적으면 있는 곳을 모두 쓴다. 상한 안 루트가 없으면 (-무한대, [])."""
-    nodes = shortlist(ids, scores, top_n, alpha)
+               alpha: float = ALPHA, lam: float = LAMBDA, top_n: int = TOP_N,
+               must_ids: Collection[str] = ()) -> tuple[float, list[str]]:
+    """(목적식 값, 방문 순서). 후보가 최소 개수보다 적으면 있는 곳을 모두 쓴다. 상한 안 루트가 없으면 (-무한대, []).
+    must_ids(P4): 고르는 묶음이 그 장소를 모두 포함해야 한다(ids에 없는 id는 무시)."""
+    nodes = shortlist(ids, scores, top_n, alpha, must_ids)
     n = len(nodes)
-    lo, hi = min(k_range[0], n), min(k_range[1], n)
+    must_mask = sum(1 << j for j, i in enumerate(nodes) if i in must_ids)
+    lo, hi = min(k_range[0], n), min(max(k_range[1], must_mask.bit_count()), n)
     themes = sorted({t for i in nodes for t in scores[i]})
     sv = [[scores[i].get(t, 0.0) for t in themes] for i in nodes]
     fits = [fit(scores[i]) for i in nodes]
@@ -73,6 +79,8 @@ def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range:
     for size in range(1, hi + 1):
         if size >= lo:
             for mask in layer:
+                if mask & must_mask != must_mask:
+                    continue
                 end, (travel, _) = min(dp[mask].items(), key=lambda kv: (kv[1][0], kv[0]))
                 v = sum(cover[mask]) + alpha * fsum[mask] - lam * travel
                 if best is None or v > best[0] + 1e-9:

@@ -102,7 +102,9 @@ def test_no_vectors_without_note_keeps_old_seed_candidates():
     svc = svc_with(repo=NoVectors(FIXTURE))
     finish(run(req(seed=11), svc), svc)
     repo = FixtureRepository(FIXTURE)
-    pool = recommend.filter_places(repo.places("osaka"), req(seed=11), repo.cities()[0])
+    code = svc.repo.rec_logs[-1]["result"]["limits"]["start_point"]  # P4: 서버가 고른 출발점
+    start = recommend.start_point(code, repo.cities()[0]).point
+    pool = recommend.filter_places(repo.places("osaka"), req(seed=11), start)
     old = recommend.select_candidates(pool, req(seed=11), random.Random(11))
     assert svc.repo.rec_logs[-1]["candidate_ids"] == [r.id for r in old]
 

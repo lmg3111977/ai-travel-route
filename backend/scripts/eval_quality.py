@@ -47,14 +47,15 @@ BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app import db, embed, llm, pipeline, recommend, routing  # noqa: E402
+from app import db, embed, llm, note_parser, pipeline, recommend, routing  # noqa: E402
 from app.contract import RouteRequest, jst_today  # noqa: E402
 from app.repo import FIXTURE_PATH, CityInfo, DbRepository, FixtureRepository, PlaceRow  # noqa: E402
 from measure_jaccard import env_value, jaccard  # noqa: E402
 
 CASES_FILE = BACKEND / "tests" / "fixtures" / "eval_cases.json"
 OUT_DIR = BACKEND / "eval_out"
-CASE_DEFAULTS = {"start_point": "namba", "companion": "solo"}  # 사례의 start_time은 P1c 뒤 무시됨(옛 결과와 사례 키를 맞추려고 남김)
+# 사례의 start_time(P1c)·start_point(P4: 출발점은 서버가 고름)는 요청에서 무시됨(옛 결과와 사례 키를 맞추려고 남김)
+CASE_DEFAULTS = {"companion": "solo"}
 DEFAULT_WEEKDAY = 4
 CALLS_PER_RUN = 2           # 생성 1회 + 재시도 1회(파이프라인 정본 4번)
 SAME_MAX, DIFF_MAX = 0.5, 0.3
@@ -298,10 +299,19 @@ def less_walking_of(run: CaseRun) -> bool:
     return ((run.rec.get("result") or {}).get("limits") or {}).get("less_walking", run.req.less_walking)
 
 
+def start_code(run: CaseRun) -> str:
+    """P4: 그 실행이 고른 출발점 코드(result.limits.start_point, 없으면 난바)."""
+    return ((run.rec.get("result") or {}).get("limits") or {}).get("start_point") or "namba"
+
+
+def start_of(run: CaseRun, city: CityInfo) -> dict:
+    return recommend.start_point(start_code(run), city).point
+
+
 def leg_estimates(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, stations) -> list:
     """고른 순서의 구간 수단(추정, 구글 도보로 바꾸기 전) — 파이프라인과 같은 걷기 설정."""
     order = list((run.rec["result"] or {}).get("order") or [])
-    s = city.start_points[run.req.start_point]
+    s = start_of(run, city)
     pts = {"start": (s["lat"], s["lng"])} | {p: (places[p].lat, places[p].lng) for p in order if p in places}
     ch = routing.choice_table(pts, stations, *routing.walking(less_walking_of(run)))
     seq = ["start", *order]
@@ -341,7 +351,7 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, statio
             c["duplicate"].append(f"{name}에 중복")
 
     weekday, max_band = req.trip_date.isoweekday(), recommend.MAX_BAND[req.budget]
-    start = city.start_points[req.start_point]
+    start = start_of(run, city)
     limits = result.get("limits") or {}
     radius = limits["radius_m"] if limits else recommend.radius_of(req)
     for pid in order:
@@ -437,7 +447,7 @@ def route_metrics(run: CaseRun, places: dict, city) -> dict | None:
     order = list((run.rec.get("result") or {}).get("order") or [])
     if run.rec["status"] != "done" or route is None or not order or any(p not in places for p in order):
         return None
-    s = city.start_points[run.req.start_point]
+    s = start_of(run, city)
     start = (s["lat"], s["lng"])
     pos = {p: (places[p].lat, places[p].lng) for p in order}
     line = [start, *(pos[p] for p in order)]
@@ -769,6 +779,7 @@ def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Bu
         result = r.rec["result"] or {}
         cases.append({
             "name": r.case["name"], "group": r.case.get("group"), "conditions": r.rec["conditions"],
+            "start_point": start_code(r),  # P4: 서버가 고른 출발점 코드
             "weekday": r.req.trip_date.isoweekday(), "seed": r.rec["seed"], "has_note": r.req.note is not None,
             "status": r.rec["status"], "error_code": r.rec["meta"].get("error_code"),
             "fallback_reason": r.rec["fallback_reason"], "candidate_ids": r.rec["candidate_ids"],
@@ -802,7 +813,7 @@ def out_path(args, suffix: str, default_stem: str) -> Path:
 # ── 블라인드 비교 ────────────────────────────────────────────
 
 THEME_KO = recommend.THEME_KO
-COND_KO = {"half": "반나절", "full": "하루", "namba": "난바", "umeda": "우메다", "low": "낮음", "mid": "보통",
+COND_KO = {"half": "반나절", "full": "하루", "low": "낮음", "mid": "보통",
            "high": "높음", "solo": "혼자", "friends": "친구", "couple": "연인", "family": "가족",
            None: "동행 미지정"}
 WEEKDAY_KO = "월화수목금토일"
@@ -824,7 +835,8 @@ def blind_sheet(a: dict, b: dict, label_a: str, label_b: str, places: dict[str, 
         rng.shuffle(pair)
         key[ca["name"]] = {"1": pair[0][0], "2": pair[1][0]}
         c = ca["conditions"]
-        cond = (f"{COND_KO[c['duration']]} · {COND_KO[c['start_point']]} 출발 · "
+        start = note_parser.AREA_NAME_KO.get(ca.get("start_point") or c.get("start_point"), "?")  # 옛 결과는 conditions에
+        cond = (f"{COND_KO[c['duration']]} · {start} 출발 · "
                 f"{WEEKDAY_KO[ca['weekday'] - 1]}요일 · 예산 {COND_KO[c['budget']]} · {COND_KO[c['companion']]} · "
                 f"테마 {', '.join(THEME_KO[t] for t in c['themes'])} · 덜 알려진 곳 {COND_KO[c['lesser_known']]}")
         lines += [f"## {ca['name']}", "", f"조건: {cond}", ""]

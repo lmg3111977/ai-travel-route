@@ -35,6 +35,7 @@ def new_rec_id() -> str:
 # 장소 id(migrations/0001_baseline.sql place.id CHECK 'pl\_%'): 적재 스크립트는 pl_<출처>_<sha1 16자>, fixture는 pl_fx_NN
 PlaceId = Annotated[str, StringConstraints(pattern=r"^pl_[A-Za-z0-9_]{1,60}$")]
 EXCLUDE_MAX = 40  # R2: 브라우저가 모아 보내는 "이미 본 장소" 상한
+MUST_VISIT_MAX = 3  # P4: 꼭 갈 곳 상한(요청 id + 입력 문장 이름 합계)
 
 
 def _dedupe(v: list[str]) -> list[str]:
@@ -59,11 +60,12 @@ def clean_note(v: str | None) -> str | None:
 
 class RouteRequest(BaseModel):
     # 모르는 필드는 버린다(pydantic 기본 ignore). P1c(D-071 ⑩)로 없앤 start_time을 보내던 옛 화면은 이미 사라졌다
-    # (디자인 쪽 배포 e4bb0059 뒤). start_time이 와도 이 기본 동작으로 무시된다
+    # (디자인 쪽 배포 e4bb0059 뒤). start_time이 와도 이 기본 동작으로 무시된다.
+    # P4(D-071 ④): start_point(난바·우메다 선택)를 없앴다 — 출발점은 서버가 문장·조건으로 고른다(RouteEvent.start).
+    # 배포된 옛 화면이 start_point를 계속 보내도 같은 기본 동작으로 무시된다(한 배포 동안)
     city: Literal["osaka"] = "osaka"
     trip_date: date = Field(default_factory=lambda: jst_today() + timedelta(days=1))
     duration: Literal["half", "full"]
-    start_point: Literal["namba", "umeda"]
     budget: Literal["low", "mid", "high"]
     # 메인페이지(D-055): 입력 문장이 있고 동행을 기본값 그대로 두면 화면이 비워 보낸다. 비면 프롬프트 조건에서 뺀다(문장의 선호를 따름)
     companion: Literal["solo", "friends", "couple", "family"] | None = None
@@ -80,6 +82,9 @@ class RouteRequest(BaseModel):
     base_city: Literal["auto", "osaka"] = "auto"
     range: Literal["near", "city", "far"] = "city"  # 한 동네 위주 · 시내 곳곳 · 멀어도 괜찮아요
     less_walking: bool = False
+    # P4(D-065): 꼭 갈 곳(우리 장소 id, 장소 검색 /api/places/search로 고름). 필터·이동 상한·방문 수와 상관없이 루트에 넣는다.
+    # 입력 문장의 꼭 갈 곳 이름과 합쳐 최대 MUST_VISIT_MAX곳(중복은 서버가 합침)
+    must_visit: list[PlaceId] = Field(default_factory=list, max_length=MUST_VISIT_MAX)
 
     _clean_note = field_validator("note")(clean_note)
 
@@ -92,6 +97,7 @@ class RouteRequest(BaseModel):
         return v
 
     _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
+    _dedupe_must = field_validator("must_visit")(_dedupe)
 
     @field_validator("themes")
     @classmethod
@@ -169,10 +175,20 @@ class Leg(BaseModel):
     maps_url: str | None = None
 
 
+class StartPoint(BaseModel):
+    """P4: 서버가 고른 출발점(구간 'start'의 위치). code = 지명 코드(note_parser.AREAS, 예: namba·umeda·shinsaibashi).
+    좌표는 도시 출발 지점(city.start_points)이나 역·공개 지도 기준 대표 좌표(구글 값 아님)."""
+    code: str
+    name_ko: str
+    lat: float
+    lng: float
+
+
 class RouteEvent(BaseModel):
     type: Literal["route"] = "route"
     order: list[str]
     legs: list[Leg]  # P1c(D-071 ⑩): 시각 없는 순서표 — timeline(도착·출발 시각) 삭제
+    start: StartPoint | None = None  # P4: 출발 핀 'S'·출발지 이름용(옛 화면은 무시)
 
 
 class Attribution(BaseModel):
@@ -189,6 +205,12 @@ class IntroEvent(BaseModel):
     attribution: Attribution | None = None
 
 
+class MustVisitClosed(BaseModel):
+    id: str
+    name_ko: str
+    weekday: int  # ISO 1=월~7=일(여행 날짜의 요일)
+
+
 class DoneEvent(BaseModel):
     type: Literal["done"] = "done"
     rec_id: str
@@ -199,6 +221,11 @@ class DoneEvent(BaseModel):
     # P2: 후보가 모자라 푼 조건(푼 순서). radius = 반경을 넓힘 · leg_cap = 한 번 이동 상한을 늘림 · count = 장소 수를 줄임.
     # 안내 문구는 화면이 코드로 정한다. 풀지 않았으면 빈 목록
     relaxed: list[Literal["radius", "leg_cap", "count"]] = []
+    # P4(D-065): 꼭 갈 곳 안내(안내 문구는 화면이 코드로 정한다, 없으면 빈 목록).
+    # must_visit_closed = 여행 날짜 요일에 쉬는 꼭 갈 곳(빼지 않고 루트에 넣은 채 사실만 알림).
+    # must_visit_unmatched = 찾지 못한 꼭 갈 곳(요청 id가 없거나 비활성이면 그 id, 입력 문장의 이름이 우리 장소와 안 맞으면 그 이름)
+    must_visit_closed: list[MustVisitClosed] = []
+    must_visit_unmatched: list[str] = []
 
 
 class ErrorEvent(BaseModel):
@@ -289,6 +316,18 @@ class FeedbackRequest(BaseModel):
             if len(self.note) > REPORT_NOTE_MAX:
                 raise ValueError(f"report note must be at most {REPORT_NOTE_MAX} characters")
         return self
+
+
+PLACE_QUERY_MAX = 50  # P4 장소 검색 글자 수 상한
+
+
+class PlaceSearchItem(BaseModel):
+    """P4 GET /api/places/search 항목(꼭 갈 곳 고르기). 우리 장소만 찾는다(구글 호출 없음)."""
+    id: str
+    name_ko: str
+    name_local: str
+    theme: Theme
+    area: str | None = None
 
 
 class ReplaceResponse(BaseModel):

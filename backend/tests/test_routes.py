@@ -74,7 +74,8 @@ def test_stream_runs_real_pipeline_in_order(client, svc):
     assert names.count("place") >= 5
     rec_id = events[0][1]["rec_id"]
     assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False, "note_unused": False,
-                              "relaxed": []}  # P2: 완화 없으면 빈 목록
+                              "relaxed": [], "must_visit_closed": [],
+                              "must_visit_unmatched": []}  # P2: 완화 없으면 빈 목록, P4: 꼭 갈 곳 안내 없음
     assert svc.repo.rec_logs[-1]["id"] == rec_id
 
 
@@ -291,3 +292,53 @@ def test_unknown_range_is_422_naming_screen_field(client):
 def test_done_carries_relaxed_list(client):
     events = parse_sse(client.post("/api/routes", json={**BODY, "range": "near", "less_walking": True}).text)
     assert events[-1][0] == "done" and isinstance(events[-1][1]["relaxed"], list)
+
+
+# --- P4 옛 프론트 호환·꼭 갈 곳 검사·장소 검색 ---
+
+def test_old_front_start_point_is_ignored_and_route_has_start(client):
+    for sp in ("namba", "umeda"):
+        events = parse_sse(client.post("/api/routes", json={**BODY, "start_point": sp}).text)
+        assert events[-1][0] == "done"
+        (route,) = [d for e, d in events if e == "route"]
+        assert set(route["start"]) == {"code", "name_ko", "lat", "lng"}
+
+
+def test_must_visit_over_three_is_422_naming_screen_field(client):
+    r = client.post("/api/routes", json={**BODY, "must_visit": ["pl_fx_01", "pl_fx_02", "pl_fx_03", "pl_fx_04"]})
+    assert r.status_code == 422 and "꼭 갈 곳" in r.json()["hint"]
+
+
+def test_places_search_matches_name_and_area_without_google(client):
+    use_guard()
+    try:
+        r = client.get("/api/places/search", params={"q": "오사카성"})
+        assert r.status_code == 200
+        items = r.json()
+        assert items[0] == {"id": "pl_fx_01", "name_ko": "오사카성", "name_local": "大阪城", "theme": "sight",
+                            "area": "주오구"}
+        assert [i["id"] for i in client.get("/api/places/search", params={"q": "梅田"}).json()][:1] == ["pl_fx_06"]
+        assert len(client.get("/api/places/search", params={"q": "카페", "limit": 3}).json()) == 3
+        assert client.get("/api/places/search", params={"q": "없는곳이름"}).json() == []
+    finally:
+        main.app.dependency_overrides.pop(main.get_guard, None)
+
+
+@pytest.mark.parametrize("params", [{"q": ""}, {"q": "가" * 51}, {"q": "a", "city": "tokyo"},
+                                    {"q": "a", "limit": 11}, {"q": "a", "limit": 0}, {}])
+def test_places_search_bad_params_are_422(client, params):
+    use_guard()
+    try:
+        assert client.get("/api/places/search", params=params).status_code == 422
+    finally:
+        main.app.dependency_overrides.pop(main.get_guard, None)
+
+
+def test_places_search_is_rate_limited_per_ip(client):
+    use_guard(search_ip_cap=2)
+    try:
+        codes = [client.get("/api/places/search", params={"q": "카페"}).status_code for _ in range(3)]
+        assert codes == [200, 200, 429]
+        assert client.get("/api/places/search", params={"q": "카페"}).json()["code"] == "RATE_LIMITED"
+    finally:
+        main.app.dependency_overrides.pop(main.get_guard, None)

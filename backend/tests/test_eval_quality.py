@@ -41,7 +41,6 @@ def test_cases_are_40_valid_and_varied():
     reqs = [eq.make_request(c) for c in cases]
     assert all(isinstance(r, RouteRequest) and r.seed is not None for r in reqs)
     assert {r.duration for r in reqs} == {"half", "full"}
-    assert {r.start_point for r in reqs} == {"namba", "umeda"}
     assert {r.budget for r in reqs} == {"low", "mid", "high"}
     assert {r.companion for r in reqs} == {"solo", "friends", "couple", "family", None}
     assert all(r.note for r in reqs if r.companion is None)  # 동행을 비워 보내는 건 입력 문장이 있을 때(메인페이지)
@@ -494,7 +493,7 @@ def _square_route_run(order_coords, themes_of_places, leg_minutes):
             for a, b, m in zip(seq, seq[1:], leg_minutes)]
     run = eq.CaseRun(case=case, req=req, events=[RouteEvent(order=ids, legs=legs)],
                      rec={"status": "done", "result": {"order": ids}})
-    city = SimpleNamespace(start_points={req.start_point: {"lat": 34.00, "lng": 135.00}})
+    city = SimpleNamespace(start_points={"namba": {"lat": 34.00, "lng": 135.00}})  # P4: limits 없는 rec은 난바
     return run, places, city
 
 

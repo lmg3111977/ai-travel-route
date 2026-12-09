@@ -105,7 +105,7 @@ def test_replace_old_rec_without_scores_picks_least_travel(client, svc):
     kept = [i for i in rec["result"]["order"] if i != old]
     rows = {r.id: r for r in svc.repo.places("osaka")}
     city = next(c for c in svc.repo.cities() if c.code == "osaka")
-    start = city.start_points[rec["conditions"]["start_point"]]
+    start = city.start_points["namba"]  # P4 전 rec: limits·conditions에 출발점이 없으면 난바
     spares = same_theme_spares(rec, themes, old, svc.repo)
     pts = {"start": (start["lat"], start["lng"])} | {i: (rows[i].lat, rows[i].lng) for i in [*kept, *spares]}
     m = routing.minutes_table(pts, svc.repo.stations("osaka"))
@@ -259,3 +259,13 @@ def test_replace_with_every_candidate_over_cap_is_409(client, svc):
     rec["result"]["limits"]["leg_cap"] = 0  # 어느 후보로 바꿔도 상한을 넘게
     r = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
     assert r.status_code == 409 and r.json()["code"] == "NOT_ENOUGH_CANDIDATES"
+
+
+def test_replace_uses_the_start_point_chosen_at_recommend_time(client, svc):
+    """P4: 바꾸기는 추천 때 고른 출발점(limits.start_point)을 그대로 쓰고 route.start로 보낸다."""
+    events = parse_sse(client.post("/api/routes", json={**BODY, "seed": SEED, "note": "우메다역에서 출발"}).text)
+    (route,) = [d for e, d in events if e == "route"]
+    rec = svc.repo.rec_logs[-1]
+    assert route["start"]["code"] == rec["result"]["limits"]["start_point"] == "umeda"
+    out = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0])).json()
+    assert out["route"]["start"] == route["start"]

@@ -63,7 +63,7 @@ def test_no_note_keeps_previous_prompts_exactly():
                 '"companion": "solo", "themes": ["sight"], "lesser_known": "mid"}\n'
                 "점수: 후보 1곳 전부 · 소개: 점수 상위 1곳\n"
                 "후보 1곳:\n" + json.dumps(CANDS[0].model_dump(exclude_none=True), ensure_ascii=False))
-    assert llm.build_user_prompt(CANDS, r) == expected
+    assert llm.build_user_prompt(CANDS, r, "namba") == expected  # P4: 출발점은 서버가 고른 코드
     assert llm.system_prompt(r) == llm.SYSTEM_PROMPT
     assert "user_note" not in llm.SYSTEM_PROMPT
 
@@ -208,6 +208,6 @@ def test_companion_missing_or_null_is_none():
 def test_prompt_without_companion_drops_only_that_key():
     base = {k: v for k, v in VALID.items() if k != "companion"}
     r = RouteRequest(**base, note="가족과 천천히")
-    first = llm.build_user_prompt(CANDS, r).splitlines()[0]
+    first = llm.build_user_prompt(CANDS, r, "namba").splitlines()[0]
     assert first == ('조건: {"duration": "full", "start_point": "namba", "budget": "mid", '
                      '"themes": ["sight"], "lesser_known": "mid"}')
