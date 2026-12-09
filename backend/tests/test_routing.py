@@ -230,17 +230,29 @@ def test_short_leg_takes_transit_when_clearly_faster():
     assert leg.mode == "transit_est" and leg.minutes == via(0, 1000, 0) and not walker.calls
 
 
-def test_tie_prefers_fewer_transfers_then_less_walking():
+def test_tie_prefers_fewer_transfers_then_faster_transit():
     walk = routing.walk_minutes(1100)  # 18분
     unknown = choice(1100, [], ["X線"])  # 전철 17분(노선 모름 +3) — 2분 안이라 환승 적은 도보
     assert unknown.mode == "walk" and unknown.minutes == walk
     same = choice(1100, ["X線"], ["X線"])  # 전철 14분 — 2분 넘게 빠름
     assert same.mode == "transit_est" and same.minutes == via(400, 700, 0)
-    # 환승 수가 같으면(둘 다 0) 덜 걷는 쪽: 차이 2분 안의 같은 노선 전철
+    # 환승 수가 같으면(둘 다 0) 전철이 느리지 않을 때 전철: 차이 2분 안의 같은 노선 전철(13분 ≤ 도보 15분)
     close = routing.leg_choice(900, near((station("a", 0, lines=["X線"]), 200)),
                                near((station("b", 500, lines=["X線"]), 200)))
     assert abs(routing.walk_minutes(900) - via(400, 500, 0)) <= routing.TIE_MIN
     assert close.mode == "transit_est" and close.minutes == via(400, 500, 0)
+
+
+@pytest.mark.parametrize("station_walk_m, mode", [(300, "walk"), (200, "walk"), (150, "transit_est"), (100, "transit_est")])
+def test_tie_takes_transit_only_when_not_slower_than_walking(station_walk_m, mode):
+    """동률 규칙 수정(민규 2026-12-09): 환승 수가 같아도 전철은 실제 분이 도보 이하일 때만 — 500m에서 1~2분 느린 전철 없음."""
+    walk = routing.walk_minutes(500)  # 9분
+    t = via(station_walk_m, 500, 0)   # 300m→11분·200m→10분(느림), 150m→9분(같음)·100m→8분(빠름)
+    assert abs(walk - t) <= routing.TIE_MIN and (t > walk) == (mode == "walk")
+    lines = ["X線"]
+    c = routing.leg_choice(500, near((station("a", 0, lines=lines), station_walk_m / 2)),
+                           near((station("b", 500, lines=lines), station_walk_m / 2)))
+    assert c.mode == mode and c.minutes == (walk if mode == "walk" else t)
 
 
 def test_tie_cost_is_the_chosen_modes_cost():

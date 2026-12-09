@@ -9,7 +9,7 @@
   옛 식 10분 + 직선×1.3 ÷ 500m/분. 어느 쪽이든 "추정"(estimated) + 구글 지도 대중교통 링크.
   (구글 Routes TRANSIT은 일본에서 경로를 주지 않아(2026-12-07 시험 1회, 빈 응답) 추정으로 둔다.)
 - 수단(P3): 구간마다 비용 = min(도보 분 × 걷기 가중치, 전철 추정 분). 환승 벌점은 R5 환승 가산(6·3분)이 맡는다.
-  두 비용 차이가 TIE_MIN 안이면 환승 적은 쪽(도보 0), 같으면 덜 걷는 쪽. 비용은 고른 수단의 비용이고, 탐색
+  두 비용 차이가 TIE_MIN 안이면 환승 적은 쪽(도보 0), 같으면 전철이 도보보다 느리지 않을 때만 전철(민규 2026-12-09). 비용은 고른 수단의 비용이고, 탐색
   (minutes_table)과 구간(plan)이 같은 선택을 쓴다. 전철 추정은 역 경유(R5)가 되면 거리와 상관없이 비교하고, 안 되면
   1.2km 초과에서만 옛 식과 비교한다(1.2km 이하는 도보). 도보로 고른 구간만 구글 도보로 바꾼다(D-071 ⑧). 버스 제외, 택시 없음.
 - 구글 경로 결과는 응답에만 싣고 저장하지 않는다(D-025, rec_log에 넣지 않음).
@@ -43,7 +43,7 @@ RAIL_DETOUR = 1.2       # 직선 → 선로 길이
 TRANSFER_MIN = 6        # 두 역 노선이 다를 때 환승 1회(갈아타기 걷기 + 대기)
 UNKNOWN_TRANSFER_MIN = 3  # 어느 한쪽 노선을 모를 때(환승 확률 절반으로 봄)
 WALK_WEIGHT = 1.0   # [제안] P3 걷기 가중치 기본값. P2 '걷기 적게'가 키운다(도보 비용 = 도보 분 × 가중치)
-TIE_MIN = 2         # [제안] 두 수단 비용 차이가 이 분 안이면 환승 적고 덜 걷는 쪽(계획 '2~3분'의 아래쪽)
+TIE_MIN = 2         # [제안] 두 수단 비용 차이가 이 분 안이면 환승 적은 쪽, 같으면 느리지 않은 전철(계획 '2~3분'의 아래쪽)
 MAX_WALK_CALLS = 7     # 장소 최대 7곳 = 구간 최대 7개
 WALK_TIMEOUT_S = 5.0
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
@@ -212,7 +212,7 @@ class LegChoice:
 
 
 def leg_choice(d: float, near_a: Near, near_b: Near, walk_weight: float = WALK_WEIGHT) -> LegChoice:
-    """P3: 도보 분 × 가중치와 전철 추정 분 중 작은 쪽. 차이가 TIE_MIN 안이면 환승 적은 쪽, 같으면 덜 걷는 쪽."""
+    """P3: 도보 분 × 가중치와 전철 추정 분 중 작은 쪽. 차이가 TIE_MIN 안이면 환승 적은 쪽, 같으면 전철이 느리지 않을 때만 전철."""
     walk = walk_minutes(d)
     t = via_stations(near_a, near_b)
     if t is None:
@@ -221,7 +221,8 @@ def leg_choice(d: float, near_a: Near, near_b: Near, walk_weight: float = WALK_W
         t = Transit(estimate_minutes(d), 0.5, 0.0)  # 옛 식: 노선을 모름
     w_cost = walk * walk_weight
     if abs(w_cost - t.minutes) <= TIE_MIN:
-        take_walk = (0.0, d) <= (t.transfers, t.walk_m)
+        # 환승 적은 쪽(도보 0). 환승 수가 같으면 전철은 실제 분이 도보 이하일 때만(민규 2026-12-09: 느린 전철 없음)
+        take_walk = t.transfers > 0 or t.minutes > walk
     else:
         take_walk = w_cost < t.minutes
     return LegChoice("walk", walk, w_cost) if take_walk else LegChoice("transit_est", t.minutes, float(t.minutes))
