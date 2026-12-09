@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
   addSeen, applyReplace, clampStartTime, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
@@ -46,7 +46,7 @@ const form = ref<ConditionValues>({
   budget: "mid", companion: null, themes: ["sight", "food"], lesser_known: "mid", note: "",
 });
 const chosen = ref<string[]>([]); // 사용자가 고른 조건 줄(없으면 "· 기본")
-const submitting = ref(false); // [루트 만들기]·[다시 추천]·[다시 시도] 뒤 숨은 사람 확인 중(D-054 ⑯, D-064 ⑤)
+const submitting = ref(false); // [루트 만들기]·[다시 추천]·[다시 시도] 뒤 숨은 사람 확인 중(D-054 ⑯, D-066 ⑤)
 const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 실패(그 화면에 남아 주 버튼 위에 안내)
 // 메인·대기·결과 화면은 한 번에 하나만 보이므로 확인 상자도 하나만 있다(같은 ref)
 const checkBox = ref<InstanceType<typeof TurnstileBox>>();
@@ -111,6 +111,7 @@ function closePrompt() {
   clearTimeout(promptTimer);
   prompt.value = null;
 }
+onBeforeUnmount(() => clearTimeout(promptTimer)); // 화면이 내려간 뒤 타이머가 남아 저장값을 쓰지 않게(테스트에서 앞 화면의 타이머가 뒤 테스트를 깨뜨렸음)
 // 결과가 다 그려지고 몇 초 뒤에 묻는다. 그 전에 결과 화면을 떠나면(다시 추천·조건 바꾸기) 묻지 않고 다음 결과로 미룬다
 watch(showMap, (on) => {
   closePrompt();
@@ -226,10 +227,11 @@ function fillExample() {
   screen.value = "form";
 }
 
-/** 숨은 사람 확인(D-054 ⑯, 결과·대기는 D-064 ⑤)을 돌려 통과하면 true. 브라우저 쪽에서 실패하면 그 화면에 남아 안내한다. */
+/** 숨은 사람 확인(D-054 ⑯, 결과·대기는 D-066 ⑤)을 돌려 통과하면 true. 브라우저 쪽에서 실패하면 그 화면에 남아 안내한다. */
 async function passCheck(): Promise<boolean> {
   botFail.value = false;
   if (!siteKey) return true;
+  const at = `${screen.value}/${showMap.value}`; // 확인 중에 화면을 떠나면(조건 바꾸기 등) 결과를 버린다
   submitting.value = true;
   let t: string | null | undefined = null;
   try {
@@ -239,6 +241,7 @@ async function passCheck(): Promise<boolean> {
   } finally {
     submitting.value = false;
   }
+  if (at !== `${screen.value}/${showMap.value}`) return false;
   if (!t) botFail.value = true;
   return !!t;
 }
@@ -483,17 +486,17 @@ button, input, textarea { font: inherit; color: inherit; }
 .primary { display: block; width: 100%; margin-top: var(--space-xl); padding: var(--space-lg); background: var(--color-ink); color: var(--color-on-dark); border: 0; border-radius: var(--radius-lg); font-size: var(--font-size-lg); font-weight: 700; cursor: pointer; }
 .primary:hover:not(:disabled) { background: var(--color-route-ink); }
 .primary:disabled { background: var(--color-disabled-bg); color: var(--color-muted); cursor: default; }
-/* [예시 루트 보기](D-064 ④): 칩(알약)과 다른 묶음 상자 모양 한 줄, 시안 v6 Q2 ① */
+/* [예시 루트 보기](D-066 ④): 칩(알약)과 다른 묶음 상자 모양 한 줄, 시안 v6 Q2 ① */
 .excard { display: flex; align-items: center; gap: var(--space-md); width: 100%; margin-top: var(--space-lg); min-height: calc(var(--size-touch) + var(--space-xs)); padding: 0 var(--space-lg); border: 1px solid var(--color-route); border-radius: var(--radius-lg); background: var(--color-route-soft); color: var(--color-route-ink); font-weight: 700; font-size: var(--font-size-base); text-align: left; cursor: pointer; }
 .excard:hover { background: var(--color-bg); }
 .excard-ico { flex: none; }
 .excard-ico line { stroke: var(--color-route); stroke-width: 3; }
 .excard-ico circle { fill: var(--color-bg); stroke: var(--color-route); stroke-width: 2.5; }
 .excard .go { margin-left: auto; font-size: var(--font-size-lg); }
-/* 숨은 사람 확인(D-054 ⑯, D-064 ⑤): 평소 자리 없음. 확인이 필요할 때 위젯, 실패하면 안내가 이 자리(주 버튼 바로 위)에 보인다 */
+/* 숨은 사람 확인(D-054 ⑯, D-066 ⑤): 평소 자리 없음. 확인이 필요할 때 위젯, 실패하면 안내가 이 자리(주 버튼 바로 위)에 보인다 */
 .turnstile .notice { margin: var(--space-xl) 0 0; }
 .ts-widget.shown { margin-top: var(--space-md); } /* 확인 창이 실제로 보일 때만 자리를 띄운다(TurnstileBox.vue shown) */
-/* 예시 루트 창(D-054): 결과 타임라인과 같은 칸. D-064 ④ 조건 요약 + 동선 그림 + 한 줄 소개, 좁은 화면은 창 안에서 스크롤 */
+/* 예시 루트 창(D-054): 결과 타임라인과 같은 칸. D-066 ④ 조건 요약 + 동선 그림 + 한 줄 소개, 좁은 화면은 창 안에서 스크롤 */
 dialog.example { border: 0; border-radius: var(--radius-lg); padding: var(--space-xl) var(--space-xxl); max-width: 480px; width: calc(100% - 32px); max-height: calc(100% - 32px); overflow-y: auto; box-sizing: border-box; box-shadow: 0 8px 32px var(--color-shadow); }
 dialog.example .exmap { height: 180px; border: 1px solid var(--color-line); border-radius: var(--radius-md); overflow: hidden; margin: 0 0 var(--space-md); }
 dialog.example .exmap svg { display: block; width: 100%; height: 100%; background: var(--color-map-bg); }

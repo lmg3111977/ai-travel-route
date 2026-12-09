@@ -134,7 +134,7 @@ function onFormEnter(e: KeyboardEvent) {
     <div class="presets">
       <button v-for="p in PRESETS" :key="p" type="button" class="preset" data-testid="preset" @click="preset(p)">{{ p }}</button>
     </div>
-    <!-- D-064 ④: 결과 모양을 미리 보는 [예시 루트 보기]는 입력칸 아래 눈에 띄는 상자 한 줄(주 버튼 아래 링크에서 옮김) -->
+    <!-- D-066 ④: 결과 모양을 미리 보는 [예시 루트 보기]는 입력칸 아래 눈에 띄는 상자 한 줄(주 버튼 아래 링크에서 옮김) -->
     <button type="button" class="excard" data-testid="example-link" @click="emit('example')">
       <svg class="excard-ico" width="40" height="16" viewBox="0 0 40 16" aria-hidden="true">
         <line x1="5" y1="8" x2="35" y2="8" /><circle cx="5" cy="8" r="4" /><circle cx="20" cy="8" r="4" /><circle cx="35" cy="8" r="4" />

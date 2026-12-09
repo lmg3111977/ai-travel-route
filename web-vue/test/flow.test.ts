@@ -271,16 +271,16 @@ it("예시 루트 창의 [이 조건으로 채우기]는 반나절·난바·관�
   expect(routeBodies[0]).toMatchObject({ duration: "half", start_point: "namba", themes: ["sight", "food"] });
 });
 
-// ── 출시 첫 화면 정리(D-064) ─────────────────────────────
+// ── 출시 첫 화면 정리(D-066) ─────────────────────────────
 
-it("첫 화면: 입력칸 아래 설명 줄이 없고 입력칸은 글자 수만 가리킨다(D-064 ①)", async () => {
+it("첫 화면: 입력칸 아래 설명 줄이 없고 입력칸은 글자 수만 가리킨다(D-066 ①)", async () => {
   const w = await ready();
   expect(w.find("#ask-hint").exists()).toBe(false);
   expect(w.get('[data-testid="note"]').attributes("aria-describedby")).toBe("note-count");
   expect(w.get('[data-testid="condition-form"]').text()).not.toContain("골라 주세요");
 });
 
-it("화면 문구·검색 설명·공유 문구에 특정 도시 표현이 없다(고른 도시 값만, D-064 ②)", async () => {
+it("화면 문구·검색 설명·공유 문구에 특정 도시 표현이 없다(고른 도시 값만, D-066 ②)", async () => {
   const w = await ready();
   const form = w.get('[data-testid="condition-form"]');
   const cityRow = row(w, "도시").text();
@@ -290,7 +290,7 @@ it("화면 문구·검색 설명·공유 문구에 특정 도시 표현이 없�
   expect(html).not.toMatch(/오사카|도쿄|Osaka|Tokyo/);
 });
 
-it("[예시 루트 보기]는 입력칸 아래·조건 줄 위의 상자 한 줄이고 주 버튼 아래 링크는 없다(D-064 ④)", async () => {
+it("[예시 루트 보기]는 입력칸 아래·조건 줄 위의 상자 한 줄이고 주 버튼 아래 링크는 없다(D-066 ④)", async () => {
   const w = await ready();
   const links = w.findAll('[data-testid="example-link"]');
   expect(links).toHaveLength(1);
@@ -300,7 +300,7 @@ it("[예시 루트 보기]는 입력칸 아래·조건 줄 위의 상자 한 줄
   expect(links[0].text()).toContain("예시 루트 보기");
 });
 
-it("예시 창: 조건 요약 한 줄 + 동선 그림 + 장소마다 한 줄 소개(D-064 ④)", async () => {
+it("예시 창: 조건 요약 한 줄 + 동선 그림 + 장소마다 한 줄 소개(D-066 ④)", async () => {
   const w = await ready();
   await w.get('[data-testid="example-link"]').trigger("click");
   const dlg = w.get('[data-testid="example"]');
@@ -331,7 +331,7 @@ function stubHiddenTurnstile(result: () => "pass" | "error") {
 }
 
 it.each([["통과하면 새 토큰으로 다시 추천한다", "pass"], ["실패하면 결과에 남아 버튼 띠 위에 안내한다", "error"]] as const)(
-  "결과 화면 [다시 추천]도 숨은 사람 확인(D-064 ⑤): %s", async (_n, mode) => {
+  "결과 화면 [다시 추천]도 숨은 사람 확인(D-066 ⑤): %s", async (_n, mode) => {
     let second = false;
     const s = stubHiddenTurnstile(() => (second ? mode : "pass"));
     const w = await ready();
@@ -354,7 +354,26 @@ it.each([["통과하면 새 토큰으로 다시 추천한다", "pass"], ["실패
     }
   });
 
-it("대기 화면에서 멈춘 뒤 [다시 시도]도 숨은 사람 확인을 지나 보낸다(D-064 ⑤)", async () => {
+it("[다시 추천] 확인 중에 [조건 바꾸기]로 나가면 메인에 확인 실패 안내를 띄우지 않는다(D-066 ⑤)", async () => {
+  vi.stubEnv("VITE_TURNSTILE_SITE_KEY", "1x00000000000000000000AA");
+  let opts: Record<string, (t?: string) => void> = {};
+  let n = 0;
+  vi.stubGlobal("turnstile", {
+    render: (_el: unknown, o: typeof opts) => { opts = o; return `w${++n}`; }, remove: () => {}, reset: () => {},
+    execute: () => { if (n === 1) setTimeout(() => opts.callback("tok-1"), 0); }, // 결과 화면 위젯(2번째)은 답하지 않음 = 대화형 확인 대기
+  });
+  const w = await ready();
+  await submitAndWait(w);
+  await vi.waitFor(() => expect(n).toBe(2));
+  await w.get('[data-testid="again"]').trigger("click");
+  await w.get('[data-testid="back"]').trigger("click");
+  await flushPromises();
+  expect(w.find('[data-testid="cond-row"]').exists()).toBe(true);
+  expect(w.find('[data-testid="bot-fail"]').exists()).toBe(false);
+  expect(routeBodies).toHaveLength(1);
+});
+
+it("대기 화면에서 멈춘 뒤 [다시 시도]도 숨은 사람 확인을 지나 보낸다(D-066 ⑤)", async () => {
   const s = stubHiddenTurnstile(() => "pass");
   const real = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
   let failed = false;

@@ -2,7 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { renderTurnstile, type TurnstileWidget } from "@ai-travel/core";
 
-// 사람 확인(D-054 ⑯, D-064 ⑤로 결과·대기 화면까지): 평소 숨기고 run()을 부를 때 검사한다.
+// 사람 확인(D-054 ⑯, D-066 ⑤로 결과·대기 화면까지): 평소 숨기고 run()을 부를 때 검사한다.
 // 사람 확인이 필요할 때만 위젯이 이 자리(주 버튼 바로 위)에 보인다. 실패하면 같은 자리에 안내(failed, action = 다시 누를 버튼 이름 + 조사, 예: "[다시 추천]을").
 const props = defineProps<{ siteKey: string; failed?: boolean; action: string }>();
 const token = defineModel<string | null>({ required: true });
