@@ -108,6 +108,23 @@ describe("staticOverlay", () => {
   });
 });
 
+describe("start가 null이면 (P4)", () => {
+  it("출발 핀이 없고(번호 핀만) 선도 장소 구간만으로 그려진다", () => {
+    const s = { ...done(["a", "b"]), legs: [leg("a", "b")] };
+    const o = staticOverlay(s, null);
+    expect(o.pins.map((p) => p.id)).toEqual(["a", "b"]);
+    expect(o.pins.some((p) => p.start)).toBe(false);
+    expect(o.lines.map((l) => l.to)).toEqual(["b"]);
+  });
+  it("프레임은 장소만으로 계산: 출발점이 멀리 있을 때와 줌이 다르다", () => {
+    const s = done(["a", "b"]);
+    const far = { lat: 34.9, lng: 135.9 };
+    const z = (st: typeof far | null) => Number(params(staticMapUrl(s, st, { key: "K" })).get("zoom"));
+    expect(z(null)).toBeGreaterThan(z(far));
+    expect(params(staticMapUrl(s, null, { key: "K" })).get("center")).not.toBe(params(staticMapUrl(s, far, { key: "K" })).get("center"));
+  });
+});
+
 describe("focusBox / sameFocus", () => {
   const o = staticOverlay(done(["a", "b"]), START);
   it("leg → box of that line, place → box around its pin, none → null", () => {

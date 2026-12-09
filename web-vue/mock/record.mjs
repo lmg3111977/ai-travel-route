@@ -26,10 +26,12 @@ async function record(req) {
 
 const cities = await (await fetch(`${base}/api/cities`)).json();
 const routes = [];
-for (const duration of ["full", "half"]) for (const start_point of ["namba", "umeda"]) for (const v of VARIANTS) {
-  const req = { duration, start_point, budget: "mid", companion: null, lesser_known: "mid", note: null, ...v };
-  routes.push({ duration, start_point, events: await record(req) });
-  console.log(`${duration}/${start_point}/seed ${v.seed}: ${routes.at(-1).events.length}개 이벤트`);
+// P4: 출발점은 서버가 고른다(route.start). 난바·우메다 두 출발점을 모두 녹화하려고 note로 출발 지명을 준다
+for (const duration of ["full", "half"]) for (const note of ["난바에서 출발", "우메다에서 출발"]) for (const v of VARIANTS) {
+  const req = { duration, budget: "mid", companion: null, lesser_known: "mid", note, ...v };
+  const events = await record(req);
+  routes.push({ duration, events });
+  console.log(`${duration}/${events.find((e) => e.type === "route")?.start?.code ?? "start 없음"}/seed ${v.seed}: ${events.length}개 이벤트`);
 }
 writeFileSync(new URL("./recordings.json", import.meta.url), JSON.stringify({ cities, routes }, null, 1) + "\n");
 console.log(`녹화본 ${routes.length}개 저장`);

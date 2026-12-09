@@ -5,7 +5,7 @@ import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { nextTick } from "vue";
-import { createMapRenderer } from "@ai-travel/core";
+import { createMapRenderer, defaultTripDate } from "@ai-travel/core";
 import App from "../src/App.vue";
 import StaticMap from "../src/StaticMap.vue";
 
@@ -13,13 +13,14 @@ import StaticMap from "../src/StaticMap.vue";
 // draws = 결과를 처음부터 다시 그린 횟수(clear 호출), onPick = 상세 지도 번호 핀을 눌렀을 때 부를 함수
 const maps = vi.hoisted(() => ({
   onAuthFailure: undefined as (() => void) | undefined, onPick: undefined as ((id: string) => void) | undefined, draws: 0,
+  routes: [] as unknown[][], // showRoute가 받은 [출발 좌표, 출발 이름]
 }));
 vi.mock("@ai-travel/core", async (orig) => ({
   ...(await orig<typeof import("@ai-travel/core")>()),
   createMapRenderer: vi.fn(async (_el: HTMLElement, opts: { onAuthFailure?: () => void; onPick?: (id: string) => void }) => {
     maps.onAuthFailure = opts.onAuthFailure;
     maps.onPick = opts.onPick;
-    return { addPlace() {}, removePlace() {}, showRoute() {}, focus() {}, resetView() {}, clear() { maps.draws++; } };
+    return { addPlace() {}, removePlace() {}, showRoute(_p: unknown, _o: unknown, start: unknown, name: unknown) { maps.routes.push([start, name]); }, focus() {}, resetView() {}, clear() { maps.draws++; } };
   }),
 }));
 
@@ -42,7 +43,8 @@ const EVENTS = [
   { type: "stage", name: "selecting" },
   place("pl_a", "도톤보리", "道頓堀", "sight"),
   place("pl_b", "구로몬 시장", "黒門市場", "food"),
-  { type: "route", order: ["pl_a", "pl_b"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_b")] },
+  { type: "route", order: ["pl_a", "pl_b"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_b")],
+    start: { code: "namba", name_ko: "난바", lat: 34.6662, lng: 135.5013 } },
   { type: "intro", id: "pl_a", text: "강을 따라 간판이 늘어선 거리", basis: "template", attribution: null },
   { type: "done", rec_id: "r1", fallback: false },
 ];
@@ -52,12 +54,28 @@ let feedbackBodies: unknown[];
 let feedbackStatus: number; // L7 /api/feedback 응답 상태(204 = 저장)
 let wrapper: VueWrapper | undefined;
 let doneExtra: Record<string, unknown>; // done 이벤트에 덧붙일 필드(P2 relaxed 등)
+let routeExtra: Record<string, unknown>; // route 이벤트에 덧붙일 필드(P4 start 바꾸기·없애기)
+// P4 장소 검색 가짜 서버: 요청 기록(도시|검색어)과 응답 방식. 기본은 이름에 검색어가 든 곳(검색어 "전체"는 모두)
+type SearchItem = { id: string; name_ko: string; name_local: string; theme: "sight" | "food" | "cafe"; area: string | null };
+const PLACES: SearchItem[] = [
+  { id: "pl_dt", name_ko: "도톤보리", name_local: "道頓堀", theme: "sight", area: "난바" },
+  { id: "pl_km", name_ko: "구로몬 시장", name_local: "黒門市場", theme: "food", area: "닛폰바시" },
+  { id: "pl_um", name_ko: "우메다 공중정원", name_local: "梅田スカイビル", theme: "sight", area: null },
+  { id: "pl_kt", name_ko: "기타하마 레트로", name_local: "北浜レトロ", theme: "cafe", area: "기타하마" },
+];
+let searchCalls: { city: string; q: string; signal?: AbortSignal | null }[];
+let searchHandler: (q: string) => Response | Promise<Response>;
+const defaultSearch = (q: string) => new Response(JSON.stringify(
+  q === "전체" ? PLACES : PLACES.filter((p) => p.name_ko.includes(q) || p.name_local.includes(q))), { status: 200 });
 
 beforeEach(() => {
   routeBodies = [];
   feedbackBodies = [];
   feedbackStatus = 204;
   doneExtra = {};
+  routeExtra = {};
+  searchCalls = [];
+  searchHandler = defaultSearch;
   sessionStorage.clear();
   vi.stubEnv("VITE_API_BASE_URL", API);
   vi.stubEnv("VITE_TURNSTILE_SITE_KEY", ""); // 위젯 없이 보낸다(로컬 개발과 같음)
@@ -67,8 +85,13 @@ beforeEach(() => {
     if (url === `${API}/api/cities`) return new Response(JSON.stringify(CITIES), { status: 200 });
     if (url === `${API}/api/routes` && init?.method === "POST") {
       routeBodies.push(JSON.parse(init.body as string));
-      const sse = EVENTS.map((e) => (e.type === "done" ? { ...e, ...doneExtra } : e)).map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+      const sse = EVENTS.map((e) => (e.type === "done" ? { ...e, ...doneExtra } : e.type === "route" ? { ...e, ...routeExtra } : e)).map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
       return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }
+    if (url.startsWith(`${API}/api/places/search?`)) {
+      const u = new URL(url);
+      searchCalls.push({ city: u.searchParams.get("city")!, q: u.searchParams.get("q")!, signal: init?.signal });
+      return searchHandler(u.searchParams.get("q")!);
     }
     if (url === `${API}/api/feedback` && init?.method === "POST") {
       feedbackBodies.push(JSON.parse(init.body as string));
@@ -95,7 +118,8 @@ it("조건 화면에서 루트 만들기를 누르면 결과 화면에 방문 �
   await vi.waitFor(() => expect(wrapper!.find('[data-testid="result"]').exists()).toBe(true));
 
   expect(routeBodies).toHaveLength(1);
-  expect(routeBodies[0]).toMatchObject({ city: "osaka", start_point: "namba", themes: ["sight", "food"], exclude_ids: [] });
+  expect(routeBodies[0]).toMatchObject({ city: "osaka", themes: ["sight", "food"], exclude_ids: [], must_visit: [] });
+  expect(routeBodies[0]).not.toHaveProperty("start_point"); // P4: 출발점은 서버가 고른다
   expect(wrapper.get('[data-testid="status"]').text()).toContain("2곳");
   const cards = wrapper.findAll('[data-testid="place-card"]');
   // 이름 칸은 카드 고르기 버튼이라 화면 읽기용 " 지도에서 보기"가 붙는다(감사 A9). 보이는 이름만 비교
@@ -176,18 +200,20 @@ it("첫 화면: 제목·입력칸이 주인공이고 조건 줄 8개는 기본�
   expect(w.get("h1.title").text()).toBe("어떤 하루를 보낼까요?");
   expect(w.get('[data-testid="note"]').element.tagName).toBe("TEXTAREA");
   const r = rows(w);
-  expect(r.map((x) => x.get(".k").text())).toEqual(["도시", "여행 날짜", "기간", "출발", "테마", "이동 범위", "기준 도시", "더 보기"]);
-  expect(r.every((x) => x.text().includes("· 기본"))).toBe(true);
+  expect(r.map((x) => x.get(".k").text())).toEqual(["도시", "여행 날짜", "기간", "꼭 갈 곳", "테마", "이동 범위", "기준 도시", "더 보기"]);
+  // 꼭 갈 곳 줄은 값 "없음"이 이미 기본 상태라 "· 기본"을 붙이지 않는다(메인.md T9)
+  expect(r.filter((x) => x.get(".k").text() !== "꼭 갈 곳").every((x) => x.text().includes("· 기본"))).toBe(true);
+  expect(row(w, "꼭 갈 곳").text()).toBe("꼭 갈 곳없음›");
   expect(r[0].text()).toContain("오사카");
   expect(r.every((x) => x.attributes("aria-expanded") === "false")).toBe(true);
 });
 
-it("줄을 눌러 고르면 아직 기본값인 다음 줄이 열린다", async () => {
+it("줄을 눌러 고르면 아직 기본값인 다음 줄이 열린다(꼭 갈 곳 줄은 건너뜀)", async () => {
   const w = await ready();
   await rows(w)[2].trigger("click"); // 기간
   expect(w.get('[data-testid="question"] h2').text()).toBe("얼마나 다니나요?");
   await w.get('[data-testid="opt-half"]').trigger("click");
-  expect(w.get('[data-testid="question"] h2').text()).toBe("어디서 출발하나요?");
+  expect(w.get('[data-testid="question"] h2').text()).toBe("무엇을 하고 싶나요?");
   const dur = rows(w).find((x) => x.get(".k").text() === "기간")!;
   expect(dur.text()).toContain("반나절");
   expect(dur.text()).not.toContain("· 기본");
@@ -283,14 +309,15 @@ it("조건 화면에 출발 시각 입력이 없다(D-071 ⑩)", async () => {
   expect(w.text()).not.toContain("출발 시각");
 });
 
-it("예시 루트 창의 [이 조건으로 채우기]는 반나절·난바·관광지+맛집으로 채운다", async () => {
+it("예시 루트 창의 [이 조건으로 채우기]는 반나절·관광지+맛집으로 채우고 출발은 채우지 않는다", async () => {
   const w = await ready();
   await w.get('[data-testid="example-link"]').trigger("click");
   await w.get('[data-testid="example-fill"]').trigger("click");
   const dur = rows(w).find((x) => x.get(".k").text() === "기간")!;
   expect(dur.text()).toContain("반나절");
   await submitAndWait(w);
-  expect(routeBodies[0]).toMatchObject({ duration: "half", start_point: "namba", themes: ["sight", "food"] });
+  expect(routeBodies[0]).toMatchObject({ duration: "half", themes: ["sight", "food"] });
+  expect(routeBodies[0]).not.toHaveProperty("start_point");
 });
 
 // ── 출시 첫 화면 정리(D-066) ─────────────────────────────
@@ -326,7 +353,7 @@ it("예시 창: 조건 요약 한 줄 + 동선 그림 + 장소마다 한 줄 소
   const w = await ready();
   await w.get('[data-testid="example-link"]').trigger("click");
   const dlg = w.get('[data-testid="example"]');
-  expect(dlg.get(".sub").text()).toBe("반나절 · 난바 출발 · 관광지, 맛집");
+  expect(dlg.get(".sub").text()).toBe("반나절 · 관광지, 맛집");
   const map = dlg.get('[data-testid="example-map"]');
   expect(map.element.tagName.toLowerCase()).toBe("svg");
   expect(map.findAll("circle")).toHaveLength(4); // 방문 순서 핀 4개(구글 이미지 아님)
@@ -1571,4 +1598,464 @@ it("P2: relaxed [radius, count] + 장소 2곳 → 제목 '2곳으로 골랐어�
   expect(html.indexOf('data-testid="fallback"')).toBeLessThan(html.indexOf('data-testid="relaxed"'));
   await box.get('[data-testid="relaxed-back"]').trigger("click");
   expect(w.find('[data-testid="cond-row"]').exists()).toBe(true);
+});
+
+// ── P4: 꼭 갈 곳 줄(메인.md 3절) · 시작점 자동 선택 · 결과의 꼭 갈 곳 안내(결과.md 5절) ─────────────────
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const mvInput = (w: VueWrapper) => w.get('[data-testid="mv-input"]');
+const mvOpts = (w: VueWrapper) => w.findAll('[data-testid="mv-option"]');
+const mvChips = (w: VueWrapper) => w.findAll('[data-testid="mv-chip"]');
+const mvStatus = (w: VueWrapper) => w.get('[data-testid="mv-status"]').text();
+const mvMsg = (w: VueWrapper) => w.find('[data-testid="mv-msg"]');
+async function openMust(w: VueWrapper) {
+  await row(w, "꼭 갈 곳").trigger("click");
+  await vi.waitFor(() => expect(document.activeElement).toBe(w.get('[data-testid="question"] h2').element)); // M3: 초점은 질문 제목으로
+  return mvInput(w);
+}
+/** 검색어를 치고 디바운스(250ms)가 지나 결과 또는 안내가 나올 때까지 기다린다. */
+async function search(w: VueWrapper, q: string) {
+  await mvInput(w).setValue(q);
+  await vi.waitFor(() => expect(searchCalls.at(-1)?.q).toBe(q));
+  await vi.waitFor(() => expect(mvOpts(w).length > 0 || !!mvMsg(w).exists()).toBe(true));
+}
+const pickOpt = (w: VueWrapper, n: number) => mvOpts(w)[n].trigger("click");
+
+it("P4 꼭 갈 곳: 줄을 열면 질문 제목으로 초점이 가고, 입력칸은 콤보박스 속성을 갖고 칩·결과는 없다", async () => {
+  const w = await ready();
+  const input = await openMust(w);
+  expect(qh(w)).toBe("꼭 가고 싶은 곳이 있나요?");
+  expect(w.get('[data-testid="question"] [role="group"]').attributes("aria-labelledby")).toBe("q");
+  expect(input.attributes()).toMatchObject({
+    role: "combobox", "aria-label": "꼭 갈 곳 장소 이름 검색", "aria-autocomplete": "list", "aria-expanded": "false",
+    "aria-controls": "mv-list", placeholder: "장소 이름으로 찾기", maxlength: "50",
+  });
+  expect(input.attributes("aria-activedescendant")).toBeUndefined();
+  expect(mvChips(w)).toHaveLength(0);
+  expect(mvOpts(w)).toHaveLength(0);
+  expect(row(w, "기간").exists()).toBe(true);
+  expect(w.findAll('[data-testid="cond-row"]')).toHaveLength(7); // 열린 줄 하나가 질문으로 바뀌어 접힌 줄 7개 + 질문
+});
+
+it("P4 꼭 갈 곳: 250ms 디바운스 뒤 한 번만 요청(도시 코드), 공백만이면 요청 없음, 결과는 이름 + '테마 · 지역'", async () => {
+  const w = await ready();
+  await openMust(w);
+  await mvInput(w).setValue("  ");
+  await sleep(350);
+  expect(searchCalls).toHaveLength(0);
+
+  await mvInput(w).setValue("도");
+  await mvInput(w).setValue("도톤");
+  await mvInput(w).setValue("도톤보리"); // 빠르게 이어 쳐도 마지막 한 번만
+  await sleep(120);
+  expect(searchCalls).toHaveLength(0); // 250ms 전에는 안 보냄
+  await vi.waitFor(() => expect(mvOpts(w)).toHaveLength(1));
+  expect(searchCalls.map((c) => [c.city, c.q])).toEqual([["osaka", "도톤보리"]]);
+  const o = mvOpts(w)[0];
+  expect(o.attributes("role")).toBe("option");
+  expect(o.attributes("aria-selected")).toBe("false");
+  expect(o.get(".mv-opt-name").text()).toBe("도톤보리");
+  expect(o.get(".mv-opt-sub").text()).toBe("관광지 · 난바");
+  expect(o.text()).not.toContain("道頓堀"); // name_local은 안 보임
+  const list = w.get('[role="listbox"]');
+  expect(list.attributes()).toMatchObject({ "aria-multiselectable": "true", "aria-label": "검색 결과", id: "mv-list" });
+  expect(mvInput(w).attributes("aria-expanded")).toBe("true");
+  expect(mvStatus(w)).toBe("검색 결과 1곳");
+  expect(w.get('[data-testid="mv-status"]').attributes("role")).toBe("status");
+});
+
+it("P4 꼭 갈 곳: 지역이 없으면 테마만, 같은 도시·검색어는 메모리에서 다시 쓴다", async () => {
+  const w = await ready();
+  await openMust(w);
+  await search(w, "전체");
+  expect(mvOpts(w).map((o) => o.get(".mv-opt-sub").text())).toEqual(["관광지 · 난바", "맛집 · 닛폰바시", "관광지", "카페 · 기타하마"]);
+  await mvInput(w).setValue("도톤");
+  await vi.waitFor(() => expect(mvOpts(w)).toHaveLength(1));
+  await mvInput(w).setValue("전체"); // 같은 검색어를 다시: 요청 없이 메모리에서
+  await vi.waitFor(() => expect(mvOpts(w)).toHaveLength(4));
+  expect(searchCalls.map((c) => c.q)).toEqual(["전체", "도톤"]);
+});
+
+it("P4 꼭 갈 곳: 고르면 칩으로 올라가고 입력칸 초점·결과·질문은 그대로, 접힌 줄과 요청 본문에 반영된다", async () => {
+  const w = await ready();
+  await openMust(w);
+  await search(w, "전체");
+  mvInput(w).element.focus();
+  await mvOpts(w)[0].trigger("mousedown"); // 항목을 눌러도 입력칸 초점을 잃지 않게(기본 동작 취소)
+  expect((mvOpts(w)[0].element.dispatchEvent(new MouseEvent("mousedown", { cancelable: true, bubbles: true })))).toBe(false);
+  await pickOpt(w, 0);
+  expect(mvStatus(w)).toBe("도톤보리, 꼭 갈 곳에 넣었어요. (1/3)");
+  const chips = mvChips(w);
+  expect(chips.map((c) => c.get(".mv-chip-name").text())).toEqual(["도톤보리"]);
+  expect(w.get('[aria-label="고른 꼭 갈 곳"]').attributes("role")).toBe("group");
+  expect(chips[0].get("button").attributes("aria-label")).toBe("도톤보리 빼기");
+  expect(mvOpts(w)).toHaveLength(4); // 결과 목록은 그대로
+  expect(mvOpts(w)[0].attributes("aria-selected")).toBe("true");
+  expect(mvOpts(w)[0].text()).toContain("✓ 선택됨");
+  expect(mvOpts(w)[1].attributes("aria-selected")).toBe("false");
+  expect(w.find('[data-testid="question"]').exists()).toBe(true); // 질문은 닫히지 않음
+  await pickOpt(w, 0); // 이미 고른 항목은 반응 없음
+  expect(mvChips(w)).toHaveLength(1);
+  await pickOpt(w, 1);
+  expect(mvChips(w).map((c) => c.get(".mv-chip-name").text())).toEqual(["도톤보리", "구로몬 시장"]); // 고른 순서
+
+  await row(w, "기간").trigger("click"); // 질문을 옮기면 접힌 줄에 요약
+  expect(row(w, "꼭 갈 곳").text()).toContain("도톤보리 외 1곳");
+  expect(row(w, "꼭 갈 곳").text()).not.toContain("기본");
+  expect(row(w, "꼭 갈 곳").get(".mv-val-name").text()).toBe("도톤보리");
+  await submitAndWait(w);
+  expect(routeBodies[0]).toMatchObject({ must_visit: ["pl_dt", "pl_km"] });
+});
+
+it("P4 꼭 갈 곳: 하나만 고르면 접힌 줄은 그 이름 하나", async () => {
+  const w = await ready();
+  await openMust(w);
+  await search(w, "보리");
+  await pickOpt(w, 0);
+  await row(w, "기간").trigger("click");
+  expect(row(w, "꼭 갈 곳").text()).toBe("꼭 갈 곳도톤보리›");
+  expect(row(w, "꼭 갈 곳").find(".mv-val-more").exists()).toBe(false);
+});
+
+it("P4 꼭 갈 곳: 3곳 상한 — 항목은 aria-disabled, 안내 한 줄, 3번째 직후엔 넣음 문구만 읽고 상한에서 누르면 상한 문구를 읽는다", async () => {
+  const w = await ready();
+  await openMust(w);
+  await search(w, "전체");
+  await pickOpt(w, 0);
+  await pickOpt(w, 1);
+  expect(mvMsg(w).exists()).toBe(false);
+  await pickOpt(w, 2);
+  expect(mvStatus(w)).toBe("우메다 공중정원, 꼭 갈 곳에 넣었어요. (3/3)"); // 상한 문구는 읽지 않음
+  expect(mvMsg(w).text()).toBe("3곳까지 고를 수 있어요. 더 고르려면 하나를 빼 주세요."); // 보이는 안내
+  expect(mvMsg(w).attributes("role")).toBeUndefined(); // 보이는 안내에는 role 없음(알림은 숨은 status 한 곳)
+  expect(mvOpts(w).map((o) => o.attributes("aria-disabled"))).toEqual([undefined, undefined, undefined, "true"]);
+  await pickOpt(w, 3);
+  expect(mvChips(w)).toHaveLength(3);
+  expect(mvStatus(w)).toBe("3곳까지 고를 수 있어요. 더 고르려면 하나를 빼 주세요.");
+  expect(w.findAll('[role="status"]').filter((s) => s.text() === mvMsg(w).text())).toHaveLength(1); // 같은 문구를 읽는 곳은 하나
+
+  await mvChips(w)[0].get("button").trigger("click"); // 하나 빼면 다시 고를 수 있고 안내가 사라진다
+  expect(mvMsg(w).exists()).toBe(false);
+  expect(mvOpts(w).some((o) => o.attributes("aria-disabled"))).toBe(false);
+  await pickOpt(w, 3);
+  expect(mvChips(w)).toHaveLength(3);
+});
+
+it("P4 꼭 갈 곳: 칩 ×로 빼면 알림과 함께 초점이 다음 칩 × → 앞 칩 × → 입력칸 순으로 간다", async () => {
+  const w = await ready();
+  await openMust(w);
+  await search(w, "전체");
+  for (const n of [0, 1, 2]) await pickOpt(w, n);
+  const xs = () => w.findAll('[data-testid="mv-chip-x"]');
+  await xs()[1].trigger("click");
+  expect(mvStatus(w)).toBe("구로몬 시장, 꼭 갈 곳에서 뺐어요. (2/3)");
+  await vi.waitFor(() => expect(document.activeElement).toBe(xs()[1].element)); // 다음 칩(우메다)의 ×
+  expect(xs()[1].attributes("aria-label")).toBe("우메다 공중정원 빼기");
+  await xs()[1].trigger("click"); // 마지막 칩을 뺌 → 앞 칩 ×
+  await vi.waitFor(() => expect(document.activeElement).toBe(xs()[0].element));
+  expect(xs()[0].attributes("aria-label")).toBe("도톤보리 빼기");
+  await xs()[0].trigger("click"); // 칩이 없어짐 → 검색 입력칸
+  await vi.waitFor(() => expect(document.activeElement).toBe(mvInput(w).element));
+  expect(mvChips(w)).toHaveLength(0);
+  expect(w.find('[data-testid="question"]').exists()).toBe(true); // 질문은 아직 열려 있음
+});
+
+it("P4 꼭 갈 곳: 키보드 — ↓↑로 항목을 옮기고(끝에서 멈춤) Enter로 고르며 폼은 제출되지 않고, Esc는 목록 → 질문 순으로 닫는다", async () => {
+  const w = await ready();
+  const input = await openMust(w);
+  await search(w, "전체");
+  input.element.focus();
+  expect(input.attributes("aria-activedescendant")).toBeUndefined(); // 타이핑 직후엔 활성 항목 없음
+  await input.trigger("keydown", { key: "Enter" }); // 활성 항목이 없으면 아무 일도 없음
+  expect(mvChips(w)).toHaveLength(0);
+  expect(routeBodies).toHaveLength(0);
+
+  await input.trigger("keydown", { key: "ArrowDown" });
+  expect(input.attributes("aria-activedescendant")).toBe("mv-opt-0");
+  await input.trigger("keydown", { key: "ArrowDown" });
+  await input.trigger("keydown", { key: "ArrowDown" });
+  await input.trigger("keydown", { key: "ArrowDown" });
+  await input.trigger("keydown", { key: "ArrowDown" }); // 맨 끝에서 멈춤(돌지 않음)
+  expect(input.attributes("aria-activedescendant")).toBe("mv-opt-3");
+  await input.trigger("keydown", { key: "ArrowUp" });
+  expect(input.attributes("aria-activedescendant")).toBe("mv-opt-2");
+  await input.trigger("keydown", { key: "Enter" });
+  expect(mvChips(w).map((c) => c.get(".mv-chip-name").text())).toEqual(["우메다 공중정원"]);
+  expect(routeBodies).toHaveLength(0); // Enter로 제출되지 않음
+
+  await input.trigger("keydown", { key: "Escape" }); // 목록이 열려 있으면 목록만 닫고 입력 글자는 그대로
+  expect(mvOpts(w)).toHaveLength(0);
+  expect(input.attributes("aria-expanded")).toBe("false");
+  expect((input.element as HTMLInputElement).value).toBe("전체");
+  expect(w.find('[data-testid="question"]').exists()).toBe(true);
+  await input.trigger("keydown", { key: "ArrowDown" }); // 화살표로 다시 열린다
+  expect(mvOpts(w)).toHaveLength(4);
+  await input.trigger("keydown", { key: "Escape" });
+  await input.trigger("keydown", { key: "Escape" }); // 이미 닫혀 있으면 질문을 접고 초점은 이 줄로
+  expect(w.find('[data-testid="question"]').exists()).toBe(false);
+  expect(document.activeElement).toBe(row(w, "꼭 갈 곳").element);
+  expect(row(w, "꼭 갈 곳").attributes("aria-expanded")).toBe("false");
+  expect(row(w, "꼭 갈 곳").text()).toContain("우메다 공중정원");
+});
+
+it("P4 꼭 갈 곳: 칩 ×에서 Esc는 질문을 접고 초점을 이 줄로 돌린다", async () => {
+  const w = await ready();
+  await openMust(w);
+  await search(w, "보리");
+  await pickOpt(w, 0);
+  await w.get('[data-testid="mv-chip-x"]').trigger("keydown", { key: "Escape" });
+  expect(w.find('[data-testid="question"]').exists()).toBe(false);
+  expect(document.activeElement).toBe(row(w, "꼭 갈 곳").element);
+});
+
+it("P4 꼭 갈 곳: 결과 0건이면 검색어를 넣은 안내 한 줄(알림도 같은 문구), 오류면 사과 없는 안내이고 [루트 만들기]는 막지 않는다", async () => {
+  const w = await ready();
+  await openMust(w);
+  await search(w, "없는곳");
+  const empty = "'없는곳'에 맞는 등록된 장소가 없어요. 이름을 짧게 쓰거나 다르게 써 보세요.";
+  expect(mvMsg(w).text()).toBe(empty);
+  expect(mvStatus(w)).toBe(empty);
+  expect(mvOpts(w)).toHaveLength(0);
+  expect(mvInput(w).attributes("aria-expanded")).toBe("false");
+
+  searchHandler = () => new Response("busy", { status: 429 }); // 429·네트워크·서버 오류는 같은 안내
+  await search(w, "오류");
+  const err = "장소를 불러오지 못했어요. 잠시 뒤 다시 입력해 주세요.";
+  expect(mvMsg(w).text()).toBe(err);
+  expect(mvStatus(w)).toBe(err);
+  expect(w.get('[data-testid="submit"]').attributes("disabled")).toBeUndefined();
+  searchHandler = defaultSearch; // 재시도 버튼 없이 다음 입력이 새 요청
+  await search(w, "보리");
+  expect(mvMsg(w).exists()).toBe(false);
+  expect(mvOpts(w)).toHaveLength(1);
+  searchHandler = () => { throw new TypeError("network"); };
+  await search(w, "네트워크");
+  expect(mvMsg(w).text()).toBe(err);
+});
+
+it("P4 꼭 갈 곳: 새 입력이 오면 이전 요청을 취소하고 늦게 온 옛 응답은 버린다", async () => {
+  const w = await ready();
+  await openMust(w);
+  let finishFirst!: (r: Response) => void;
+  searchHandler = (q) => (q === "첫번째" ? new Promise<Response>((r) => { finishFirst = r; }) : defaultSearch(q));
+  await mvInput(w).setValue("첫번째");
+  await vi.waitFor(() => expect(searchCalls).toHaveLength(1));
+  await sleep(0);
+  expect(w.find('[data-testid="mv-loading"]').text()).toBe("찾는 중…"); // ② 검색 중(알리지 않음)
+  expect(w.get('[data-testid="mv-loading"]').attributes("role")).toBeUndefined();
+  await search(w, "보리");
+  expect(searchCalls[0].signal?.aborted).toBe(true);
+  finishFirst(new Response(JSON.stringify([PLACES[3]]), { status: 200 })); // 늦게 온 옛 응답
+  await sleep(50);
+  expect(mvOpts(w).map((o) => o.get(".mv-opt-name").text())).toEqual(["도톤보리"]);
+  expect(w.find('[data-testid="mv-loading"]').exists()).toBe(false);
+});
+
+it("P4 꼭 갈 곳: 한글 조합 중에는 요청하지 않고 조합이 끝난 뒤에 보낸다", async () => {
+  const w = await ready();
+  await openMust(w);
+  const input = mvInput(w);
+  await input.trigger("compositionstart");
+  await input.setValue("도톤");
+  await sleep(350);
+  expect(searchCalls).toHaveLength(0);
+  await input.trigger("compositionend");
+  await vi.waitFor(() => expect(searchCalls.map((c) => c.q)).toEqual(["도톤"]));
+});
+
+it("P4 꼭 갈 곳: 입력칸에 글자만 있고 고르지 않은 것은 제출에서 무시된다(안내 없음)", async () => {
+  const w = await ready();
+  await openMust(w);
+  await mvInput(w).setValue("도톤보리");
+  await submitAndWait(w);
+  expect(routeBodies[0]).toMatchObject({ must_visit: [] });
+  expect(w.find('[data-testid="mv-msg"]').exists()).toBe(false);
+});
+
+it("P4 꼭 갈 곳: 고른 곳은 조건 화면을 나갔다 와도 남고, 도시를 바꾸면 칩을 비우고 안내한다(기준 도시는 영향 없음)", async () => {
+  CITIES.push({ code: "tokyo", name_ko: "도쿄", bbox: CITIES[0].bbox, start_points: {} });
+  try {
+    const w = await ready();
+    await openMust(w);
+    await search(w, "보리");
+    await pickOpt(w, 0);
+    await row(w, "기준 도시").trigger("click"); // 기준 도시를 바꿔도 꼭 갈 곳은 그대로
+    await opts(w)[1].trigger("click");
+    expect(row(w, "꼭 갈 곳").text()).toContain("도톤보리");
+    expect(w.find('[data-testid="mv-cleared"]').exists()).toBe(false);
+    await submitAndWait(w);
+    await w.get('[data-testid="back"]').trigger("click"); // 조건 바꾸기 → 고른 곳이 남아 있다
+    expect(row(w, "꼭 갈 곳").text()).toContain("도톤보리");
+
+    await row(w, "도시").trigger("click");
+    await opts(w)[1].trigger("click"); // 도쿄
+    expect(row(w, "꼭 갈 곳").text()).toContain("없음");
+    expect(w.get('[data-testid="mv-cleared"]').text()).toBe("도시를 바꿔서 꼭 갈 곳을 비웠어요.");
+    expect(w.get('[data-testid="mv-cleared"]').attributes("role")).toBeUndefined();
+    expect(mvStatus(w)).toBe("도시를 바꿔서 꼭 갈 곳을 비웠어요.");
+    await row(w, "기간").trigger("click"); // 다른 조건을 바꾸면 사라진다
+    await w.get('[data-testid="opt-half"]').trigger("click");
+    expect(w.find('[data-testid="mv-cleared"]').exists()).toBe(false);
+    await submitAndWait(w);
+    expect(routeBodies.at(-1)).toMatchObject({ city: "tokyo", must_visit: [] });
+  } finally { CITIES.pop(); }
+});
+
+it("P4 꼭 갈 곳: 고른 것이 없을 때 도시를 바꿔도 비움 안내는 없다", async () => {
+  CITIES.push({ code: "tokyo", name_ko: "도쿄", bbox: CITIES[0].bbox, start_points: {} });
+  try {
+    const w = await ready();
+    await row(w, "도시").trigger("click");
+    await opts(w)[1].trigger("click");
+    expect(w.find('[data-testid="mv-cleared"]').exists()).toBe(false);
+    expect(mvStatus(w)).toBe("");
+  } finally { CITIES.pop(); }
+});
+
+it("P4 꼭 갈 곳: 줄 값이 길어도 이름만 말줄임이고 '외 N곳'·라벨은 줄지 않는 구조(375 넘침 방지)", async () => {
+  PLACES.push({ id: "pl_long", name_ko: "아주아주아주아주아주아주아주아주아주아주 긴 이름의 장소", name_local: "長", theme: "sight", area: null });
+  try {
+    const w = await ready();
+    await openMust(w);
+    await search(w, "전체");
+    await pickOpt(w, 4);
+    await pickOpt(w, 0);
+    expect(w.get(".mv-chip-name").text()).toContain("아주아주");
+    await row(w, "기간").trigger("click");
+    const r = row(w, "꼭 갈 곳");
+    expect(r.get(".mv-val-name").text()).toContain("아주아주");
+    expect(r.get(".mv-val-more").text()).toBe("외 1곳");
+    expect(r.attributes("aria-expanded")).toBe("false");
+  } finally { PLACES.pop(); }
+});
+
+const isoWeekday = (ymd: string) => {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1;
+};
+const notices = (w: VueWrapper) => w.findAll(".panel-scroll > .notice").map((n) => n.attributes("data-testid"));
+
+it("P4 결과: 서버가 고른 출발점이 순서표 맨 앞 줄·조건 요약·지도 설명에 나온다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.get('[data-testid="start-row"]').text()).toContain("난바");
+  expect(w.get('[data-testid="start-row"]').text()).toContain("출발");
+  expect(w.get('[data-testid="route-cond"]').text()).toContain(" · 난바 출발 · ");
+  expect(w.findAll('[data-testid="timeline"] > li')[0].attributes("data-testid")).toBe("start-row");
+});
+
+it("P4 결과: 출발점이 없으면(start null) 출발 줄·요약의 출발 칸이 없고 첫 장소가 1번이다", async () => {
+  routeExtra = { start: null, legs: [leg("pl_a", "pl_b")] };
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.find('[data-testid="start-row"]').exists()).toBe(false);
+  expect(w.get('[data-testid="route-cond"]').text()).not.toContain("출발");
+  expect(w.get('[data-testid="route-cond"]').text()).toMatch(/ · 하루 · 관광지, 맛집 · 시내 곳곳$/);
+  const nos = w.findAll('[data-testid="timeline"] .stopno').map((n) => n.text());
+  expect(nos).toEqual(["1", "2"]);
+  expect(w.findAll('[data-testid="place-card"]')).toHaveLength(2);
+  expect(w.findAll('[data-testid="leg"]')).toHaveLength(1);
+});
+
+it("P4 결과: 정적 지도 출발 핀 말풍선은 '{이름} 출발', start null이면 출발 핀이 없고 지도 설명도 출발을 말하지 않는다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  let w = await ready();
+  await submitAndWait(w);
+  const startPin = w.findAll('[data-testid="static-pin"][aria-hidden="true"]');
+  expect(startPin).toHaveLength(1);
+  expect(startPin[0].get("title").text()).toBe("난바 출발");
+  expect(w.get('[data-testid="static-map"]').attributes("alt")).toBe("루트 지도: 난바 출발, 2곳을 번호 순서로 연결");
+  w.unmount();
+
+  routeExtra = { start: null, legs: [leg("pl_a", "pl_b")] };
+  w = await ready();
+  await submitAndWait(w);
+  expect(w.findAll('[data-testid="static-pin"]')).toHaveLength(2); // 번호 핀만
+  expect(w.find('[data-testid="static-pin"][aria-hidden="true"]').exists()).toBe(false);
+  expect(w.get('[data-testid="static-map"]').attributes("alt")).toBe("루트 지도: 2곳을 번호 순서로 연결");
+});
+
+it("P4 결과: 상세 지도는 출발점 좌표와 이름을 받고, 없으면 null로 그린다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+  maps.routes = [];
+  await submitAndWait(await ready());
+  await toggle(wrapper!).trigger("click");
+  await vi.waitFor(() => expect(maps.routes.length).toBe(1));
+  expect(maps.routes[0]).toEqual([{ lat: 34.6662, lng: 135.5013 }, "난바"]);
+});
+
+it("P4 결과: 꼭 갈 곳 안내 띠 — 못 찾음 1곳은 문단 한 줄과 [조건 바꾸기], 휴무 1곳은 날짜가 같으면 'M/D(요일) 휴무'", async () => {
+  const wd = isoWeekday(defaultTripDate());
+  const [, m, d] = defaultTripDate().split("-").map(Number);
+  doneExtra = { must_visit_unmatched: ["없는곳"], must_visit_closed: [{ id: "pl_b", name_ko: "구로몬 시장", weekday: wd }] };
+  const w = await ready();
+  await submitAndWait(w);
+  const un = w.get('[data-testid="mv-unmatched"]');
+  expect(un.attributes("role")).toBe("status");
+  expect(un.get(".notice-head").text()).toBe("안내");
+  expect(un.get(".notice-title").text()).toBe("꼭 갈 곳을 찾지 못했어요");
+  expect(un.findAll("ul")).toHaveLength(0);
+  expect(un.findAll(".notice-detail").map((x) => x.text())).toEqual([
+    "'없는곳' — 등록된 장소에서 찾지 못했어요", "'꼭 갈 곳' 줄에서 장소 이름으로 찾아 고를 수 있어요."]);
+  const cl = w.get('[data-testid="mv-closed"]');
+  expect(cl.attributes("role")).toBe("status");
+  expect(cl.get(".notice-title").text()).toBe("꼭 갈 곳이 휴무일이에요");
+  const wdKo = "월화수목금토일"[wd - 1];
+  expect(cl.findAll(".notice-detail").map((x) => x.text())).toEqual([
+    `구로몬 시장 — ${m}/${d}(${wdKo}) 휴무`, "루트에는 그대로 넣었어요. 바꾸려면 카드의 [다른 곳으로 바꾸기]를 눌러 주세요."]);
+  expect(cl.find("button").exists()).toBe(false); // 휴무 띠에는 할 일 버튼 없음
+  await un.get('[data-testid="mv-unmatched-back"]').trigger("click"); // [조건 바꾸기] → 조건 화면
+  expect(w.find('[data-testid="condition-form"]').exists()).toBe(true);
+});
+
+it("P4 결과: 휴무 요일이 여행 날짜와 다르면 '{요일}요일 휴무'", async () => {
+  const other = (isoWeekday(defaultTripDate()) % 7) + 1;
+  doneExtra = { must_visit_closed: [{ id: "pl_a", name_ko: "도톤보리", weekday: other }] };
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.get('[data-testid="mv-closed"] .notice-detail').text()).toBe(`도톤보리 — ${"월화수목금토일"[other - 1]}요일 휴무`);
+});
+
+it("P4 결과: 못 찾음·휴무가 여럿이면 목록(못 찾음은 3줄 + '외 M곳'), 안내 띠 5종은 정해진 순서", async () => {
+  const wd = isoWeekday(defaultTripDate());
+  doneExtra = {
+    fallback: true, note_unused: true, relaxed: ["radius"],
+    must_visit_unmatched: ["가", "나", "다", "라", "마"],
+    must_visit_closed: [{ id: "pl_a", name_ko: "도톤보리", weekday: wd }, { id: "pl_b", name_ko: "구로몬 시장", weekday: 1 }],
+  };
+  const w = await ready();
+  await submitAndWait(w);
+  expect(notices(w)).toEqual(["fallback", "mv-unmatched", "mv-closed", "note-unused", "relaxed"]);
+  const un = w.get('[data-testid="mv-unmatched"]');
+  expect(un.get(".notice-title").text()).toBe("꼭 갈 곳 5곳을 찾지 못했어요");
+  expect(un.findAll("li").map((x) => x.text())).toEqual([
+    "'가' — 등록된 장소에서 찾지 못했어요", "'나' — 등록된 장소에서 찾지 못했어요", "'다' — 등록된 장소에서 찾지 못했어요", "외 2곳"]);
+  const cl = w.get('[data-testid="mv-closed"]');
+  expect(cl.get(".notice-title").text()).toBe("꼭 갈 곳 2곳이 휴무일이에요");
+  expect(cl.findAll("li")).toHaveLength(2);
+  expect(w.findAll(".panel-scroll > .notice").every((n) => n.attributes("role") === "status" && n.get(".notice-head").text() === "안내")).toBe(true);
+});
+
+it("P4 결과: 휴무인 꼭 갈 곳을 [다른 곳으로 바꾸기]로 바꾸면 그 줄이 띠에서 지워지고, 마지막 줄이면 띠가 사라진다", async () => {
+  doneExtra = { must_visit_closed: [{ id: "pl_b", name_ko: "구로몬 시장", weekday: 1 }, { id: "pl_a", name_ko: "도톤보리", weekday: 1 }] };
+  stubFetch({ replace: () => new Response(JSON.stringify(REPLACED), { status: 200 }) });
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.findAll('[data-testid="mv-closed"] li')).toHaveLength(2);
+  await w.findAll('[data-testid="replace"]')[1].trigger("click"); // pl_b(2번)
+  await w.get('[data-testid="replace-dislike"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toContain("신세카이"));
+  expect(w.get('[data-testid="mv-closed"]').text()).toContain("도톤보리");
+  expect(w.get('[data-testid="mv-closed"]').text()).not.toContain("구로몬 시장");
+  expect(w.find('[data-testid="mv-closed"] ul').exists()).toBe(false); // 한 곳 남아 문단 한 줄로
+  expect(w.get('[data-testid="mv-closed"] .notice-title').text()).toBe("꼭 갈 곳이 휴무일이에요");
+  expect(w.find('[data-testid="start-row"]').exists()).toBe(true); // 바꾸기 응답에 start가 없어도 출발점 유지
+});
+
+it("P4 결과: 안내가 없으면 꼭 갈 곳 띠도 없다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.find('[data-testid="mv-unmatched"]').exists()).toBe(false);
+  expect(w.find('[data-testid="mv-closed"]').exists()).toBe(false);
 });

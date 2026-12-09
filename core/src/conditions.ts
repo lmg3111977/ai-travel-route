@@ -1,7 +1,12 @@
-import type { BaseCity, City, Range, RouteRequest } from "./contract";
+import type { BaseCity, City, PlaceSearchItem, Range, RouteRequest } from "./contract";
+import { HttpError } from "./sse-client";
 
 /** 조건 화면이 들고 있는 값(요청에서 seed·토큰·본 장소를 뺀 것). companion null = 고르지 않음, 그대로 null로 보냄(D-062). */
 export type ConditionValues = Required<Omit<RouteRequest, "seed" | "turnstile_token" | "exclude_ids">>;
+
+/** 꼭 갈 곳 상한·장소 검색어 글자 수 상한(서버 contract.py MUST_VISIT_MAX·PLACE_QUERY_MAX와 같게). */
+export const MUST_VISIT_MAX = 3;
+export const PLACE_QUERY_MAX = 50;
 
 /** 이동 범위 단계: [값, 이름, 설명](메인.md 3절 문구). 요약·완화 안내도 이 이름을 쓴다. */
 export const RANGE_STEPS: [Range, string, string][] = [
@@ -18,14 +23,18 @@ export function rangeRowText(f: Pick<ConditionValues, "range" | "less_walking">)
 /** 결과 조건 요약 끝에 붙는 말: "{단계 이름}"(+ " · 걷기 적게") */
 export const rangeSummary = (f: Pick<ConditionValues, "range" | "less_walking">) =>
   rangeName(f.range) + (f.less_walking ? " · 걷기 적게" : "");
+/** 접힌 꼭 갈 곳 줄: 없으면 "없음"(· 기본 안 붙임), 하나면 그 이름, 둘 이상이면 "{첫 이름} 외 N곳". */
+export function mustVisitRowText(names: readonly string[]): string {
+  return names.length === 0 ? "없음" : names.length === 1 ? names[0] : `${names[0]} 외 ${names.length - 1}곳`;
+}
 /** 접힌 기준 도시 줄: 자동(기본) 또는 오사카 */
 export const baseCityRowText = (b: BaseCity): { text: string; dflt: boolean } =>
   b === "auto" ? { text: "자동", dflt: true } : { text: "오사카", dflt: false };
 
-/** 조건 화면의 처음 값(도시 오사카·내일·하루·난바, 이동 범위 시내 곳곳·걷기 적게 끔·기준 도시 자동). */
+/** 조건 화면의 처음 값(도시 오사카·내일·하루·꼭 갈 곳 없음, 이동 범위 시내 곳곳·걷기 적게 끔·기준 도시 자동). */
 export function defaultConditions(now = new Date()): ConditionValues {
   return {
-    city: "osaka", trip_date: defaultTripDate(now), duration: "full", start_point: "namba",
+    city: "osaka", trip_date: defaultTripDate(now), duration: "full", must_visit: [],
     budget: "mid", companion: null, themes: ["sight", "food"], lesser_known: "mid", note: "",
     base_city: "auto", range: "city", less_walking: false,
   };
@@ -33,7 +42,7 @@ export function defaultConditions(now = new Date()): ConditionValues {
 
 /** 요청 본문: 조건 값 전부(이동 범위 세 값 포함, 늘 들어간다) + seed·토큰·본 장소. */
 export function buildRouteRequest(f: ConditionValues, extra: Pick<RouteRequest, "seed" | "turnstile_token" | "exclude_ids">): RouteRequest {
-  return { ...f, themes: [...f.themes], ...extra };
+  return { ...f, themes: [...f.themes], must_visit: [...f.must_visit], ...extra };
 }
 
 const JST_OFFSET_MS = 9 * 60 * 60 * 1000; // 일본은 서머타임이 없다
@@ -69,4 +78,13 @@ export async function fetchCities(baseUrl: string, opts: { fetch?: typeof fetch 
   const res = await (opts.fetch ?? fetch)(`${baseUrl.replace(/\/+$/, "")}/api/cities`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as City[];
+}
+
+/** P4 GET /api/places/search: 꼭 갈 곳 이름 검색(우리 장소만, 구글 호출 없음). 거절(422·429·503)은 HttpError. */
+export async function searchPlaces(baseUrl: string, city: string, q: string,
+  opts: { limit?: number; fetch?: typeof fetch; signal?: AbortSignal } = {}): Promise<PlaceSearchItem[]> {
+  const qs = new URLSearchParams({ city, q, limit: String(opts.limit ?? 8) });
+  const res = await (opts.fetch ?? fetch)(`${baseUrl.replace(/\/+$/, "")}/api/places/search?${qs}`, { signal: opts.signal });
+  if (!res.ok) throw new HttpError(res.status, await res.text());
+  return (await res.json()) as PlaceSearchItem[];
 }

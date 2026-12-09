@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import {
-  addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
+  addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type LatLng, type MapFocus, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
+  type LatLng, type MapFocus, type PlaceSearchItem, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
   COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
@@ -19,8 +19,7 @@ import ReportDialog from "./ReportDialog.vue";
 import DocDialog from "./DocDialog.vue";
 import { DOC_TITLE, docLinkPath, isDocPath } from "./docs";
 
-const NAMBA = { lat: 34.6662, lng: 135.5013 };
-const START_KO = { namba: "난바", umeda: "우메다" } as const;
+const OSAKA_CENTER = { lat: 34.6662, lng: 135.5013 }; // 상세 지도를 처음 열 때의 가운데(루트를 그리면 전체 보기로 옮겨 감)
 const env = import.meta.env;
 // 로컬 개발에서 비어 있으면 로컬 백엔드를 쓴다. 배포 빌드는 .env 값이 꼭 있어야 한다.
 const apiBase = env.VITE_API_BASE_URL || (env.DEV ? "http://localhost:8000" : "");
@@ -48,21 +47,27 @@ const busy = ref(false);
 // companion null = 고르지 않음: 그대로 null로 보냄(D-062, 서버가 프롬프트에서 동행을 뺌)
 const form = ref<ConditionValues>(defaultConditions());
 const chosen = ref<string[]>([]); // 사용자가 고른 조건 줄(없으면 "· 기본")
+const mustPlaces = ref<PlaceSearchItem[]>([]); // 꼭 갈 곳으로 고른 장소(이름까지, form.must_visit은 이 순서의 id). 조건 화면을 오가도 남는다
+const findPlaces = (city: string, q: string, signal?: AbortSignal) => searchPlaces(apiBase, city, q, { signal });
 const submitting = ref(false); // [루트 만들기]·[다시 추천]·[다시 시도] 뒤 숨은 사람 확인 중(D-054 ⑯, D-066 ⑤)
 const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 실패(그 화면에 남아 주 버튼 위에 안내)
 // 메인·대기·결과 화면은 한 번에 하나만 보이므로 확인 상자도 하나만 있다(같은 ref)
 const checkBox = ref<InstanceType<typeof TurnstileBox>>();
 const example = ref<InstanceType<typeof ExampleDialog>>();
-const START_KO_FULL = START_KO as Record<string, string>;
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 /** 결과 머리 아래 조건 요약 한 줄(D-059 ③). 도시를 맨 앞에(제목에 도시 이름이 없어서, 결과.md 5절 [제안]). */
 const condSummary = computed(() => {
   const f = form.value;
   const city = cities.value.find((c) => c.code === f.city)?.name_ko ?? "오사카";
   const themes = (["sight", "food", "cafe"] as const).filter((t) => f.themes.includes(t)).map((t) => THEME_KO[t]).join(", ");
-  return `${city} · ${formatTripDate(f.trip_date)} · ${f.duration === "half" ? "반나절" : "하루"} · ${START_KO_FULL[f.start_point] ?? f.start_point} 출발 · ${themes} · ${rangeSummary(f)}`;
+  // P4: 출발점은 서버가 고른다(route.start). 없으면 출발 칸을 통째로 뺀다
+  const start = state.value.start ? `${state.value.start.name_ko} 출발 · ` : "";
+  return `${city} · ${formatTripDate(f.trip_date)} · ${f.duration === "half" ? "반나절" : "하루"} · ${start}${themes} · ${rangeSummary(f)}`;
 });
-const mapAlt = computed(() => `루트 지도: ${START_KO_FULL[form.value.start_point] ?? "출발 지점"} 출발, ${state.value.places.length}곳을 번호 순서로 연결`);
+const mapAlt = computed(() => {
+  const n = state.value.places.length, start = state.value.start;
+  return start ? `루트 지도: ${start.name_ko} 출발, ${n}곳을 번호 순서로 연결` : `루트 지도: ${n}곳을 번호 순서로 연결`;
+});
 // R2a: 이미 본 장소 id(이 탭의 sessionStorage에만, 서버에 사용자별로 남기지 않음 D-018)
 const sessionStore = (() => { try { return window.sessionStorage; } catch { return undefined; } })();
 const seen = ref<string[]>(loadSeen(sessionStore));
@@ -82,7 +87,8 @@ const canAgain = computed(() => screen.value === "waiting" && !busy.value
 let renderer: MapRenderer | undefined;
 let authFailed = false;
 let mapLoading: Promise<void> | undefined; // Maps JS는 [상세 지도 보기]를 처음 누를 때 한 번만 불러온다(D-044 ③)
-const lastStart = ref<LatLng | null>(null); // 지금 보여 주는 결과의 출발 좌표
+// 지금 보여 주는 결과의 출발 좌표(서버가 고른 출발점, 없으면 null = 출발 핀·선 없음)
+const startLL = computed<LatLng | null>(() => (state.value.start ? { lat: state.value.start.lat, lng: state.value.start.lng } : null));
 // D-044: 지도 영역은 결과 화면에만. 기본은 정적 이미지, [상세 지도 보기] 뒤에만 라이브 지도
 const showMap = computed(() => !isTextPage && screen.value === "waiting" && state.value.phase === "done");
 const liveMap = ref(false);
@@ -94,12 +100,12 @@ const mapWrap = ref<HTMLElement>();
 const mapBox = ref<{ w: number; h: number } | null>(null);
 const measureMap = () => { mapBox.value = { w: mapWrap.value?.clientWidth ?? 0, h: mapWrap.value?.clientHeight ?? 0 }; };
 // 새 결과(상태·출발점이 바뀜)는 다시 잰다. 보이는 중이면 바로, 숨은 중이면 보일 때. 같은 결과에서 보였다 숨었다 하는 건 다시 재지 않는다
-watch([state, lastStart], () => { mapBox.value = null; if (showMap.value && mapWrap.value?.clientWidth) measureMap(); }, { flush: "pre" });
+watch(state, () => { mapBox.value = null; if (showMap.value && mapWrap.value?.clientWidth) measureMap(); }, { flush: "pre" });
 // v-show의 display 바뀜은 이 갱신의 후처리에서 적용되므로, 한 틱 뒤(보이게 된 다음)에 잰다
 watch([showMap, mapBox], () => { if (showMap.value && !mapBox.value) nextTick(() => { if (showMap.value && !mapBox.value) measureMap(); }); }, { flush: "post" });
-const staticSrc = computed(() => showMap.value && mapBox.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY && lastStart.value
-  ? staticMapUrl(state.value, lastStart.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY, box: mapBox.value }) : "");
-const overlay = computed(() => (staticSrc.value && lastStart.value ? staticOverlay(state.value, lastStart.value, mapBox.value ?? undefined) : { lines: [], pins: [] }));
+const staticSrc = computed(() => showMap.value && mapBox.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY
+  ? staticMapUrl(state.value, startLL.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY, box: mapBox.value }) : "");
+const overlay = computed(() => (staticSrc.value ? staticOverlay(state.value, startLL.value, mapBox.value ?? undefined) : { lines: [], pins: [] }));
 const canStatic = computed(() => !!staticSrc.value && !staticFailed.value); // 기본 지도(정적 이미지)를 보여 줄 수 있는지
 const placeNames = computed(() => Object.fromEntries(state.value.places.map((p) => [p.id, p.name_ko])));
 // 상세 지도에 마지막으로 그린 결과·강조(메모리에만). 기본↔상세를 오가도 같은 결과면 다시 그리지 않는다(구글 재요청 없음)
@@ -245,7 +251,7 @@ async function loadMap() {
   mapNote.value = "지도를 불러오는 중…";
   try {
     renderer = await createMapRenderer(mapEl.value!, {
-      apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: NAMBA,
+      apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: OSAKA_CENTER,
       onMoved: (m) => { liveMoved.value = m; },
       onPick: (id) => { void pickFromMap(id); },
       // 로드가 끝난 뒤에 와도 정적 지도로 돌아가게 liveMap도 끈다
@@ -260,11 +266,11 @@ async function loadMap() {
 
 /** 라이브 지도를 지금 결과·강조에 맞춘다(열 때·바꾸기 뒤). 결과가 바뀌었을 때만 처음부터 다시 그린다. */
 function redrawLive() {
-  if (!liveMap.value || !renderer || !lastStart.value) return;
+  if (!liveMap.value || !renderer) return;
   try {
     const s = toRaw(state.value);
     if (drawn !== s) {
-      drawState(renderer, s, lastStart.value);
+      drawState(renderer, s, startLL.value, s.start?.name_ko);
       drawn = s;
       liveFocus = null; // 다시 그리면 전체 보기·강조 없음
     }
@@ -336,10 +342,10 @@ function applyRelax(patch: RelaxSuggestion["patch"]) {
   toForm();
 }
 
-/** 예시 루트 창 [이 조건으로 채우기]: 반나절·난바·관광지+맛집으로 채운다(날짜는 그대로, 시안 v4 동작). */
+/** 예시 루트 창 [이 조건으로 채우기]: 반나절·관광지+맛집으로 채운다(날짜·꼭 갈 곳은 그대로, 출발은 채우지 않음 P4). */
 function fillExample() {
-  form.value = { ...form.value, duration: "half", start_point: "namba", themes: ["sight", "food"] };
-  markChosen(["duration", "start_point", "themes"]);
+  form.value = { ...form.value, duration: "half", themes: ["sight", "food"] };
+  markChosen(["duration", "themes"]);
   toForm();
 }
 
@@ -462,8 +468,6 @@ async function run(excludeIds: string[] = []) {
   drawn = undefined;
   liveFocus = null;
   const req = buildRouteRequest(form.value, { turnstile_token: turnstileToken, exclude_ids: excludeIds });
-  const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
-  lastStart.value = start;
   try {
     await streamRoute(apiBase, req, (e) => {
       state.value = reduceRoute(state.value, e);
@@ -501,7 +505,7 @@ async function run(excludeIds: string[] = []) {
       <header class="top"><a href="/" class="home">AI 여행 루트</a></header>
       <div class="page-main"><div class="col">
         <p v-if="loadError" class="band" role="alert">{{ loadError }}</p>
-        <ConditionForm v-if="screen === 'form'" v-model="form" v-model:chosen="chosen" :cities="cities"
+        <ConditionForm v-if="screen === 'form'" v-model="form" v-model:chosen="chosen" v-model:places="mustPlaces" :cities="cities" :search-places="findPlaces"
                        :disabled="busy || !apiBase || !cities.length" :submitting="submitting"
                        @submit="submit" @example="example?.open()">
           <template #check><TurnstileBox v-if="siteKey" ref="checkBox" v-model="token" :site-key="siteKey"
@@ -521,7 +525,7 @@ async function run(excludeIds: string[] = []) {
     <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
       <ResultPanel :state="state" :conditions="condSummary" :range="form.range"
-                   :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
+                   :start-label="state.start?.name_ko ?? null" :trip-date="form.trip_date" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt"
@@ -546,6 +550,7 @@ async function run(excludeIds: string[] = []) {
       <!-- 기본 지도는 상세 지도를 보는 동안 숨기기만 한다(이미지를 다시 받지 않고, 확대·위치도 그대로) -->
       <div v-show="!liveMap" class="static-wrap" data-testid="static-wrap">
         <StaticMap v-if="canStatic" :src="staticSrc" :overlay="overlay" :focus="focus" :alt="mapAlt" :names="placeNames"
+                   :start-title="state.start ? `${state.start.name_ko} 출발` : undefined"
                    @error="staticFailed = true" @pick="pickFromMap" />
         <p v-if="staticFailed && !mapNote" class="map-note" data-testid="static-fail">
           기본 지도 이미지를 받지 못했어요. [상세 지도 보기]로 볼 수 있어요.</p>

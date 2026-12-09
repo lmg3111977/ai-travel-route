@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { COMMENT_NOTE_MAX, DISCLAIMER, THANKS_TEXT, buildTimeline, placeMapsUrl, relaxedNotice, sameFocus, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
+import { COMMENT_NOTE_MAX, DISCLAIMER, THANKS_TEXT, buildTimeline, mustVisitClosedNotice, mustVisitUnmatchedNotice, placeMapsUrl, relaxedNotice, sameFocus, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
 import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
-  state: RouteState; startLabel: string; conditions: string; range: Range; changedId: string | null;
+  // startLabel: 서버가 고른 출발점 이름(없으면 null = 출발 줄 없음) · tripDate: 여행 날짜 YYYY-MM-DD(휴무 요일 비교)
+  state: RouteState; startLabel: string | null; tripDate: string; conditions: string; range: Range; changedId: string | null;
   replacing: string | null; replaceError: string; replaceErrorId: string | null; replaceMsg: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
   // L7 별점: 고른 별(0 = 아직)·단계(idle 고르는 중 → sending → thanks 감사 문구 → leaving 내려감 → done 사라짐)·
   // 오류 안내 한 줄, 첫 결과 뒤 묻기 창을 띄웠는지
@@ -51,6 +52,8 @@ const REMOVED_KO = { closed: "영업하지 않아 뺐어요" } as const;
 
 const rows = computed(() => buildTimeline(props.state));
 const relaxed = computed(() => relaxedNotice(props.state.relaxed, props.range, props.state.places.length));
+const mvUnmatched = computed(() => mustVisitUnmatchedNotice(props.state.mustVisitUnmatched));
+const mvClosed = computed(() => mustVisitClosedNotice(props.state.mustVisitClosed, props.tripDate));
 /** 정거장 아래(머무는 동안) 선: 다음에 이동 구간이 있으면 가는 회색 선, 마지막 정거장은 선 없음. 이동 모양은 구간 줄이 그린다. */
 function railAfter(i: number) {
   return rows.value[i + 1]?.kind === "leg" ? "" : "end";
@@ -78,6 +81,23 @@ function legText(l: Leg) {
       <div class="notice-body"><p class="notice-title">AI 없이 고른 결과예요</p>
         <p class="notice-detail">AI가 답을 주지 못해 조건과 거리로만 골랐어요. 그래서 한 줄 소개가 짧아요. [다시 추천]으로 다시 받아 볼 수 있어요.</p></div>
     </div>
+    <!-- 안내 띠 순서(결과.md 5절): AI 없이 → 꼭 갈 곳 못 찾음 → 꼭 갈 곳 휴무 → 메모 → 완화. 모두 파란 안내 띠 -->
+    <div v-if="mvUnmatched" class="notice mv-notice" role="status" data-testid="mv-unmatched">
+      <p class="notice-head">안내</p>
+      <div class="notice-body"><p class="notice-title">{{ mvUnmatched.title }}</p>
+        <p v-if="mvUnmatched.items.length === 1" class="notice-detail">{{ mvUnmatched.items[0] }}</p>
+        <ul v-else class="notice-list"><li v-for="l in mvUnmatched.items" :key="l" class="notice-detail">{{ l }}</li><li
+          v-if="mvUnmatched.more" class="notice-detail" data-testid="mv-unmatched-more">외 {{ mvUnmatched.more }}곳</li></ul>
+        <p class="notice-detail">{{ mvUnmatched.detail }}</p>
+        <div class="relax"><button type="button" class="relax-btn" data-testid="mv-unmatched-back" @click="$emit('back')">조건 바꾸기</button></div></div>
+    </div>
+    <div v-if="mvClosed" class="notice mv-notice" role="status" data-testid="mv-closed">
+      <p class="notice-head">안내</p>
+      <div class="notice-body"><p class="notice-title">{{ mvClosed.title }}</p>
+        <p v-if="mvClosed.items.length === 1" class="notice-detail">{{ mvClosed.items[0] }}</p>
+        <ul v-else class="notice-list"><li v-for="l in mvClosed.items" :key="l" class="notice-detail">{{ l }}</li></ul>
+        <p class="notice-detail">{{ mvClosed.detail }}</p></div>
+    </div>
     <div v-if="state.noteUnused" class="notice" role="status" data-testid="note-unused">
       <p class="notice-head">안내</p>
       <div class="notice-body"><p class="notice-title">적어 주신 '하고 싶은 것'을 장소 후보를 모을 때는 반영하지 못했어요</p>
@@ -94,10 +114,12 @@ function legText(l: Leg) {
 
     <ol class="tl" data-testid="timeline">
       <template v-for="(r, i) in rows" :key="i">
-        <li v-if="r.kind === 'start'" class="stop">
-          <span class="rail" :class="railAfter(i)"><span class="stopno startno">출발</span></span>
-          <span class="body"><span class="pname">{{ startLabel }}</span></span>
-        </li>
+        <template v-if="r.kind === 'start'">
+          <li v-if="startLabel" class="stop" data-testid="start-row">
+            <span class="rail" :class="railAfter(i)"><span class="stopno startno">출발</span></span>
+            <span class="body"><span class="pname">{{ startLabel }}</span></span>
+          </li>
+        </template>
         <li v-else-if="r.kind === 'leg'" class="leg" data-testid="leg" data-focus
             :class="{ est: r.leg.mode === 'transit_est', selected: sameFocus(focus, { kind: 'leg', to: r.leg.to }) }"
             @click="pick($event, { kind: 'leg', to: r.leg.to })">
@@ -206,4 +228,7 @@ function legText(l: Leg) {
 <style scoped>
 /* 카드 링크 줄 나눔: 다음 링크를 둘째 줄 맨 앞으로 보낸다(높이 0, 읽기 대상 아님) */
 .acts-break { flex-basis: 100%; height: 0; }
+/* 꼭 갈 곳 안내 띠: 긴 장소 이름·검색어도 375에서 넘치지 않게 */
+.mv-notice { overflow-wrap: anywhere; }
+.mv-notice .notice-detail + .notice-detail, .mv-notice .notice-list + .notice-detail { margin-top: var(--space-xs); }
 </style>

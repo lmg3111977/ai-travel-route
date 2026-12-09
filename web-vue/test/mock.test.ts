@@ -2,9 +2,10 @@
 import { describe, expect, it } from "vitest";
 import { createSseParser, type ReplaceResponse, type RouteEvent } from "@ai-travel/core";
 import { createMockApi } from "../mock/api";
+import { mockApiPlugin } from "../mock/plugin";
 import recordings from "../mock/recordings.json";
 
-const REQ = { duration: "full", start_point: "namba", budget: "mid", themes: ["sight", "food"], lesser_known: "mid" } as const;
+const REQ = { duration: "full", budget: "mid", themes: ["sight", "food"], lesser_known: "mid" } as const;
 
 function parse(body: string): RouteEvent[] {
   const out: RouteEvent[] = [];
@@ -39,12 +40,43 @@ describe("목업 API", () => {
     expect(order(api.routeEvents(REQ))).not.toBe(order(api.routeEvents(REQ)));
   });
 
-  it("반나절·우메다 요청은 그 조건으로 녹화한 응답", () => {
-    const ev = createMockApi().routeEvents({ ...REQ, duration: "half", start_point: "umeda" });
-    const rec = recordings.routes.filter((r) => r.duration === "half" && r.start_point === "umeda");
+  it("반나절 요청은 그 조건으로 녹화한 응답", () => {
+    const ev = createMockApi().routeEvents({ ...REQ, duration: "half" });
+    const rec = recordings.routes.filter((r) => r.duration === "half");
     expect(rec.length).toBeGreaterThan(0);
     const ids = (ev.find((e) => e.type === "route") as { order: string[] }).order;
     expect(rec.some((r) => JSON.stringify((r.events.find((e) => e.type === "route") as { order: string[] }).order) === JSON.stringify(ids))).toBe(true);
+  });
+
+  it("P4: 모든 녹화본의 route에 서버가 고른 출발점 start가 있고, 옛 start_point 필드는 없다", () => {
+    for (const r of recordings.routes) {
+      expect(r).not.toHaveProperty("start_point");
+      const route = r.events.find((e) => e.type === "route") as Extract<RouteEvent, { type: "route" }>;
+      expect(route.start).toMatchObject({ code: expect.any(String), name_ko: expect.any(String), lat: expect.any(Number), lng: expect.any(Number) });
+    }
+    const names = new Set(recordings.routes.map((r) => (r.events.find((e) => e.type === "route") as { start: { name_ko: string } }).start.name_ko));
+    expect([...names].sort()).toEqual(["난바", "우메다"]);
+  });
+
+  it("P4: 장소 검색은 이름(한글·현지어)에 검색어가 든 곳을 limit개까지, 빈 검색어는 없음", () => {
+    const api = createMockApi();
+    const hit = api.searchPlaces("osaka", "시", 100);
+    expect(hit.length).toBeGreaterThan(0);
+    for (const h of hit) {
+      expect(Object.keys(h).sort()).toEqual(["area", "id", "name_ko", "name_local", "theme"]);
+      expect(h.name_ko + h.name_local).toContain("시");
+    }
+    expect(api.searchPlaces("osaka", "시", 1)).toHaveLength(1);
+    expect(api.searchPlaces("osaka", "  ")).toEqual([]);
+    expect(api.searchPlaces("osaka", "없는이름zzz")).toEqual([]);
+  });
+
+  it("P4: 바꾸기 응답의 route는 start를 유지한다", () => {
+    const api = createMockApi();
+    const ev = api.routeEvents(REQ);
+    const route = ev.find((e) => e.type === "route") as Extract<RouteEvent, { type: "route" }>;
+    const r = api.replace({ rec_id: (ev[0] as { rec_id: string }).rec_id, replace_id: route.order[0], kept_ids: route.order, exclude_ids: [] });
+    expect(r.route.start).toEqual(route.start);
   });
 
   it("바꾸기: 루트에 없는 장소로 바꾸고, 순서·구간의 id도 새 장소로", () => {
@@ -68,5 +100,42 @@ describe("목업 API", () => {
     const first = api.replace({ rec_id: "x", replace_id: route.order[0], kept_ids: route.order, exclude_ids: [] }) as ReplaceResponse;
     const second = api.replace({ rec_id: "x", replace_id: route.order[0], kept_ids: route.order, exclude_ids: [first.place.id] }) as ReplaceResponse;
     expect(second.place.id).not.toBe(first.place.id);
+  });
+});
+
+// 플러그인의 미들웨어를 꺼내 가짜 요청·응답으로 부른다(Vite 서버 없이)
+async function callMock(url: string, method = "GET") {
+  let mw: ((req: unknown, res: unknown, next: () => void) => void) | undefined;
+  const plugin = mockApiPlugin({ placeholderMap: false });
+  (plugin.configureServer as (s: unknown) => void)({ middlewares: { use: (f: typeof mw) => { mw = f; } }, config: { logger: { error() {} } } });
+  return await new Promise<{ status: number; body: string; passed: boolean }>((resolve) => {
+    const res = {
+      headersSent: false, status: 0,
+      on() {}, writeHead(s: number) { this.status = s; return this; },
+      end(b?: string) { resolve({ status: this.status, body: b ?? "", passed: false }); },
+    };
+    const req = { url, method, [Symbol.asyncIterator]: async function* () {} };
+    mw!(req, res, () => resolve({ status: 0, body: "", passed: true }));
+  });
+}
+
+describe("목업 서버 GET /api/places/search (P4)", () => {
+  it("검색어에 맞는 장소를 {id, name_ko, name_local, theme, area}[]로 준다", async () => {
+    const some = createMockApi().searchPlaces("osaka", "시", 1)[0];
+    const r = await callMock(`/api/places/search?city=osaka&q=${encodeURIComponent(some.name_ko.slice(0, 1))}&limit=3`);
+    expect(r.status).toBe(200);
+    const items = JSON.parse(r.body) as { id: string }[];
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.length).toBeLessThanOrEqual(3);
+  });
+  it("q가 비거나 50자를 넘으면 422(실제 서버와 같게), 50자는 통과", async () => {
+    expect((await callMock("/api/places/search?city=osaka&q=")).status).toBe(422);
+    expect((await callMock("/api/places/search?city=osaka")).status).toBe(422);
+    expect((await callMock(`/api/places/search?city=osaka&q=${"가".repeat(51)}`)).status).toBe(422);
+    expect((await callMock(`/api/places/search?city=osaka&q=${"가".repeat(50)}`)).status).toBe(200);
+  });
+  it("limit은 1~10(기본 8): 범위 밖이면 422", async () => {
+    expect((await callMock("/api/places/search?city=osaka&q=가&limit=0")).status).toBe(422);
+    expect((await callMock("/api/places/search?city=osaka&q=가&limit=11")).status).toBe(422);
   });
 });
