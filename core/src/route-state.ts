@@ -1,4 +1,4 @@
-import type { CapKind, ErrorCode, LatLng, Leg, Place, RouteEvent } from "./contract";
+import type { CapKind, ErrorCode, LatLng, Leg, Place, Relaxed, RouteEvent } from "./contract";
 import type { MapRenderer } from "./map-renderer";
 import { legPaths } from "./timeline";
 
@@ -27,12 +27,13 @@ export interface RouteState {
   intros: Record<string, Intro>;
   fallback: boolean;
   noteUnused: boolean; // R1: 메모를 후보 고르기에 반영하지 못함 → 결과에 짧은 안내
+  relaxed: Relaxed[]; // P2: 후보가 모자라 서버가 푼 조건(없으면 빈 목록) → 결과에 완화 안내
   error: { code: ErrorCode; hint: string; cap?: CapKind | null } | null;
 }
 
 export function initialRouteState(): RouteState {
   return { phase: "waiting", recId: null, stage: null, places: [], removed: [], legs: [],
-    intros: {}, fallback: false, noteUnused: false, error: null };
+    intros: {}, fallback: false, noteUnused: false, relaxed: [], error: null };
 }
 
 /** SSE 이벤트 → 화면 상태(D-017: Vue·React가 같이 쓰는 순수 함수, 이전 상태를 바꾸지 않음). */
@@ -60,7 +61,7 @@ export function reduceRoute(s: RouteState, e: RouteEvent): RouteState {
     case "intro":
       return { ...s, intros: { ...s.intros, [e.id]: e } };
     case "done":
-      return { ...s, phase: "done", fallback: e.fallback, noteUnused: e.note_unused ?? false };
+      return { ...s, phase: "done", fallback: e.fallback, noteUnused: e.note_unused ?? false, relaxed: e.relaxed ?? [] };
     case "error":
       return { ...s, phase: "error", error: { code: e.code, hint: e.hint, cap: e.cap } };
     default:

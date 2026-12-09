@@ -57,6 +57,8 @@ describe("reduceRoute", () => {
     const s = run([{ type: "done", rec_id: "r1", fallback: false, note_unused: true }]);
     expect(s.noteUnused).toBe(true);
     expect(run([{ type: "done", rec_id: "r1", fallback: false }]).noteUnused).toBe(false); // 예전 서버
+    expect(run([{ type: "done", rec_id: "r1", fallback: false }]).relaxed).toEqual([]); // relaxed 없는 옛 응답
+    expect(run([{ type: "done", rec_id: "r1", fallback: false, relaxed: ["radius", "count"] }]).relaxed).toEqual(["radius", "count"]);
   });
 
   it("ends on error", () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from "vue";
 import {
-  NOTE_MAX, addDays, defaultTripDate, formatTripDate, maxTripDate, minTripDate,
+  NOTE_MAX, RANGE_STEPS, addDays, baseCityRowText, defaultTripDate, formatTripDate, maxTripDate, minTripDate, rangeRowText,
   type City, type Companion, type ConditionValues, type Theme,
 } from "@ai-travel/core";
 import DateSegments from "./DateSegments.vue";
@@ -9,7 +9,7 @@ import CoverageMap from "./CoverageMap.vue";
 
 // 메인(조건) 화면 — 시안 v5·설계/디자인/screens/메인.md. 맨 위 제목 + 자연어 입력칸(note, D-055), 조건 줄 6개는
 // 처음에 기본값으로 접혀 있고(D-055) 누른 줄만 그 자리에서 큰 질문으로 열린다(D-054). 고르면 아직 기본값인 다음 줄이 열린다.
-// 확정은 [루트 만들기] 하나(D-055). 도시는 조건 줄 첫 줄(D-059).
+// 확정은 [루트 만들기] 하나(D-055). 도시는 조건 줄 첫 줄(D-059). 테마 아래 줄 둘(P2): 이동 범위(걷기 적게 포함)·기준 도시.
 const props = defineProps<{ cities: City[]; disabled: boolean; submitting: boolean }>();
 const form = defineModel<ConditionValues>({ required: true });
 /** 사용자가 고른 조건 줄(city·trip_date·duration·start_point·themes). 없으면 "· 기본"을 보인다. */
@@ -43,12 +43,19 @@ const STEPS = [
   { key: "duration", k: "기간", q: "얼마나 다니나요?" },
   { key: "start_point", k: "출발", q: "어디서 출발하나요?" },
   { key: "themes", k: "테마", q: "무엇을 하고 싶나요?", hint: "여러 개 고를 수 있어요." },
+  { key: "range", k: "이동 범위", q: "얼마나 넓게 다닐까요?" },
+  { key: "base_city", k: "기준 도시", q: "어디를 중심으로 찾을까요?" },
 ] as const;
+const BASE_CITIES: [ConditionValues["base_city"], string, string?][] = [["auto", "자동", "알아서 정해요."], ["osaka", "오사카"]];
 const MORE = STEPS.length;
 const stepValue = computed(() => [
   cityName.value, formatTripDate(form.value.trip_date), form.value.duration === "half" ? "반나절" : "하루",
   START_KO[form.value.start_point]?.[0] ?? form.value.start_point, themesText.value,
+  rangeRowText(form.value).text, baseCityRowText(form.value.base_city).text,
 ]);
+/** 접힌 줄에 "· 기본"을 붙일지: 이동 범위·기준 도시는 값이 기본일 때(둘 다 기본/자동), 나머지는 아직 안 골랐을 때 */
+const stepDflt = computed(() => STEPS.map((s) => s.key === "range" ? rangeRowText(form.value).dflt
+  : s.key === "base_city" ? baseCityRowText(form.value.base_city).dflt : !chosen.value.includes(s.key)));
 const more = computed(() => {
   const f = form.value;
   return {
@@ -76,6 +83,7 @@ async function collapse(i: number) {
 function mark(key: string) { if (!chosen.value.includes(key)) chosen.value = [...chosen.value, key]; }
 function pick<K extends keyof ConditionValues>(i: number, key: K, v: ConditionValues[K]) {
   form.value[key] = v;
+  if (key === "city") form.value.base_city = "auto"; // 도시를 고르면 기준 도시는 자동으로 돌아간다
   mark(key);
   go(STEPS.findIndex((s, n) => n > i && !chosen.value.includes(s.key)));
 }
@@ -168,6 +176,20 @@ function onFormEnter(e: KeyboardEvent) {
                       :aria-pressed="form.start_point === sp" @click="pick(i, 'start_point', sp as 'namba' | 'umeda')">
                 <span class="a">{{ START_KO[sp]?.[0] ?? sp }}</span><span class="b">{{ START_KO[sp]?.[1] }}</span></button>
             </div>
+            <div v-else-if="s.key === 'range'" class="opts one" role="group" aria-labelledby="q">
+              <!-- 걷기 적게: 단계 위에 켜고 끄는 상자(질문을 닫지 않음) -->
+              <button type="button" class="opt walk" :class="{ on: form.less_walking }" :aria-pressed="form.less_walking"
+                      aria-describedby="walk-d" data-testid="less-walking" @click="form.less_walking = !form.less_walking">
+                <span class="a">걷기 적게</span><span id="walk-d" class="b">걷는 구간을 줄여서 찾아요.</span></button>
+              <button v-for="[v, a, b] in RANGE_STEPS" :key="v" type="button" class="opt" :class="{ on: form.range === v }"
+                      :aria-pressed="form.range === v" :aria-describedby="`range-d-${v}`" :data-testid="`range-${v}`"
+                      @click="pick(i, 'range', v)"><span class="a">{{ a }}</span><span :id="`range-d-${v}`" class="b">{{ b }}</span></button>
+            </div>
+            <div v-else-if="s.key === 'base_city'" class="opts three" role="group" aria-labelledby="q">
+              <button v-for="[v, a, b] in BASE_CITIES" :key="v" type="button" class="opt" :class="{ on: form.base_city === v }"
+                      :aria-pressed="form.base_city === v" :aria-describedby="b ? `base-d-${v}` : undefined"
+                      @click="pick(i, 'base_city', v)"><span class="a">{{ a }}</span><span v-if="b" :id="`base-d-${v}`" class="b">{{ b }}</span></button>
+            </div>
             <div v-else class="opts three" role="group" aria-labelledby="q">
               <button v-for="[t, l] in THEMES" :key="t" type="button" class="opt" :class="{ on: form.themes.includes(t) }"
                       :aria-pressed="form.themes.includes(t)" :data-testid="`theme-${t}`" @click="toggleTheme(t)">
@@ -175,10 +197,10 @@ function onFormEnter(e: KeyboardEvent) {
             </div>
           </section>
           <button v-else :ref="(el) => { if (el) rowEls[i] = el as HTMLElement; }" type="button" class="row"
-                  :class="{ dflt: !chosen.includes(s.key) }" :aria-expanded="false"
+                  :class="{ dflt: stepDflt[i] }" :aria-expanded="false"
                   data-testid="cond-row" @click="go(i)">
             <span class="k">{{ s.k }}</span>
-            <span class="v">{{ stepValue[i] }}<span v-if="!chosen.includes(s.key)" class="d"> · 기본</span></span>
+            <span class="v">{{ stepValue[i] }}<span v-if="stepDflt[i]" class="d"> · 기본</span></span>
             <span class="chev" aria-hidden="true">›</span>
           </button>
         </template>

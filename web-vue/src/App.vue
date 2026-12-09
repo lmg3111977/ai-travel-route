@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import {
-  addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
+  addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
   COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
@@ -46,10 +46,7 @@ const refusal = ref<Refusal | null>(null); // 스트림 열기 전 거절(403·4
 const token = ref<string | null>(null);
 const busy = ref(false);
 // companion null = 고르지 않음: 그대로 null로 보냄(D-062, 서버가 프롬프트에서 동행을 뺌)
-const form = ref<ConditionValues>({
-  city: "osaka", trip_date: defaultTripDate(), duration: "full", start_point: "namba",
-  budget: "mid", companion: null, themes: ["sight", "food"], lesser_known: "mid", note: "",
-});
+const form = ref<ConditionValues>(defaultConditions());
 const chosen = ref<string[]>([]); // 사용자가 고른 조건 줄(없으면 "· 기본")
 const submitting = ref(false); // [루트 만들기]·[다시 추천]·[다시 시도] 뒤 숨은 사람 확인 중(D-054 ⑯, D-066 ⑤)
 const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 실패(그 화면에 남아 주 버튼 위에 안내)
@@ -63,7 +60,7 @@ const condSummary = computed(() => {
   const f = form.value;
   const city = cities.value.find((c) => c.code === f.city)?.name_ko ?? "오사카";
   const themes = (["sight", "food", "cafe"] as const).filter((t) => f.themes.includes(t)).map((t) => THEME_KO[t]).join(", ");
-  return `${city} · ${formatTripDate(f.trip_date)} · ${f.duration === "half" ? "반나절" : "하루"} · ${START_KO_FULL[f.start_point] ?? f.start_point} 출발 · ${themes}`;
+  return `${city} · ${formatTripDate(f.trip_date)} · ${f.duration === "half" ? "반나절" : "하루"} · ${START_KO_FULL[f.start_point] ?? f.start_point} 출발 · ${themes} · ${rangeSummary(f)}`;
 });
 const mapAlt = computed(() => `루트 지도: ${START_KO_FULL[form.value.start_point] ?? "출발 지점"} 출발, ${state.value.places.length}곳을 번호 순서로 연결`);
 // R2a: 이미 본 장소 id(이 탭의 sessionStorage에만, 서버에 사용자별로 남기지 않음 D-018)
@@ -455,8 +452,7 @@ async function run(excludeIds: string[] = []) {
   renderer?.clear();
   drawn = undefined;
   liveFocus = null;
-  const req = { ...form.value, themes: [...form.value.themes],
-    turnstile_token: turnstileToken, exclude_ids: excludeIds };
+  const req = buildRouteRequest(form.value, { turnstile_token: turnstileToken, exclude_ids: excludeIds });
   const start = cities.value.find((c) => c.code === req.city)?.start_points[req.start_point] ?? NAMBA;
   lastStart.value = start;
   try {
@@ -515,7 +511,7 @@ async function run(excludeIds: string[] = []) {
     </section>
     <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
-      <ResultPanel :state="state" :conditions="condSummary"
+      <ResultPanel :state="state" :conditions="condSummary" :range="form.range"
                    :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
@@ -613,6 +609,8 @@ button, input, textarea { font: inherit; color: inherit; }
 .opts { display: grid; gap: var(--space-sm); }
 .opts.two { grid-template-columns: 1fr 1fr; }
 .opts.three { grid-template-columns: repeat(3, 1fr); }
+.opts.one { grid-template-columns: 1fr; } /* 이동 범위: 설명 한 줄이 들어가게 한 열·폭 전체(375에서도 같음) */
+.opt.walk { min-height: var(--size-touch); }
 .opt { min-height: calc(var(--size-touch) + var(--space-xl)); border: 1px solid var(--color-line-input); border-radius: var(--radius-lg); background: var(--color-bg); cursor: pointer; padding: var(--space-sm) var(--space-md); text-align: center; }
 .opt:hover { background: var(--color-surface); }
 .opt .a { display: block; font-size: var(--font-size-xl); font-weight: 600; }
@@ -798,6 +796,7 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .notice-body { padding: var(--space-md); }
 .notice-title { margin: 0 0 var(--space-xs); font-weight: 700; font-size: var(--font-size-lg); }
 .notice-detail { margin: 0; font-size: var(--font-size-md); }
+.notice-list { margin: 0; padding-left: var(--space-lg); }
 .notice.warn { border-color: var(--color-warn-band); }
 .notice.warn .notice-head { background: var(--color-warn-band); }
 .relax { display: flex; flex-direction: column; gap: var(--space-sm); margin-top: var(--space-md); }
