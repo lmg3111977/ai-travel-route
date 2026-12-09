@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INITIAL_VIEW, MAX_ZOOM, fitBox, googleZoomOf, isInitialView, zoomToward, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
+import { INITIAL_VIEW, MAX_ZOOM, clampView, coverOf, fitBox, googleZoomOf, isInitialView, zoomToward, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
 
 describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
   it("초기 상태는 배율 1·위치 0", () => {
@@ -52,30 +52,73 @@ describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
     expect(v.y + v.scale * 100).toBeCloseTo(110);
   });
 
-  it("fitBox: 상자 가운데가 틀 가운데로 오고 여백 안에 들어간다(contain 여백 포함)", () => {
-    // 틀 1000×640, 이미지 640 → 한 변 640, 가로 여백 180
-    const v = fitBox({ x0: 300, y0: 300, x1: 380, y1: 340 }, 1000, 640, 640, 40);
-    expect(v.scale).toBe(MAX_ZOOM); // (560/80=7, 560/40=14) → 4로 묶임
-    expect(v.x + v.scale * (180 + 340)).toBeCloseTo(500);
-    expect(v.y + v.scale * 320).toBeCloseTo(320);
-    const all = fitBox({ x0: 0, y0: 0, x1: 640, y1: 640 }, 640, 640, 640, 40);
+  it("fitBox: 상자 가운데가 틀 가운데로 오고 여백 안에 들어간다(cover 오프셋 포함)", () => {
+    // 틀 1000×640, 이미지 640×640 → cover 배율 1.5625, 이미지 1000×1000, 세로 오프셋 -180
+    const v = fitBox({ x0: 300, y0: 300, x1: 380, y1: 340 }, 1000, 640, 640, 640, 40);
+    expect(v.scale).toBe(MAX_ZOOM); // (560/125=4.5, 560/62.5=9) → 4로 묶임
+    expect(v.x + v.scale * (1.5625 * 340)).toBeCloseTo(500);
+    expect(v.y + v.scale * (-180 + 1.5625 * 320)).toBeCloseTo(320);
+    const all = fitBox({ x0: 0, y0: 0, x1: 640, y1: 640 }, 640, 640, 640, 640, 40);
     expect(all.scale).toBe(1); // 이미지보다 큰 상자도 1배 아래로 줄이지 않는다
   });
 });
 
+// 틀 안에 이미지 밖이 보이는지: 이미지의 네 변이 틀 네 변을 모두 덮어야 한다
+function covers(v: { scale: number; x: number; y: number }, w: number, h: number, iw: number, ih: number) {
+  const { k, ox, oy } = coverOf(w, h, iw, ih);
+  const eps = 1e-6;
+  return v.x + v.scale * ox <= eps && v.x + v.scale * (ox + iw * k) >= w - eps
+    && v.y + v.scale * oy <= eps && v.y + v.scale * (oy + ih * k) >= h - eps;
+}
+
+describe("cover: 칸 전체를 빈 곳 없이 채움", () => {
+  const IW = 640, IH = 407; // 칸 1100×700으로 받은 이미지
+  it("coverOf: 칸이 이미지보다 가로로 길면 폭에 맞추고 세로가 넘친다", () => {
+    const c = coverOf(1100, 700, IW, IH);
+    expect(c.k).toBeCloseTo(Math.max(1100 / 640, 700 / 407));
+    expect(c.ox).toBeLessThanOrEqual(0);
+    expect(c.oy).toBeLessThanOrEqual(0);
+  });
+  it("처음 보기(루트 전체)·최소 확대(1배)가 칸 네 변을 모두 덮는다", () => {
+    const home = fitBox({ x0: 100, y0: 100, x1: 540, y1: 300 }, 1100, 700, IW, IH, 48);
+    expect(home.scale).toBeGreaterThanOrEqual(1);
+    expect(covers(home, 1100, 700, IW, IH)).toBe(true);
+    expect(covers(clampView(INITIAL_VIEW, 1100, 700, IW, IH), 1100, 700, IW, IH)).toBe(true);
+    expect(covers(fitBox({ x0: 0, y0: 0, x1: IW, y1: IH }, 1100, 700, IW, IH, 48), 1100, 700, IW, IH)).toBe(true);
+  });
+  it("칸이 800×700으로 줄어도(이미지는 그대로) 덮는다", () => {
+    const home = fitBox({ x0: 100, y0: 100, x1: 540, y1: 300 }, 800, 700, IW, IH, 48);
+    expect(covers(home, 800, 700, IW, IH)).toBe(true);
+    expect(covers(clampView(INITIAL_VIEW, 800, 700, IW, IH), 800, 700, IW, IH)).toBe(true);
+  });
+  it("끌기로 가장자리를 넘겨도(큰 이동·확대 상태) 덮는다", () => {
+    for (const v of [{ scale: 1, x: 500, y: -500 }, { scale: 2.5, x: 900, y: 900 }, { scale: 4, x: -9999, y: -9999 }]) {
+      expect(covers(clampView(panBy(v, 300, -300), 1100, 700, IW, IH), 1100, 700, IW, IH)).toBe(true);
+    }
+  });
+  it("이미 덮는 보기는 바꾸지 않는다", () => {
+    const v = { scale: 2, x: -100, y: -50 };
+    expect(clampView(v, 1100, 700, IW, IH)).toEqual(v);
+  });
+  it("가장자리 핀으로 확대해도 이미지 밖이 안 보인다(zoomToward)", () => {
+    const v = zoomToward({ x: 5, y: 5 }, INITIAL_VIEW, 1100, 700, IW, IH, 15);
+    expect(covers(v, 1100, 700, IW, IH)).toBe(true);
+  });
+});
+
 describe("zoomToward (상세 지도 panTo + 줌 16과 같게)", () => {
-  it("핀을 틀 가운데에 두고 구글 줌 16에 해당하는 배율로 간다(375×320 모바일, 이미지 줌 15)", () => {
-    const v = zoomToward({ x: 100, y: 200 }, INITIAL_VIEW, 375, 320, 640, 15);
-    expect(googleZoomOf(v.scale, 375, 320, 640, 15)).toBeCloseTo(16);
-    const k = 320 / 640;
-    expect(v.x + v.scale * ((375 - 320) / 2 + k * 100)).toBeCloseTo(375 / 2);
-    expect(v.y + v.scale * (k * 200)).toBeCloseTo(160);
+  it("핀을 틀 가운데에 두고 구글 줌 16에 해당하는 배율로 간다(375×320 모바일, 이미지 640×546, 이미지 줌 15)", () => {
+    const v = zoomToward({ x: 320, y: 273 }, INITIAL_VIEW, 375, 320, 640, 546, 15);
+    expect(googleZoomOf(v.scale, 375, 320, 640, 546, 15)).toBeCloseTo(16);
+    const { k, ox, oy } = coverOf(375, 320, 640, 546);
+    expect(v.x + v.scale * (ox + k * 320)).toBeCloseTo(375 / 2);
+    expect(v.y + v.scale * (oy + k * 273)).toBeCloseTo(160);
   });
   it("지금 더 크게 확대돼 있으면 줄이지 않고(max(현재, 16)), 4배를 넘지 않는다", () => {
-    expect(zoomToward({ x: 0, y: 0 }, { scale: 3.5, x: 0, y: 0 }, 640, 640, 640, 15).scale).toBe(3.5);
-    expect(zoomToward({ x: 0, y: 0 }, INITIAL_VIEW, 640, 640, 640, 12).scale).toBe(MAX_ZOOM);
+    expect(zoomToward({ x: 320, y: 320 }, { scale: 3.5, x: 0, y: 0 }, 640, 640, 640, 640, 15).scale).toBe(3.5);
+    expect(zoomToward({ x: 320, y: 320 }, INITIAL_VIEW, 640, 640, 640, 640, 12).scale).toBe(MAX_ZOOM);
   });
   it("데스크톱 틀(900×700)에서도 줌 16", () => {
-    expect(googleZoomOf(zoomToward({ x: 320, y: 320 }, INITIAL_VIEW, 900, 700, 640, 15).scale, 900, 700, 640, 15)).toBeCloseTo(16);
+    expect(googleZoomOf(zoomToward({ x: 320, y: 320 }, INITIAL_VIEW, 900, 700, 640, 640, 15).scale, 900, 700, 640, 640, 15)).toBeCloseTo(16);
   });
 });

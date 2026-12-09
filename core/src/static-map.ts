@@ -10,8 +10,17 @@ export const START_COLOR = color.ink;
 /** 출발 핀 글자(노선도형: 검은 사각 "출발", V6). */
 export const START_LABEL = "출발";
 
-/** 정적 지도 이미지 한 변(논리 px, scale 2로 받아도 좌표는 이 값 기준). */
+/** 정적 지도 이미지 긴 변(논리 px, scale 2로 받아도 좌표는 이 값 기준)과 짧은 변의 최소. */
 export const STATIC_SIZE = 640;
+export const STATIC_MIN_SIDE = 240;
+/** 지도 칸 크기(px). 0이면 아직 모름. */
+export type MapBox = { w: number; h: number };
+/** 이미지 크기 = 지도 칸 비율(긴 변 640, 짧은 변 최소 240). 칸 크기를 모르면 640×640. */
+export function staticImageSize(box?: MapBox): { w: number; h: number } {
+  if (!box || !(box.w > 0) || !(box.h > 0)) return { w: STATIC_SIZE, h: STATIC_SIZE };
+  const short = Math.max(STATIC_MIN_SIDE, Math.round((STATIC_SIZE * Math.min(box.w, box.h)) / Math.max(box.w, box.h)));
+  return box.w >= box.h ? { w: STATIC_SIZE, h: short } : { w: short, h: STATIC_SIZE };
+}
 const PAD = 48; // 핀·선이 이미지 가장자리에 붙지 않게 남기는 여백
 
 /** 지도에서 강조할 대상: 이동 카드(구간, 도착 장소 id로 구분) 또는 장소 카드. */
@@ -24,7 +33,8 @@ export type Box = { x0: number; y0: number; x1: number; y1: number };
 export type OverlayLine = { to: string; points: { x: number; y: number }[]; dashed: boolean };
 export type OverlayPin = { id: string; label: string; x: number; y: number; start: boolean };
 /** zoom = 바탕 이미지의 구글 줌(상세 지도 줌 16과 같은 확대를 계산하려고, staticOverlay가 늘 채움. 화면의 빈 자리 overlay엔 없음). */
-export type StaticOverlay = { lines: OverlayLine[]; pins: OverlayPin[]; zoom?: number };
+/** width·height = 바탕 이미지 크기(좌표의 기준, 없으면 640×640). */
+export type StaticOverlay = { lines: OverlayLine[]; pins: OverlayPin[]; zoom?: number; width?: number; height?: number };
 
 // 웹 메르카토르(구글 지도 좌표계): 0~1 세계 좌표
 const mx = (lng: number) => (lng + 180) / 360;
@@ -40,42 +50,44 @@ function allPoints(s: RouteState, start: LatLng): LatLng[] {
 }
 
 /** 모든 점이 여백 안에 들어가는 가장 큰 정수 줌과 그 가운데(이미지 좌표를 직접 계산하려고 구글 자동 맞춤 대신 씀). */
-function frameOf(points: LatLng[]): Frame {
+function frameOf(points: LatLng[], img: { w: number; h: number }): Frame {
   const xs = points.map((p) => mx(p.lng)), ys = points.map((p) => my(p.lat));
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   let zoom = 18;
-  while (zoom > 0 && Math.max(x1 - x0, y1 - y0) * 256 * 2 ** zoom > STATIC_SIZE - 2 * PAD) zoom--;
+  while (zoom > 0 && ((x1 - x0) * 256 * 2 ** zoom > img.w - 2 * PAD || (y1 - y0) * 256 * 2 ** zoom > img.h - 2 * PAD)) zoom--;
   return { center: { lat: round(unMy((y0 + y1) / 2)), lng: round(((x0 + x1) / 2) * 360 - 180) }, zoom };
 }
 
-function project(p: LatLng, f: Frame) {
+function project(p: LatLng, f: Frame, img: { w: number; h: number }) {
   const w = 256 * 2 ** f.zoom;
-  return { x: STATIC_SIZE / 2 + (mx(p.lng) - mx(f.center.lng)) * w, y: STATIC_SIZE / 2 + (my(p.lat) - my(f.center.lat)) * w };
+  return { x: img.w / 2 + (mx(p.lng) - mx(f.center.lng)) * w, y: img.h / 2 + (my(p.lat) - my(f.center.lat)) * w };
 }
 
 /**
  * 결과 화면 기본 지도(D-044 ①): 구글 Maps Static API 바탕 이미지 주소(핀·선 없음, POI 숨김, map_id 없음, 서명 없이 브라우저 키).
  * 핀과 선은 화면이 staticOverlay로 그 위에 그린다(카드를 누르면 선을 연하게 하려고).
  */
-export function staticMapUrl(s: RouteState, start: LatLng, opts: { key: string }): string {
-  const f = frameOf(allPoints(s, start));
+export function staticMapUrl(s: RouteState, start: LatLng, opts: { key: string; box?: MapBox }): string {
+  const img = staticImageSize(opts.box);
+  const f = frameOf(allPoints(s, start), img);
   const q = new URLSearchParams({
     center: `${f.center.lat},${f.center.lng}`, zoom: String(f.zoom),
-    size: `${STATIC_SIZE}x${STATIC_SIZE}`, scale: "2", language: "ko", region: "JP", style: "feature:poi|visibility:off",
+    size: `${img.w}x${img.h}`, scale: "2", language: "ko", region: "JP", style: "feature:poi|visibility:off",
   });
   q.append("key", opts.key);
   return `https://maps.googleapis.com/maps/api/staticmap?${q}`;
 }
 
-/** 바탕 이미지(0~640 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발, 방문 순서 1~n). */
-export function staticOverlay(s: RouteState, start: LatLng): StaticOverlay {
-  const f = frameOf(allPoints(s, start));
+/** 바탕 이미지(0~W·0~H 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발, 방문 순서 1~n). */
+export function staticOverlay(s: RouteState, start: LatLng, box?: MapBox): StaticOverlay {
+  const img = staticImageSize(box);
+  const f = frameOf(allPoints(s, start), img);
   return {
-    zoom: f.zoom,
-    lines: legPaths(s.legs, s.places, start).map((l) => ({ to: l.to, dashed: l.dashed, points: l.path.map((p) => project(p, f)) })),
+    zoom: f.zoom, width: img.w, height: img.h,
+    lines: legPaths(s.legs, s.places, start).map((l) => ({ to: l.to, dashed: l.dashed, points: l.path.map((p) => project(p, f, img)) })),
     pins: [
-      { id: "start", label: START_LABEL, start: true, ...project(start, f) },
-      ...s.places.map((p, i) => ({ id: p.id, label: String(i + 1), start: false, ...project(p, f) })),
+      { id: "start", label: START_LABEL, start: true, ...project(start, f, img) },
+      ...s.places.map((p, i) => ({ id: p.id, label: String(i + 1), start: false, ...project(p, f, img) })),
     ],
   };
 }

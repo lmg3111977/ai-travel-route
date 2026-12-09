@@ -110,3 +110,4 @@
 
 - 2026-12-10 (디자인 하위 세션, 지도 A→B 이동): 브라우저 창이 숨어 있거나 그리기가 멈추면 CSS 전환·애니메이션이 진행하지 않아 setTimeout으로 잰 transform 값이 엉뚱했다. 움직임 확인은 `el.getAnimations()`의 duration·easing·keyframes와 `currentTime`을 직접 정해 읽는 방식으로 한다(시간 측정에 기대지 않음).
 - 2026-12-10 (결과 화면 배치 세션): 다른 세션이 메인 폴더에서 `git stash`로 남의 미커밋 변경(진행 중 세션 파일 8개 + 민규의 역할 문서 2개)을 치우고 그 stash를 버려, 작업 트리가 커밋보다 옛 상태로 남고 민규 변경은 버려진 stash(4cc414b)에만 남았다. 교훈: 공용 메인 폴더에서는 stash·checkout으로 남의 변경을 치우지 말고 그 세션에 먼저 묻는다. 버려진 stash는 `git fsck --no-reflogs`의 dangling commit("WIP on main")에서 찾아 되살릴 수 있다.
+- 2026-12-10 (map-fill 하위 세션): 칸 크기를 `v-show` 켜지는 순간의 post-flush 감시자에서 재면 0×0이 나온다(v-show의 display 적용이 같은 후처리 큐 뒤라서) → `nextTick` 한 번 뒤에 재야 한다. jsdom 테스트는 늘 0이라 단위 테스트로는 안 잡히고 목업 화면(npm run mock)에서 주소 `size=`를 봐야 드러난다. 또 core 코드를 먼저 고치고 테스트를 나중에 써 TDD 순서를 어겼다.

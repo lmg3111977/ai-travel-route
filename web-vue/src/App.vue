@@ -88,9 +88,18 @@ const showMap = computed(() => !isTextPage && screen.value === "waiting" && stat
 const liveMap = ref(false);
 const staticFailed = ref(false);
 // 결과 화면에서만 만든다: 숨은 지도 칸의 <img>도 브라우저가 받아 와서, 대기 중 장소마다 이미지 요청이 생긴다
-const staticSrc = computed(() => showMap.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY && lastStart.value
-  ? staticMapUrl(state.value, lastStart.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY }) : "");
-const overlay = computed(() => (staticSrc.value && lastStart.value ? staticOverlay(state.value, lastStart.value) : { lines: [], pins: [] }));
+// 이미지 크기 = 지도 칸 비율(민규 2026-12-10 "칸에 맞추고"). 칸 크기는 결과마다 처음 보일 때 한 번만 재서 고정한다:
+// 창·칸 크기가 바뀌어도 주소가 안 바뀌어 다시 받지 않고(정적 지도 일일 쿼터), 받은 뒤 크기 차이는 StaticMap이 cover로 채운다
+const mapWrap = ref<HTMLElement>();
+const mapBox = ref<{ w: number; h: number } | null>(null);
+const measureMap = () => { mapBox.value = { w: mapWrap.value?.clientWidth ?? 0, h: mapWrap.value?.clientHeight ?? 0 }; };
+// 새 결과(상태·출발점이 바뀜)는 다시 잰다. 보이는 중이면 바로, 숨은 중이면 보일 때. 같은 결과에서 보였다 숨었다 하는 건 다시 재지 않는다
+watch([state, lastStart], () => { mapBox.value = null; if (showMap.value && mapWrap.value?.clientWidth) measureMap(); }, { flush: "pre" });
+// v-show의 display 바뀜은 이 갱신의 후처리에서 적용되므로, 한 틱 뒤(보이게 된 다음)에 잰다
+watch([showMap, mapBox], () => { if (showMap.value && !mapBox.value) nextTick(() => { if (showMap.value && !mapBox.value) measureMap(); }); }, { flush: "post" });
+const staticSrc = computed(() => showMap.value && mapBox.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY && lastStart.value
+  ? staticMapUrl(state.value, lastStart.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY, box: mapBox.value }) : "");
+const overlay = computed(() => (staticSrc.value && lastStart.value ? staticOverlay(state.value, lastStart.value, mapBox.value ?? undefined) : { lines: [], pins: [] }));
 const canStatic = computed(() => !!staticSrc.value && !staticFailed.value); // 기본 지도(정적 이미지)를 보여 줄 수 있는지
 const placeNames = computed(() => Object.fromEntries(state.value.places.map((p) => [p.id, p.name_ko])));
 // 상세 지도에 마지막으로 그린 결과·강조(메모리에만). 기본↔상세를 오가도 같은 결과면 다시 그리지 않는다(구글 재요청 없음)
@@ -533,7 +542,7 @@ async function run(excludeIds: string[] = []) {
     <!-- 지도 무대(D-078): 머리 줄(오른쪽 위 브랜드) · 둥근 지도 · 오른쪽 세로 칸과 아래 띠는 광고·기능용으로 비워 둔 자리 -->
     <div v-show="showMap" class="stage">
      <header class="stage-top"><a href="/" class="home" data-testid="brand-link">AI 여행 루트</a></header>
-     <div class="map-wrap" data-testid="map-area">
+     <div ref="mapWrap" class="map-wrap" data-testid="map-area">
       <!-- 기본 지도는 상세 지도를 보는 동안 숨기기만 한다(이미지를 다시 받지 않고, 확대·위치도 그대로) -->
       <div v-show="!liveMap" class="static-wrap" data-testid="static-wrap">
         <StaticMap v-if="canStatic" :src="staticSrc" :overlay="overlay" :focus="focus" :alt="mapAlt" :names="placeNames"
@@ -860,7 +869,7 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .static-map { position: absolute; inset: 0; overflow: hidden; background: var(--color-map-bg); touch-action: none; cursor: grab; user-select: none; }
 .static-map:active { cursor: grabbing; }
 .static-layer { position: absolute; inset: 0; transform-origin: 0 0; }
-.static-layer img, .static-layer svg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.static-layer img, .static-layer svg { position: absolute; pointer-events: none; } /* 크기·자리는 StaticMap이 칸 cover로 정함(칸 전체를 채우고 넘치는 쪽은 잘림) */
 .static-layer text { font-family: var(--font-family); }
 .static-wrap { display: contents; } /* 상자 없이 숨기기(v-show)만 하는 묶음 */
 /* 번호 핀 버튼: 투명 44px 누름 영역만 포인터를 받고(SVG는 pointer-events: none), 초점은 검은 고리(D-052 선택 파랑과 구분) */

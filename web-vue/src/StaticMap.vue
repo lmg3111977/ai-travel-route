@@ -3,7 +3,7 @@
 // 핀·선은 이미지 위 SVG로 그려(같은 transform), 카드를 누르면 다른 선을 연하게 하고 그 대상으로 확대한다.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  INITIAL_VIEW, MAX_ZOOM, MIN_ZOOM, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, color, fitBox, focusBox, motion, panBy, routeBox,
+  INITIAL_VIEW, MAX_ZOOM, MIN_ZOOM, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, clampView, color, coverOf, fitBox, focusBox, motion, panBy, routeBox,
   pinchStep, wheelFactor, zoomAt, zoomToward, type MapFocus, type Point, type StaticOverlay, type ZoomView,
 } from "@ai-travel/core";
 
@@ -18,7 +18,15 @@ const onPin = (e: Event) => !!(e.target as Element).closest?.("[data-pin]");
 const frame = ref<HTMLElement>();
 const view = ref({ ...INITIAL_VIEW });
 const layer = ref<HTMLElement>();
-const size = ref({ w: STATIC_SIZE, h: STATIC_SIZE });
+// 바탕 이미지 크기(칸 비율로 받은 W×H, overlay가 알려 줌). 칸 크기는 늘 바뀔 수 있고 이미지는 cover로 칸을 덮는다
+const imgW = computed(() => props.overlay.width ?? STATIC_SIZE);
+const imgH = computed(() => props.overlay.height ?? STATIC_SIZE);
+const size = ref({ w: imgW.value, h: imgH.value });
+const cover = computed(() => coverOf(size.value.w, size.value.h, imgW.value, imgH.value));
+const imgBox = computed(() => { // 이미지가 놓일 자리(틀 px, 넘치는 쪽은 음수 오프셋)
+  const { k, ox, oy } = cover.value;
+  return { left: `${ox}px`, top: `${oy}px`, width: `${imgW.value * k}px`, height: `${imgH.value * k}px` };
+});
 // M4: 카드·번호·초기화·[+][−]로 바뀔 때만 움직임(motion 토큰), 손으로 끌기·휠·핀치·더블클릭은 바로.
 // 상세 지도처럼 "지금 보이는 위치 → 새 목표"로 곧장, 처음부터 끝까지 같은 속도(linear)로 움직인다(민규 2026-12-10).
 let run: Animation | undefined;
@@ -30,9 +38,10 @@ function shown(): ZoomView {
   return { scale: a, x: e, y: f };
 }
 const css = (v: ZoomView) => `translate(${v.x}px, ${v.y}px) scale(${v.scale})`;
-function setView(v: ZoomView, animate = false) {
+function setView(target: ZoomView, animate = false) {
   const from = shown(); // 이동 중에 다시 누르면 지금 위치에서 이어 간다
   run?.cancel(); run = undefined;
+  const v = clampView(target, size.value.w, size.value.h, imgW.value, imgH.value); // 어떤 보기도 이미지 밖이 안 보이게
   view.value = v;
   const el = layer.value;
   if (!animate || !el?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -47,19 +56,24 @@ function settle() { if (run) setView(shown()); }
 // 처음 보기 = 상세 지도 fitBounds(전체, 48)처럼 루트 전체가 틀에 여백 48px로 꽉 차는 보기(1배 아래로는 줄이지 않음)
 const home = computed(() => {
   const b = routeBox(props.overlay);
-  return b ? fitBox(b, size.value.w, size.value.h, STATIC_SIZE, 48) : { ...INITIAL_VIEW };
+  return b ? fitBox(b, size.value.w, size.value.h, imgW.value, imgH.value, 48) : { ...INITIAL_VIEW };
 });
 const same = (a: ZoomView, b: ZoomView) => Math.abs(a.scale - b.scale) < 1e-6 && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
 watch(() => props.src, () => setView(home.value)); // 새 결과 이미지는 전체 보기로
 watch(home, (n, o) => { if (same(view.value, o)) setView(n); }); // 틀 크기가 바뀌면 전체 보기도 따라감
-onMounted(() => setView(home.value));
+onMounted(() => {
+  const el = frame.value!; // 처음부터 실제 칸 크기로(0이면 jsdom 등: 이미지 크기 그대로)
+  if (el.clientWidth > 0 && el.clientHeight > 0) size.value = { w: el.clientWidth, h: el.clientHeight };
+  setView(home.value);
+});
+watch(size, () => { if (!run) setView(view.value); }); // 칸 크기가 바뀌면 지금 보기도 이미지 밖이 안 보이게 다시 묶는다
 // 상세 지도와 같게: 장소 = 그 핀을 가운데로 + 구글 줌 max(현재, 16), 구간 = 그 선을 여백 80px로 맞춤, 해제 = 전체 보기
 watch(() => props.focus, (f) => {
   const { w, h } = size.value;
   const pin = f?.kind === "place" ? props.overlay.pins.find((p) => p.id === f.id) : undefined;
   const box = f?.kind === "leg" ? focusBox(props.overlay, f) : null;
-  setView(pin ? zoomToward(pin, view.value, w, h, STATIC_SIZE, props.overlay.zoom ?? 0)
-    : box ? fitBox(box, w, h, STATIC_SIZE, 80) : home.value, true);
+  setView(pin ? zoomToward(pin, view.value, w, h, imgW.value, imgH.value, props.overlay.zoom ?? 0)
+    : box ? fitBox(box, w, h, imgW.value, imgH.value, 80) : home.value, true);
 });
 const moved = computed(() => !same(view.value, home.value));
 // 확대 끝에 닿으면 그 버튼은 더 할 일이 없으니 비활성(감사 A24). zoomAt이 1~4배로 묶는다
@@ -67,7 +81,7 @@ const atMax = computed(() => view.value.scale >= MAX_ZOOM);
 const atMin = computed(() => view.value.scale <= MIN_ZOOM);
 const layerStyle = computed(() => ({ transform: css(view.value) }));
 // SVG 한 단위가 화면에서 몇 px인지의 역수: 확대해도 핀·선 굵기는 화면 기준으로 같게
-const u = computed(() => STATIC_SIZE / Math.min(size.value.w, size.value.h) / view.value.scale);
+const u = computed(() => 1 / (cover.value.k * view.value.scale));
 const lit = (to: string) => props.focus?.kind !== "leg" || props.focus.to === to;
 // 출발 표시는 맨 나중에 그려 가까운 1번 핀에 가리지 않게, 고른 번호는 그 앞(다른 번호에 가리지 않게)
 const rank = (p: { id: string; start: boolean }) => (p.start ? 2 : picked(p.id) ? 1 : 0);
@@ -139,8 +153,8 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
   <div ref="frame" class="static-map" data-testid="static-map-frame" @pointerdown="onDown" @pointermove="onMove"
        @pointerup="onUp" @pointercancel="onUp" @wheel.prevent="onWheel" @dblclick="onDbl" @scroll="unscroll">
     <div ref="layer" class="static-layer" :style="layerStyle">
-      <img data-testid="static-map" :src="src" :alt="alt" draggable="false" @error="emit('error')">
-      <svg :viewBox="`0 0 ${STATIC_SIZE} ${STATIC_SIZE}`">
+      <img data-testid="static-map" :src="src" :alt="alt" :style="imgBox" draggable="false" @error="emit('error')">
+      <svg :viewBox="`0 0 ${imgW} ${imgH}`" :style="imgBox">
         <g aria-hidden="true">
           <polyline v-for="l in overlay.lines" :key="l.to" data-testid="static-line" :data-to="l.to"
                     :points="l.points.map((p) => `${p.x},${p.y}`).join(' ')" fill="none"
