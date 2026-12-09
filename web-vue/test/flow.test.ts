@@ -41,10 +41,15 @@ const EVENTS = [
 ];
 
 let routeBodies: unknown[];
+let feedbackBodies: unknown[];
+let feedbackStatus: number; // L7 /api/feedback 응답 상태(204 = 저장)
 let wrapper: VueWrapper | undefined;
 
 beforeEach(() => {
   routeBodies = [];
+  feedbackBodies = [];
+  feedbackStatus = 204;
+  sessionStorage.clear();
   vi.stubEnv("VITE_API_BASE_URL", API);
   vi.stubEnv("VITE_TURNSTILE_SITE_KEY", ""); // 위젯 없이 보낸다(로컬 개발과 같음)
   vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", ""); // 지도 이미지·Maps JS를 부르지 않는다
@@ -56,12 +61,18 @@ beforeEach(() => {
       const sse = EVENTS.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
       return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
     }
+    if (url === `${API}/api/feedback` && init?.method === "POST") {
+      feedbackBodies.push(JSON.parse(init.body as string));
+      return feedbackStatus === 204 ? new Response(null, { status: 204 })
+        : new Response(JSON.stringify({ type: "error", code: "RATE_LIMITED", hint: "h" }), { status: feedbackStatus });
+    }
     return new Response("not found", { status: 404 });
   }));
 });
 
 afterEach(() => {
   wrapper?.unmount();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -312,4 +323,85 @@ it("상세 지도를 연 뒤 구글 인증 실패가 오면 정적 지도와 [�
   await vi.waitFor(() => expect(wrapper!.find('[data-testid="live-map"]').exists()).toBe(true));
   expect(wrapper.findComponent(StaticMap).exists()).toBe(true);
   expect(wrapper.get('[data-testid="map-note"]').text()).toBe("구글 지도 인증 실패(키·허용 주소 확인)");
+});
+
+// ── L7 의견(D-061): 좋아요·아쉬워요, 장소 신고, 첫 결과 뒤 묻기 창 ─────────────────
+
+it("결과 화면 [좋아요]는 rec_id와 종류만 보내고 눌린 상태·고마움 한 줄을 보인다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  const like = w.get('[data-testid="vote-like"]');
+  expect(like.attributes("aria-pressed")).toBe("false");
+  await like.trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="vote-msg"]').text()).toContain("고마워요"));
+  expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "like" }]);
+  expect(w.get('[data-testid="vote-like"]').attributes("aria-pressed")).toBe("true");
+  await w.get('[data-testid="vote-dislike"]').trigger("click"); // 마음을 바꾸면 나중 표로
+  await vi.waitFor(() => expect(feedbackBodies).toHaveLength(2));
+  expect(feedbackBodies[1]).toEqual({ rec_id: "r1", kind: "dislike" });
+});
+
+it("장소 [정보가 틀렸어요] → 사유를 골라 보내면 장소 id·사유만 보내고 '보냈어요'를 보인다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="report"]')[1].trigger("click");
+  const dlg = w.get('[data-testid="report-dialog"]');
+  expect(dlg.text()).toContain("구로몬 시장");
+  expect(dlg.get('[data-testid="report-send"]').attributes("disabled")).toBeDefined(); // 사유를 고르기 전
+  await dlg.get('input[value="location"]').setValue(true);
+  await dlg.get('[data-testid="report-send"]').trigger("click");
+  await vi.waitFor(() => expect(dlg.text()).toContain("보냈어요"));
+  expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "report", place_id: "pl_b", reason: "location" }]);
+  expect(dlg.find("textarea").exists()).toBe(false); // 자유 글은 받지 않는다
+});
+
+it("의견을 너무 자주 보내면(429) 무엇을 하면 되는지 안내한다", async () => {
+  feedbackStatus = 429;
+  const w = await ready();
+  await submitAndWait(w);
+  await w.get('[data-testid="vote-like"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="vote-msg"]').text()).toContain("한 시간쯤 뒤에"));
+  expect(w.get('[data-testid="vote-like"]').attributes("aria-pressed")).toBe("false"); // 저장 안 됐으면 눌린 표시 없음
+});
+
+it("첫 결과가 나오고 몇 초 뒤 의견 묻기 창이 한 번 뜨고, 답하면 이 탭에서는 다시 뜨지 않는다", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const w = await ready();
+  await submitAndWait(w);
+  expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false); // 결과가 나오자마자는 아님
+  await vi.advanceTimersByTimeAsync(4000);
+  const prompt = w.get('[data-testid="fb-prompt"]');
+  expect(w.get('[data-testid="actbar"]').find('[data-testid="fb-prompt"]').exists()).toBe(true); // 아래 띠 안: 결과를 가리지 않음
+  await prompt.get('[data-testid="fb-like"]').trigger("click");
+  await vi.waitFor(() => expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "like" }]));
+  expect(sessionStorage.getItem("ai-travel:feedback-asked")).toBe("1");
+  expect(w.get('[data-testid="vote-like"]').attributes("aria-pressed")).toBe("true"); // 결과 화면 버튼과 같은 표
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false); // 고마움을 보인 뒤 닫힘
+
+  await w.get('[data-testid="again"]').trigger("click"); // 다시 추천 → 새 결과
+  await vi.waitFor(() => expect(routeBodies).toHaveLength(2));
+  await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false);
+});
+
+it("의견 묻기 창은 [닫기]로 바로 닫히고 다시 뜨지 않는다", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const w = await ready();
+  await submitAndWait(w);
+  await vi.advanceTimersByTimeAsync(4000);
+  await w.get('[data-testid="fb-close"]').trigger("click");
+  expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false);
+  expect(feedbackBodies).toEqual([]);
+  expect(sessionStorage.getItem("ai-travel:feedback-asked")).toBe("1");
+});
+
+it("결과가 나오고 묻기 창이 뜨기 전에 [조건 바꾸기]로 나가면 띄우지 않는다", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const w = await ready();
+  await submitAndWait(w);
+  await w.get('[data-testid="back"]').trigger("click");
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(sessionStorage.getItem("ai-travel:feedback-asked")).toBeNull(); // 아직 묻지 않음 → 다음 결과에서 묻는다
 });

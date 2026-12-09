@@ -126,7 +126,7 @@ class ErrorCode(StrEnum):
     BOT_CHECK_FAILED = "BOT_CHECK_FAILED"    # 403, 스트림 열기 전(Turnstile 실패·토큰 없음, S5)
     INVALID_REQUEST = "INVALID_REQUEST"      # 422
     NOT_ENOUGH_CANDIDATES = "NOT_ENOUGH_CANDIDATES"  # 스트림 안 error, 바꾸기(replace)는 409
-    REC_NOT_FOUND = "REC_NOT_FOUND"          # 404, 바꾸기: rec_id가 없거나 done이 아니거나 24시간이 지남
+    REC_NOT_FOUND = "REC_NOT_FOUND"          # 404, 바꾸기: rec_id가 없거나 done이 아니거나 24시간이 지남. 의견(L7): 없거나 done이 아님
     UPSTREAM_TIMEOUT = "UPSTREAM_TIMEOUT"    # 서버 마감 50초
     INTERNAL = "INTERNAL"
 
@@ -249,6 +249,30 @@ class ReplaceRequest(BaseModel):
     def _in_route(self) -> "ReplaceRequest":
         if self.replace_id not in self.kept_ids:
             raise ValueError("replace_id must be one of kept_ids")
+        return self
+
+
+ReportReason = Literal["closed", "location", "intro", "other"]  # 문 닫음·없어짐 / 위치가 다름 / 소개가 틀림 / 그 밖
+
+
+class FeedbackRequest(BaseModel):
+    """L7 POST /api/feedback(응답 204, 본문 없음). 좋아요·아쉬워요는 rec마다 한 표(나중 표가 앞 표를 바꿈),
+    신고는 rec·장소마다 한 행(나중 사유가 바꿈). place_id는 그 rec의 후보여야 한다(아니면 422).
+    자유 글·모르는 필드는 받지 않는다(extra=forbid)."""
+    model_config = ConfigDict(extra="forbid")
+
+    rec_id: uuid.UUID
+    kind: Literal["like", "dislike", "report"]
+    place_id: PlaceId | None = None
+    reason: ReportReason | None = None
+
+    @model_validator(mode="after")
+    def _report_fields(self) -> "FeedbackRequest":
+        has = self.place_id is not None, self.reason is not None
+        if self.kind == "report" and not all(has):
+            raise ValueError("report needs place_id and reason")
+        if self.kind != "report" and any(has):
+            raise ValueError("place_id and reason are only for report")
         return self
 
 
