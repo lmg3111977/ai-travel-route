@@ -4,7 +4,7 @@ import {
   addSeen, applyReplace, clampStartTime, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, defaultTripDate, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, staticMapUrl, staticOverlay, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
-  FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, feedbackErrorText, markFeedbackAsked, sendFeedback, wasFeedbackAsked,
+  FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -14,6 +14,7 @@ import AttributionsPage from "./AttributionsPage.vue";
 import LegalPage from "./LegalPage.vue";
 import StaticMap from "./StaticMap.vue";
 import ExampleDialog from "./ExampleDialog.vue";
+import ReplaceDialog from "./ReplaceDialog.vue";
 import ReportDialog from "./ReportDialog.vue";
 import DocDialog from "./DocDialog.vue";
 import { DOC_TITLE, docLinkPath, isDocPath } from "./docs";
@@ -133,6 +134,20 @@ const fb = ref<"idle" | "sending" | "thanks" | "leaving" | "done">("idle");
 const voteMsg = ref("");
 const prompt = ref(false);
 const report = ref<InstanceType<typeof ReportDialog>>();
+const replaceAsk = ref<InstanceType<typeof ReplaceDialog>>();
+
+/** D-068 [다른 곳으로 바꾸기]: 먼저 이유를 묻는다. 폐업이면 신고(closed)를 보내고(실패해도 바꾸기는 함) 바꾼다. */
+function askReplace(id: string) {
+  const p = state.value.places.find((x) => x.id === id);
+  if (p) replaceAsk.value?.open({ id, name_ko: p.name_ko });
+}
+function onReplaceChoice(p: { id: string; name_ko: string }, closed: boolean) {
+  const recId = state.value.recId;
+  if (closed && recId) {
+    sendFeedback(apiBase, reportRequest(recId, p.id, "closed", "")).catch((e) => console.error("폐업 신고 보내기 실패", e));
+  }
+  void replacePlace(p.id);
+}
 const LEAVE_MS = 300; // 감사 문구가 내려가는 시간(App.vue .thanks.leaving 애니메이션과 같게)
 let feedbackAsked = wasFeedbackAsked(sessionStore); // 저장이 막혀도 이 화면에서는 한 번만
 let promptTimer: ReturnType<typeof setTimeout> | undefined;
@@ -467,7 +482,7 @@ async function run(excludeIds: string[] = []) {
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt"
                    @stars="(v) => (stars = v)" @rate="rate" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
-                   @back="toForm" @again="again()" @reset-seen="resetSeen" @replace="replacePlace">
+                   @back="toForm" @again="again()" @reset-seen="resetSeen" @replace="askReplace">
         <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
                                        :failed="botFail" action="[다시 추천]을" /></template>
         <template #footer>
@@ -496,6 +511,7 @@ async function run(excludeIds: string[] = []) {
     </div>
     <ExampleDialog v-if="!isTextPage" ref="example" @fill="fillExample" />
     <ReportDialog v-if="!isTextPage" ref="report" :api-base="apiBase" :rec-id="state.recId" />
+    <ReplaceDialog v-if="!isTextPage" ref="replaceAsk" @choose="onReplaceChoice" />
     <DocDialog v-if="!isTextPage" ref="docDlg" />
   </main>
 </template>

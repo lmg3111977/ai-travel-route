@@ -63,7 +63,8 @@ defineExpose({ open });
       <fieldset>
         <legend id="rp-title">{{ place?.name_ko }} — 무엇이 틀렸나요?</legend>
         <label v-for="r in REPORT_REASONS" :key="r.value" class="radio">
-          <input v-model="reason" type="radio" name="report-reason" :value="r.value" />{{ r.label }}
+          <input v-model="reason" type="radio" name="report-reason" :value="r.value" />
+          <strong v-if="r.value === 'closed'">{{ r.label }}</strong><template v-else>{{ r.label }}</template>
         </label>
       </fieldset>
       <div v-if="reason === 'other'" class="note-field">

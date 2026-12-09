@@ -943,10 +943,55 @@ it("A7·A22: 바꾸기가 끝나면 초점은 바뀐 카드로, 바뀐 내용은
   const btn = w.findAll('[data-testid="replace"]')[1];
   (btn.element as HTMLElement).focus();
   await btn.trigger("click");
+  await w.get('[data-testid="replace-dislike"]').trigger("click");
   await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toBe("2번 장소가 신세카이로 바뀌었어요."));
   expect(w.get('[data-testid="replace-status"]').attributes("role")).toBe("status");
   const card = w.findAll('[data-testid="place-card"]')[1];
   await vi.waitFor(() => expect(document.activeElement).toBe(card.get('[data-testid="pick"]').element));
+});
+
+it("D-068: [다른 곳으로 바꾸기]는 먼저 이유를 묻고, '마음에 안 들어요'는 신고 없이 바꾼다", async () => {
+  stubFetch({ replace: () => new Response(JSON.stringify(REPLACED), { status: 200 }) });
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="replace"]')[1].trigger("click");
+  const dlg = w.get('[data-testid="replace-dialog"]');
+  expect(dlg.text()).toContain("구로몬 시장");
+  expect(dlg.get('[data-testid="replace-dislike"]').text()).toBe("마음에 안 들어요");
+  expect(dlg.get('[data-testid="replace-closed"]').text()).toBe("폐업했어요");
+  expect(w.get('[data-testid="replace-status"]').text()).toBe(""); // 고르기 전에는 바꾸지 않는다
+  await dlg.get('[data-testid="replace-dislike"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toBe("2번 장소가 신세카이로 바뀌었어요."));
+  expect(feedbackBodies).toEqual([]);
+});
+
+it("D-068: 바꾸기에서 '폐업했어요'는 폐업 신고(closed)를 보내고 바꾼다", async () => {
+  stubFetch({ replace: () => new Response(JSON.stringify(REPLACED), { status: 200 }) });
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="replace"]')[1].trigger("click");
+  await w.get('[data-testid="replace-closed"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toBe("2번 장소가 신세카이로 바뀌었어요."));
+  await vi.waitFor(() => expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "report", place_id: "pl_b", reason: "closed" }]));
+});
+
+it("D-068: 바꾸기 이유 창을 닫으면 바꾸지 않는다", async () => {
+  stubFetch({ replace: () => new Response(JSON.stringify(REPLACED), { status: 200 }) });
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="replace"]')[1].trigger("click");
+  await w.get('[data-testid="replace-cancel"]').trigger("click");
+  await new Promise((r) => setTimeout(r, 20));
+  expect(w.get('[data-testid="replace-status"]').text()).toBe("");
+  expect(feedbackBodies).toEqual([]);
+});
+
+it("D-068: 신고 사유 '문을 닫았거나 없어졌어요'는 진한 글씨로 강조한다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="report"]')[0].trigger("click");
+  const strong = w.get('[data-testid="report-dialog"] strong');
+  expect(strong.text()).toBe("문을 닫았거나 없어졌어요");
 });
 
 it("A8: 바꾸기 실패 문구는 그 카드 안 버튼 줄 아래에 뜬다", async () => {
@@ -954,6 +999,7 @@ it("A8: 바꾸기 실패 문구는 그 카드 안 버튼 줄 아래에 뜬다", 
   const w = await ready();
   await submitAndWait(w);
   await w.findAll('[data-testid="replace"]')[1].trigger("click");
+  await w.get('[data-testid="replace-dislike"]').trigger("click");
   const card = w.findAll('[data-testid="place-card"]')[1];
   const err = await vi.waitFor(() => card.get('[data-testid="replace-error"]'));
   expect(err.attributes("role")).toBe("alert");

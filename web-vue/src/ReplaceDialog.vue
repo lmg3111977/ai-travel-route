@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { ref } from "vue";
+
+// D-068 [다른 곳으로 바꾸기] 이유 묻기: '마음에 안 들어요'는 바로 바꾸고, '폐업했어요'는 폐업 신고(closed)도 함께 보낸다(App.vue).
+// 서버는 실시간 영업 확인을 하지 않으므로 폐업 신고가 매일 작업의 영업 확인 계기다. 모양은 신고 창과 같다(App.vue dialog.report).
+const emit = defineEmits<{ choose: [p: { id: string; name_ko: string }, closed: boolean] }>();
+const dlg = ref<HTMLDialogElement>();
+const place = ref<{ id: string; name_ko: string } | null>(null);
+let opener: HTMLElement | null = null;
+let chosen = false;
+
+function open(p: { id: string; name_ko: string }) {
+  opener = document.activeElement as HTMLElement | null;
+  place.value = p;
+  chosen = false;
+  const d = dlg.value!;
+  if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
+}
+function close() {
+  const d = dlg.value!;
+  if (typeof d.close === "function") d.close(); else d.removeAttribute("open");
+}
+function choose(closed: boolean) {
+  chosen = true;
+  close();
+  emit("choose", place.value!, closed);
+}
+function onClose() { if (!chosen) opener?.focus?.(); } // 고르면 초점은 바꾸기가 정한다(바뀐 카드·실패 문구)
+defineExpose({ open });
+</script>
+
+<template>
+  <dialog ref="dlg" class="report" aria-labelledby="rd-title" data-testid="replace-dialog" @close="onClose">
+    <h2 id="rd-title">{{ place?.name_ko }} — 왜 바꾸시나요?</h2>
+    <p class="sub">폐업했다면 알려 주세요. 확인한 뒤 추천에서 뺄게요.</p>
+    <div class="row2">
+      <button type="button" class="btn2" data-testid="replace-dislike" @click="choose(false)">마음에 안 들어요</button>
+      <button type="button" class="btn2" data-testid="replace-closed" @click="choose(true)">폐업했어요</button>
+    </div>
+    <div class="row2"><button type="button" class="btn2" data-testid="replace-cancel" @click="close">닫기</button></div>
+  </dialog>
+</template>
