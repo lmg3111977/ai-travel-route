@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  FEEDBACK_ASKED_KEY, REPORT_REASONS, THANKS_HOLD_MS, THANKS_TEXT, feedbackErrorText, markFeedbackAsked, sendFeedback,
+  FEEDBACK_ASKED_KEY, REPORT_NOTE_MAX, REPORT_REASONS, THANKS_HOLD_MS, reportRequest, THANKS_TEXT, feedbackErrorText, markFeedbackAsked, sendFeedback,
   starFill, starsLabel, starsPicked, stepStars, wasFeedbackAsked,
 } from "../src/feedback";
 import { HttpError } from "../src/sse-client";
@@ -24,6 +24,20 @@ describe("sendFeedback (L7 POST /api/feedback)", () => {
     const fake = (async () => new Response('{"type":"error","code":"RATE_LIMITED","hint":"h"}', { status: 429 })) as unknown as typeof fetch;
     await expect(sendFeedback("http://api.test", { rec_id: "r1", kind: "rating", stars: 1 }, { fetch: fake }))
       .rejects.toMatchObject({ status: 429 });
+  });
+});
+
+describe("reportRequest ('그 밖의 문제' 글)", () => {
+  it("sends the trimmed note only with reason other", () => {
+    expect(reportRequest("r1", "pl_a", "other", "  영업시간이 바뀌었어요 ")).toEqual(
+      { rec_id: "r1", kind: "report", place_id: "pl_a", reason: "other", note: "영업시간이 바뀌었어요" });
+    expect(reportRequest("r1", "pl_a", "closed", "적었다가 사유를 바꿈")).toEqual(
+      { rec_id: "r1", kind: "report", place_id: "pl_a", reason: "closed" });
+    expect(reportRequest("r1", "pl_a", "other", "   ")).toEqual(
+      { rec_id: "r1", kind: "report", place_id: "pl_a", reason: "other" });
+  });
+  it("matches the server limit", () => {
+    expect(REPORT_NOTE_MAX).toBe(300);
   });
 });
 

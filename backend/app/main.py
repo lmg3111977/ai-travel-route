@@ -424,7 +424,7 @@ async def feedback(request: Request, req: FeedbackRequest, svc: pipeline.Service
         if req.place_id is not None and req.place_id not in ids:
             raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 신고할 장소")
         row = {"rec_id": rec_id, "kind": req.kind, "stars": req.stars, "place_id": req.place_id, "reason": req.reason,
-               "created_at": now}
+               "note": req.note, "created_at": now}
         try:
             await asyncio.to_thread(svc.repo.save_feedback, row)
         except Exception:

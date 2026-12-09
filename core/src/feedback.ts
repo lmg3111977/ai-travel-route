@@ -1,13 +1,22 @@
 import type { ErrorBody, FeedbackRequest, ReportReason } from "./contract";
 import { HttpError } from "./sse-client";
 
-/** L7 장소 신고 사유. 순서·문구는 시안 v2-11 "무엇이 틀렸나요?"(자유 글 칸은 뺌: 자유 글을 받지 않음). */
+/** L7 장소 신고 사유. 순서·문구는 시안 v2-11 "무엇이 틀렸나요?". 글 칸은 '그 밖의 문제'를 고를 때만 연다(2026-12-09 민규). */
 export const REPORT_REASONS: readonly { value: ReportReason; label: string }[] = [
   { value: "closed", label: "문을 닫았거나 없어졌어요" },
   { value: "location", label: "위치가 달라요" },
   { value: "intro", label: "소개가 틀렸어요" },
   { value: "other", label: "그 밖의 문제" },
 ];
+
+/** '그 밖의 문제' 신고 글 길이 상한(서버 REPORT_NOTE_MAX·migrations/0005와 같음). */
+export const REPORT_NOTE_MAX = 300;
+
+/** 신고 요청. 글은 사유가 '그 밖의 문제'이고 공백만이 아닐 때만 앞뒤 공백을 지워 넣는다. */
+export function reportRequest(recId: string, placeId: string, reason: ReportReason, note: string): FeedbackRequest {
+  const text = note.trim();
+  return { rec_id: recId, kind: "report", place_id: placeId, reason, ...(reason === "other" && text ? { note: text } : {}) };
+}
 
 /** 첫 결과 뒤 의견 묻기 창을 띄우기까지 기다리는 시간[제안]: 결과를 한 번 훑어볼 만큼. */
 export const FEEDBACK_PROMPT_DELAY_MS = 4000;
