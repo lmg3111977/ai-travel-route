@@ -97,7 +97,7 @@ describe("replaceErrorText", () => {
   it("explains each refusal in Korean", () => {
     expect(replaceErrorText(err(409, "NOT_ENOUGH_CANDIDATES"))).toContain("바꿀 곳이 더 없어요");
     expect(replaceErrorText(err(404, "REC_NOT_FOUND"))).toContain("다시 추천");
-    expect(replaceErrorText(err(429, "RATE_LIMITED"))).toContain("잠깐 쉬었다 가요");
+    expect(replaceErrorText(err(429, "RATE_LIMITED"))).toBe("잠깐 사이에 너무 많이 바꿨어요. 한 시간쯤 뒤에 다시 시도해 주세요.");
     expect(replaceErrorText(new HttpError(500, "oops"))).toContain("잠시 뒤");
     expect(replaceErrorText(new Error("net"))).toContain("잠시 뒤");
   });

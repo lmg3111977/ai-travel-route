@@ -26,7 +26,7 @@ const head = computed(() => (notice.value.kind in HEAD ? HEAD[notice.value.kind 
       </div>
       <!-- 한도 3종: 기다리는 동안 볼 수 있게 [예시 루트 보기](D-059 ⑤) -->
       <p v-if="notice.kind === 'limit'" class="notice-detail">
-        <button type="button" class="linklike tall" data-testid="limit-example" @click="$emit('example')">예시 루트 보기</button></p>
+        <button type="button" class="linklike" data-testid="limit-example" @click="$emit('example')">예시 루트 보기</button></p>
     </div>
   </div>
 </template>

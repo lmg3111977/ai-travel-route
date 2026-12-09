@@ -3,7 +3,7 @@
 // 핀·선은 이미지 위 SVG로 그려(같은 transform), 카드를 누르면 다른 선을 연하게 하고 그 대상으로 확대한다.
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import {
-  INITIAL_VIEW, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, color, fitBox, focusBox, isInitialView, panBy, pinchStep,
+  INITIAL_VIEW, MAX_ZOOM, MIN_ZOOM, STATIC_SIZE, START_COLOR, TRANSIT_COLOR, WALK_COLOR, color, fitBox, focusBox, isInitialView, panBy, pinchStep,
   wheelFactor, zoomAt, type MapFocus, type Point, type StaticOverlay,
 } from "@ai-travel/core";
 
@@ -22,6 +22,9 @@ watch(() => props.focus, (f) => {
   setView(box ? fitBox(box, size.value.w, size.value.h, STATIC_SIZE, 64) : { ...INITIAL_VIEW }, true);
 });
 const moved = computed(() => !isInitialView(view.value));
+// 확대 끝에 닿으면 그 버튼은 더 할 일이 없으니 비활성(감사 A24). zoomAt이 1~4배로 묶는다
+const atMax = computed(() => view.value.scale >= MAX_ZOOM);
+const atMin = computed(() => view.value.scale <= MIN_ZOOM);
 const layerStyle = computed(() => ({ transform: `translate(${view.value.x}px, ${view.value.y}px) scale(${view.value.scale})` }));
 // SVG 한 단위가 화면에서 몇 px인지의 역수: 확대해도 핀·선 굵기는 화면 기준으로 같게
 const u = computed(() => STATIC_SIZE / Math.min(size.value.w, size.value.h) / view.value.scale);
@@ -95,8 +98,8 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
     </div>
   </div>
   <div class="zoom-ctl">
-    <button type="button" aria-label="확대" data-testid="zoom-in" @click="step(1.5)">+</button>
-    <button type="button" aria-label="축소" data-testid="zoom-out" @click="step(1 / 1.5)">−</button>
+    <button type="button" aria-label="확대" data-testid="zoom-in" :disabled="atMax" @click="step(1.5)">+</button>
+    <button type="button" aria-label="축소" data-testid="zoom-out" :disabled="atMin" @click="step(1 / 1.5)">−</button>
   </div>
   <button v-if="moved" type="button" class="map-btn zoom-reset" data-testid="zoom-reset" @click="setView({ ...INITIAL_VIEW }, true)">위치 초기화</button>
 </template>

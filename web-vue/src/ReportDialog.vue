@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { nextTick, ref } from "vue";
 import { HttpError, REPORT_REASONS, feedbackErrorText, sendFeedback, type ReportReason } from "@ai-travel/core";
 
 // L7 장소 신고(시안 v2-11 "무엇이 틀렸나요?" 시트): 사유 넷 중 하나만 고른다. 자유 글 칸은 두지 않는다(자유 글을 받지 않음).
@@ -11,6 +11,7 @@ const reason = ref<ReportReason | null>(null);
 const phase = ref<"open" | "sending" | "sent">("open");
 const error = ref("");
 let opener: HTMLElement | null = null;
+const doneBtn = ref<HTMLButtonElement>();
 
 function open(p: { id: string; name_ko: string }) {
   opener = document.activeElement as HTMLElement | null;
@@ -35,6 +36,8 @@ async function send() {
   try {
     await sendFeedback(props.apiBase, { rec_id: recId, kind: "report", place_id: place.value.id, reason: reason.value });
     phase.value = "sent";
+    await nextTick();
+    doneBtn.value?.focus(); // 보내기 버튼이 사라져 초점이 BODY로 떨어지지 않게 창의 [닫기]로(감사 A7)
   } catch (e) {
     if (!(e instanceof HttpError)) console.error("신고 보내기 실패", e);
     error.value = feedbackErrorText(e);
@@ -50,7 +53,7 @@ defineExpose({ open });
     <template v-if="phase === 'sent'">
       <h2 id="rp-title">보냈어요</h2>
       <p class="sub" role="status">확인 후 고칠게요. 알려 주셔서 고마워요.</p>
-      <div class="row2"><button type="button" class="btn2" @click="close">닫기</button></div>
+      <div class="row2"><button ref="doneBtn" type="button" class="btn2" data-testid="report-done" @click="close">닫기</button></div>
     </template>
     <form v-else @submit.prevent="send">
       <fieldset>
