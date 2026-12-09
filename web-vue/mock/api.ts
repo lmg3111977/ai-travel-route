@@ -11,7 +11,7 @@ export function createMockApi() {
   const pool = new Map<string, Place>();
   for (const r of routes) for (const e of r.events) if (e.type === "place") pool.set(e.id, e);
   const turn = new Map<string, number>(); // 조건마다 다음에 줄 녹화본 번호
-  const byRec = new Map<string, RouteMsg>(); // rec_id → 지금 루트(바꾸기를 여러 번 해도 시간이 이어지게, 최근 200개)
+  const byRec = new Map<string, RouteMsg>(); // rec_id → 지금 루트(바꾸기를 여러 번 해도 구간이 이어지게, 최근 200개)
   let seq = 0;
   let pick = 0;
   const remember = (rec_id: string, m: RouteMsg) => {
@@ -36,7 +36,7 @@ export function createMockApi() {
       return events;
     },
 
-    /** 바꾸기: 녹화본 전체의 다른 장소 중 루트·이미 본 장소에 없는 곳으로 바꾸고, 구간·타임라인 시간은 그대로 둔다. */
+    /** 바꾸기: 녹화본 전체의 다른 장소 중 루트·이미 본 장소에 없는 곳으로 바꾸고, 구간 이동시간은 그대로 둔다. */
     replace(req: ReplaceRequest): ReplaceResponse {
       const avoid = new Set([...req.kept_ids, ...req.exclude_ids, req.replace_id]);
       const free = [...pool.values()].filter((p) => !avoid.has(p.id));
@@ -48,7 +48,6 @@ export function createMockApi() {
         order: req.kept_ids.map(sw),
         legs: legs.legs.map((l) => (l.from === req.replace_id || l.to === req.replace_id
           ? { ...l, from: sw(l.from), to: sw(l.to), polyline: null, maps_url: null } : l)), // 바뀐 장소에 닿는 구간만 직선
-        timeline: legs.timeline.map((t) => ({ ...t, id: sw(t.id) })),
       };
       remember(req.rec_id, route);
       return {
@@ -59,12 +58,10 @@ export function createMockApi() {
   };
 }
 
-/** 모르는 rec_id(개발 서버를 다시 띄운 뒤 등): kept_ids로 걷기 10분·머묾 50분씩 만든 루트. */
-function fallbackRoute(ids: string[]): Pick<RouteMsg, "legs" | "timeline"> {
+/** 모르는 rec_id(개발 서버를 다시 띄운 뒤 등): kept_ids로 걷기 10분씩 만든 루트. */
+function fallbackRoute(ids: string[]): Pick<RouteMsg, "legs"> {
   const from = ["start", ...ids];
-  const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
   return {
     legs: ids.map((to, i) => ({ from: from[i], to, mode: "walk", minutes: 10, meters: 800, polyline: null, estimated: true, maps_url: null })),
-    timeline: ids.map((id, i) => ({ id, arrive: hm(610 + i * 60), depart: hm(660 + i * 60) })),
   };
 }

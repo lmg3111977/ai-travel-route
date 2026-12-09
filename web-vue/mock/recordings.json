@@ -49,7 +49,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_18"
@@ -65,7 +64,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 90,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_27"
@@ -81,7 +79,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 90,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_10"
@@ -97,7 +94,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 90,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_29"
@@ -113,7 +109,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 40,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_28"
@@ -127,7 +122,6 @@
      "lat": 34.673,
      "lng": 135.493,
      "badges": [],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_26"
@@ -139,11 +133,6 @@
     {
      "type": "stage",
      "name": "routing"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_18",
-     "reason": "time"
     },
     {
      "type": "route",
@@ -204,33 +193,6 @@
        "polyline": null,
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.691500,135.508000&destination=34.673000,135.493000&travelmode=transit"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_28",
-       "arrive": "10:15",
-       "depart": "10:55"
-      },
-      {
-       "id": "pl_fx_29",
-       "arrive": "11:14",
-       "depart": "12:44"
-      },
-      {
-       "id": "pl_fx_10",
-       "arrive": "13:00",
-       "depart": "14:30"
-      },
-      {
-       "id": "pl_fx_27",
-       "arrive": "14:35",
-       "depart": "16:05"
-      },
-      {
-       "id": "pl_fx_26",
-       "arrive": "16:25",
-       "depart": "17:05"
       }
      ]
     },
@@ -308,7 +270,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 90,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_27"
@@ -324,7 +285,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 90,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_18"
@@ -340,7 +300,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_29"
@@ -354,7 +313,6 @@
      "lat": 34.673,
      "lng": 135.493,
      "badges": [],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_26"
@@ -368,7 +326,6 @@
      "lat": 34.672,
      "lng": 135.498,
      "badges": [],
-     "stay_min": 40,
      "price_band": null,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_11"
@@ -384,7 +341,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 90,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_23"
@@ -396,11 +352,6 @@
     {
      "type": "stage",
      "name": "routing"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_26",
-     "reason": "time"
     },
     {
      "type": "route",
@@ -461,33 +412,6 @@
        "polyline": null,
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.691500,135.508000&destination=34.697000,135.486000&travelmode=transit"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_11",
-       "arrive": "10:12",
-       "depart": "10:52"
-      },
-      {
-       "id": "pl_fx_29",
-       "arrive": "11:07",
-       "depart": "12:07"
-      },
-      {
-       "id": "pl_fx_23",
-       "arrive": "12:24",
-       "depart": "13:54"
-      },
-      {
-       "id": "pl_fx_27",
-       "arrive": "14:09",
-       "depart": "15:39"
-      },
-      {
-       "id": "pl_fx_18",
-       "arrive": "15:55",
-       "depart": "17:25"
       }
      ]
     },
@@ -565,7 +489,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 40,
      "price_band": null,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_02"
@@ -581,7 +504,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_32"
@@ -595,7 +517,6 @@
      "lat": 34.683,
      "lng": 135.521,
      "badges": [],
-     "stay_min": 90,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_36"
@@ -611,7 +532,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 60,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_14"
@@ -625,7 +545,6 @@
      "lat": 34.702,
      "lng": 135.498,
      "badges": [],
-     "stay_min": 90,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_19"
@@ -641,7 +560,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 90,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_04"
@@ -657,7 +575,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 60,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_27"
@@ -669,16 +586,6 @@
     {
      "type": "stage",
      "name": "routing"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_02",
-     "reason": "time"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_32",
-     "reason": "time"
     },
     {
      "type": "route",
@@ -739,33 +646,6 @@
        "polyline": "_~nrEg~`zX{@g@g@{@",
        "estimated": false,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.652000,135.505800&destination=34.652500,135.506300&travelmode=walking"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_19",
-       "arrive": "10:04",
-       "depart": "11:34"
-      },
-      {
-       "id": "pl_fx_27",
-       "arrive": "11:49",
-       "depart": "12:49"
-      },
-      {
-       "id": "pl_fx_36",
-       "arrive": "13:08",
-       "depart": "14:38"
-      },
-      {
-       "id": "pl_fx_14",
-       "arrive": "15:07",
-       "depart": "16:07"
-      },
-      {
-       "id": "pl_fx_04",
-       "arrive": "16:09",
-       "depart": "17:39"
       }
      ]
     },
@@ -843,7 +723,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_15"
@@ -857,7 +736,6 @@
      "lat": 34.673,
      "lng": 135.493,
      "badges": [],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_26"
@@ -873,7 +751,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_09"
@@ -887,7 +764,6 @@
      "lat": 34.7035,
      "lng": 135.499,
      "badges": [],
-     "stay_min": 90,
      "price_band": 1,
      "closed_unknown": true,
      "google_place_id": "FAKE_GP_31"
@@ -903,7 +779,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 60,
      "price_band": 1,
      "closed_unknown": true,
      "google_place_id": "FAKE_GP_22"
@@ -919,7 +794,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_32"
@@ -935,7 +809,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_18"
@@ -947,11 +820,6 @@
     {
      "type": "stage",
      "name": "routing"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_26",
-     "reason": "time"
     },
     {
      "type": "route",
@@ -1023,38 +891,6 @@
        "polyline": "gcrrEok`zXnINnHnC",
        "estimated": false,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.668200,135.502800&destination=34.665000,135.502000&travelmode=walking"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_31",
-       "arrive": "10:06",
-       "depart": "11:36"
-      },
-      {
-       "id": "pl_fx_18",
-       "arrive": "11:52",
-       "depart": "12:32"
-      },
-      {
-       "id": "pl_fx_32",
-       "arrive": "12:46",
-       "depart": "13:46"
-      },
-      {
-       "id": "pl_fx_09",
-       "arrive": "14:11",
-       "depart": "15:11"
-      },
-      {
-       "id": "pl_fx_15",
-       "arrive": "15:12",
-       "depart": "16:12"
-      },
-      {
-       "id": "pl_fx_22",
-       "arrive": "16:19",
-       "depart": "17:19"
       }
      ]
     },
@@ -1141,7 +977,6 @@
      "lat": 34.665,
      "lng": 135.531,
      "badges": [],
-     "stay_min": 90,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_16"
@@ -1155,7 +990,6 @@
      "lat": 34.673,
      "lng": 135.493,
      "badges": [],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_26"
@@ -1171,7 +1005,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 90,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_28"
@@ -1183,11 +1016,6 @@
     {
      "type": "stage",
      "name": "routing"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_26",
-     "reason": "time"
     },
     {
      "type": "route",
@@ -1215,18 +1043,6 @@
        "polyline": null,
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.647000,135.503000&destination=34.665000,135.531000&travelmode=transit"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_28",
-       "arrive": "10:15",
-       "depart": "11:45"
-      },
-      {
-       "id": "pl_fx_16",
-       "arrive": "12:05",
-       "depart": "13:35"
       }
      ]
     },
@@ -1283,7 +1099,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_20"
@@ -1297,7 +1112,6 @@
      "lat": 34.6536,
      "lng": 135.5164,
      "badges": [],
-     "stay_min": 40,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_03"
@@ -1313,7 +1127,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 40,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_28"
@@ -1327,7 +1140,6 @@
      "lat": 34.665,
      "lng": 135.531,
      "badges": [],
-     "stay_min": 40,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_16"
@@ -1339,11 +1151,6 @@
     {
      "type": "stage",
      "name": "routing"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_03",
-     "reason": "time"
     },
     {
      "type": "route",
@@ -1382,23 +1189,6 @@
        "polyline": null,
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.665000,135.531000&destination=34.674000,135.518000&travelmode=transit"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_28",
-       "arrive": "10:15",
-       "depart": "10:55"
-      },
-      {
-       "id": "pl_fx_16",
-       "arrive": "11:15",
-       "depart": "11:55"
-      },
-      {
-       "id": "pl_fx_20",
-       "arrive": "12:12",
-       "depart": "13:12"
       }
      ]
     },
@@ -1462,7 +1252,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_34"
@@ -1478,7 +1267,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 90,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_29"
@@ -1494,7 +1282,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 1,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_05"
@@ -1544,23 +1331,6 @@
        "polyline": null,
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.693000,135.507000&destination=34.683000,135.500000&travelmode=transit"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_34",
-       "arrive": "10:15",
-       "depart": "10:55"
-      },
-      {
-       "id": "pl_fx_05",
-       "arrive": "11:02",
-       "depart": "12:02"
-      },
-      {
-       "id": "pl_fx_29",
-       "arrive": "12:17",
-       "depart": "13:47"
       }
      ]
     },
@@ -1626,7 +1396,6 @@
      "lat": 34.702,
      "lng": 135.498,
      "badges": [],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_19"
@@ -1642,7 +1411,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 60,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_10"
@@ -1658,7 +1426,6 @@
      "badges": [
       "community_pick"
      ],
-     "stay_min": 90,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_34"
@@ -1674,7 +1441,6 @@
      "badges": [
       "lesser_known"
      ],
-     "stay_min": 40,
      "price_band": 2,
      "closed_unknown": false,
      "google_place_id": "FAKE_GP_25"
@@ -1686,11 +1452,6 @@
     {
      "type": "stage",
      "name": "routing"
-    },
-    {
-     "type": "place_removed",
-     "id": "pl_fx_19",
-     "reason": "time"
     },
     {
      "type": "route",
@@ -1729,23 +1490,6 @@
        "polyline": null,
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.693500,135.506000&destination=34.706900,135.505200&travelmode=transit"
-      }
-     ],
-     "timeline": [
-      {
-       "id": "pl_fx_34",
-       "arrive": "10:15",
-       "depart": "11:45"
-      },
-      {
-       "id": "pl_fx_10",
-       "arrive": "11:50",
-       "depart": "12:50"
-      },
-      {
-       "id": "pl_fx_25",
-       "arrive": "13:04",
-       "depart": "13:44"
       }
      ]
     },
