@@ -233,9 +233,20 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         # 탐색은 순수 계산(p95 약 0.2초)이라 스레드에서: 같은 인스턴스의 다른 스트림을 멈추지 않게
         routed = await asyncio.to_thread(route_for, cands, by_id, choices, k_range, stage, st.must_ids)
         if control_range and control_range != req.range and "count" in routed.relaxed:
-            alt = await asyncio.to_thread(route_for, cands, by_id, choices, k_range, recommend.RANGES[control_range],
-                                          st.must_ids)
-            if "count" not in alt.relaxed:
+            # 같은 점수로, 컨트롤 단계 반경 안 후보(꼭 갈 곳은 반경과 무관)만 남겨 다시 정한다: 최종 장소·상한·반경이 한 단계 기준
+            radius = recommend.radius_of(req, control_range)
+            start = st.start.point
+            sub = [r for r in cands if radius is None or r.id in st.must_ids
+                   or recommend.distance_m(start, (r.lat, r.lng)) <= radius]
+            alt = None
+            if {r.theme for r in sub} == {r.theme for r in cands}:  # 반경 밖을 빼서 고른 테마가 사라지면 되돌리지 않음
+                try:
+                    alt = await asyncio.to_thread(route_for, sub, by_id, choices, k_range,
+                                                  recommend.RANGES[control_range], st.must_ids)
+                except recommend.NotEnoughCandidates:
+                    pass
+            # 방문 수를 지키되, 상한 있는 루트를 꼭 갈 곳 때문에 상한 없는 루트로 바꾸지는 않는다
+            if alt is not None and "count" not in alt.relaxed and (alt.leg_cap is not None or routed.leg_cap is None):
                 routed, st.range = alt, control_range
         st.leg_cap = routed.leg_cap
         st.relaxed += routed.relaxed
@@ -409,7 +420,9 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     if widened:
         st.relaxed.append("radius")
     chosen, scores = await _select(req, svc, st, cands, choices, emit, rechoose, control.less_walking, control.range)
-    req = req.model_copy(update={"range": st.range})  # 방문 수 때문에 컨트롤 범위로 다시 정했으면 그 값(반경은 고른 후보의 것)
+    if st.range != req.range:  # 방문 수 때문에 컨트롤 범위로 다시 정했으면 범위·반경도 그 단계 값(_select가 그 반경 안 후보로 골랐다)
+        req = req.model_copy(update={"range": st.range})
+        radius = recommend.radius_of(req)
     if req.range != control.range and st.leg_cap is not None and st.leg_cap <= recommend.RANGES[control.range].leg_cap:
         st.relaxed = [x for x in st.relaxed if x != "leg_cap"]  # 문장 단계 상한만 늘렸고 사용자가 고른 단계 상한 안이면 안내하지 않음
     st.picked_ids = [p.row.id for p in chosen]

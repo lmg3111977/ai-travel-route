@@ -317,6 +317,58 @@ def test_sentence_range_count_cut_reroutes_with_control_range(monkeypatch):
     assert rec["meta"]["llm_calls"] == 1
 
 
+def cut_and_record(monkeypatch, sentence_stage):
+    """문장 단계 탐색은 방문 수를 줄인 것처럼, 컨트롤(city) 단계로 다시 정할 때 받은 후보 id를 남긴다."""
+    original = pipeline.route_for
+    seen: list[list[str]] = []
+
+    def fake(cands, scores, choices, k_range, stage=recommend.RANGES["city"], must_ids=()):
+        r = original(cands, scores, choices, k_range, stage, must_ids)
+        if stage is recommend.RANGES[sentence_stage]:
+            return pipeline.Routed(r.order[:recommend.MIN_PLACES], r.leg_cap, ["count"])
+        seen.append([c.id for c in cands])
+        return r
+    monkeypatch.setattr(pipeline, "route_for", fake)
+    return seen
+
+
+@pytest.mark.parametrize("must", [[], ["pl_fx_06"]])
+def test_far_count_cut_back_to_city_keeps_only_city_radius_candidates(monkeypatch, must):
+    """far(도시 전체) 후보로 탐색했다가 방문 수 때문에 city로 되돌리면, 최종 장소·바꾸기 반경이 city 반경 기준(꼭 갈 곳은 예외).
+    Claude는 다시 부르지 않는다."""
+    seen = cut_and_record(monkeypatch, "far")
+    repo = FixtureRepository(FIXTURE_PATH)
+    r = req(note="멀어도 괜찮아요", duration="half", must_visit=must)  # 반나절 city 반경 3km: fixture에 그 밖 장소가 많다
+    ev = run(r, services(repo=repo))
+    assert ev[-1].type == "done" and "count" not in ev[-1].relaxed
+    rec = repo.rec_logs[-1]
+    limits, city_r = rec["result"]["limits"], recommend.radius_of(r, "city")
+    assert "range" not in limits and limits["radius_m"] == city_r
+    city_caps = [recommend.RANGES["city"].leg_cap * x for x in (1, recommend.LEG_CAP_RELAX)]
+    assert limits["leg_cap"] in ([None, *city_caps] if must else city_caps)
+    start = recommend.start_point(limits["start_point"], repo.cities()[0]).point
+    by_id = {p.id: p for p in repo.places("osaka")}
+    far_ids = {i for i in by_id if recommend.distance_m(start, (by_id[i].lat, by_id[i].lng)) > city_r}
+    assert seen and not (set(seen[-1]) - set(must)) & far_ids  # 다시 정할 때 넘긴 후보
+    assert not (set(rec["result"]["order"]) - set(must)) & far_ids
+    assert set(must) <= set(rec["result"]["order"])
+    assert rec["meta"]["llm_calls"] == 1
+
+
+def test_near_count_cut_back_to_city_records_city_radius(monkeypatch):
+    """near에서 방문 수 때문에 city로 되돌리면 바꾸기 반경도 city 반경(near 반경으로 남아 후보가 좁아지지 않게)."""
+    seen = cut_and_record(monkeypatch, "near")
+    repo = FixtureRepository(FIXTURE_PATH)
+    r = req(note="난바 근처만 돌고 싶어요")
+    ev = run(r, services(repo=repo))
+    assert ev[-1].type == "done" and "count" not in ev[-1].relaxed and seen
+    rec = repo.rec_logs[-1]
+    limits = rec["result"]["limits"]
+    assert "range" not in limits and limits["radius_m"] == recommend.radius_of(r, "city")
+    assert limits["leg_cap"] in [recommend.RANGES["city"].leg_cap * x for x in (1, recommend.LEG_CAP_RELAX)]
+    assert rec["meta"]["llm_calls"] == 1
+
+
 def test_uncapped_must_visit_route_is_still_announced(monkeypatch):
     """P4: 꼭 갈 곳 때문에 상한을 없앤 경우(leg_cap None)는 문장 범위여도 leg_cap 안내를 지우지 않는다."""
     original = pipeline.route_for
