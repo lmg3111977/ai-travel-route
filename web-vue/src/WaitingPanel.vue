@@ -11,6 +11,7 @@ defineEmits<{ back: []; relax: [patch: RelaxSuggestion["patch"]]; resetAgain: []
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
+// 옛 백엔드(P1c 전)는 reason "time"도 보낸다(프론트 먼저 배포) — 모르는 사유는 "루트에서 뺐어요"
 const REMOVED_KO = { closed: "영업하지 않아 뺐어요" } as const;
 
 const current = computed(() => (props.state.stage ? STAGES.indexOf(props.state.stage) : -1));
@@ -83,7 +84,7 @@ function stepClass(i: number): keyof typeof STEP_SR {
       </li>
     </ol>
     <ul v-if="state.removed.length" class="removed">
-      <li v-for="r in state.removed" :key="r.id">{{ r.name_ko }} — {{ REMOVED_KO[r.reason] }}</li>
+      <li v-for="r in state.removed" :key="r.id">{{ r.name_ko }} — {{ REMOVED_KO[r.reason] ?? "루트에서 뺐어요" }}</li>
     </ul>
 
     <slot name="check" />

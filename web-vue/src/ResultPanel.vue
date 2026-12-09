@@ -35,6 +35,7 @@ watch([asking, () => props.prompt], async ([ask, open]) => {
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
+// 옛 백엔드(P1c 전)는 reason "time"도 보낸다(프론트 먼저 배포) — 모르는 사유는 "루트에서 뺐어요"
 const REMOVED_KO = { closed: "영업하지 않아 뺐어요" } as const;
 
 const rows = computed(() => buildTimeline(props.state));
@@ -126,7 +127,7 @@ function legText(l: Leg) {
     <div v-if="state.removed.length" class="notice" data-testid="removed">
       <p class="notice-head">뺀 곳</p>
       <div class="notice-body">
-        <p v-for="r in state.removed" :key="r.id" class="notice-detail">{{ r.name_ko }} — {{ REMOVED_KO[r.reason] }}</p>
+        <p v-for="r in state.removed" :key="r.id" class="notice-detail">{{ r.name_ko }} — {{ REMOVED_KO[r.reason] ?? "루트에서 뺐어요" }}</p>
       </div>
     </div>
 

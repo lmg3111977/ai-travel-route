@@ -106,6 +106,21 @@ it("조건 화면에서 루트 만들기를 누르면 결과 화면에 방문 �
   for (const c of cards) expect(c.text()).not.toMatch(/\d+분/);
 });
 
+it("옛 백엔드(P1c 전)가 reason \"time\"으로 뺀 장소도 사유 문구가 비지 않는다(프론트 먼저 배포)", async () => {
+  const removed = { type: "place_removed", id: "pl_x", reason: "time" };
+  EVENTS.splice(4, 0, place("pl_x", "우메다 공중정원", "梅田スカイビル", "sight"), removed);
+  try {
+    wrapper = mount(App, { attachTo: document.body });
+    const submit = wrapper.get('[data-testid="submit"]');
+    await vi.waitFor(() => expect(submit.attributes("disabled")).toBeUndefined());
+    await wrapper.get("form").trigger("submit");
+    await vi.waitFor(() => expect(wrapper!.find('[data-testid="result"]').exists()).toBe(true));
+    expect(wrapper.get('[data-testid="removed"]').text()).toContain("우메다 공중정원 — 루트에서 뺐어요");
+  } finally {
+    EVENTS.splice(4, 2);
+  }
+});
+
 it("결과 화면에 AI 면책 한 줄이 보인다", async () => {
   wrapper = mount(App, { attachTo: document.body });
   const submit = wrapper.get('[data-testid="submit"]');
