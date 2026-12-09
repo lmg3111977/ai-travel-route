@@ -131,21 +131,7 @@ function legText(l: Leg) {
       </div>
     </div>
 
-    <!-- L7 의견(D-061 평균 별점): rec마다 한 번. 제출하면 감사 문구가 올라왔다 2초 뒤 내려가고 칸이 사라진다(바꿀 수 없음) -->
-    <section v-if="fb !== 'done'" class="vote" aria-labelledby="vote-h" data-testid="vote">
-      <h3 id="vote-h" class="vote-h">이 루트 어때요?</h3>
-      <template v-if="asking">
-        <div class="rate-row">
-          <StarRating :model-value="stars" label="이 루트 별점" :disabled="fb === 'sending'" @update:model-value="$emit('stars', $event)" />
-          <!-- 보내는 동안은 aria-disabled(disabled면 누른 버튼에서 초점이 BODY로 떨어짐, 감사 A7). 겹친 요청은 App rate가 막음 -->
-          <button type="button" class="vote-btn" data-testid="vote-submit" :disabled="!stars || !state.recId"
-                  :aria-disabled="fb === 'sending'" @click="$emit('rate')">제출하기</button>
-        </div>
-        <p class="note" role="status" data-testid="vote-msg">{{ voteMsg }}</p>
-      </template>
-      <p v-else class="thanks" :class="{ leaving: fb === 'leaving' }" aria-hidden="true" data-testid="vote-thanks">{{ THANKS_TEXT }}</p>
-    </section>
-    <!-- 감사 문구 읽어 주기는 여기 한 곳(두 칸의 문구는 보이기만, 늘 있는 상태 칸이라야 화면 읽기가 바뀐 글을 읽음) -->
+    <!-- 감사 문구 읽어 주기는 여기 한 곳(묻기 창의 문구는 보이기만, 늘 있는 상태 칸이라야 화면 읽기가 바뀐 글을 읽음) -->
     <p class="sr" role="status">{{ fb === "thanks" ? THANKS_TEXT : "" }}</p>
 
     <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>

@@ -583,34 +583,37 @@ it("항목3: 지도에서 고른 카드가 시간표 칸에 다 보이면 스크
 
 // ── L7 의견(D-061): 별점(반 개 단위), 장소 신고, 첫 결과 뒤 묻기 창 ─────────────────
 
-it("결과 화면 별점: 반 개로 고르고 [제출하기] → rec_id·별점만 보내고, 감사 문구가 2초 뒤 내려가며 평가 칸이 사라진다", async () => {
+it("별점 묻기 창: 반 개로 고르고 [제출하기] → rec_id·별점만 보내고, 감사 문구가 2초 뒤 내려가며 창이 사라진다", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const w = await ready();
   await submitAndWait(w);
-  const vote = w.get('[data-testid="vote"]');
-  expect(vote.get('[data-testid="vote-submit"]').attributes("disabled")).toBeDefined(); // 별을 고르기 전
+  await vi.advanceTimersByTimeAsync(4000);
+  const vote = w.get('[data-testid="fb-prompt"]');
+  expect(vote.get('[data-testid="fb-submit"]').attributes("disabled")).toBeDefined(); // 별을 고르기 전
   await vote.get('[data-testid="star-3-l"]').trigger("click"); // 넷째 별 왼쪽 반 = 3.5
   const slider = vote.get('[data-testid="stars"]');
   expect(slider.attributes("aria-valuenow")).toBe("3.5");
   expect(slider.attributes("aria-valuetext")).toBe("5점 중 3.5점");
-  await vote.get('[data-testid="vote-submit"]').trigger("click");
+  await vote.get('[data-testid="fb-submit"]').trigger("click");
   await flushPromises(); // waitFor는 가짜 시계를 함께 돌리므로 여기서는 쓰지 않는다(2초 재기)
   expect(feedbackBodies).toEqual([{ rec_id: "r1", kind: "rating", stars: 3.5 }]);
-  expect(w.get('[data-testid="vote-thanks"]').text()).toBe("제출해주셔서 감사합니다!");
-  expect(w.find('[data-testid="vote"] [data-testid="stars"]').exists()).toBe(false); // 제출 뒤에는 바꿀 수 없다
+  expect(w.get('[data-testid="fb-thanks"]').text()).toBe("제출해주셔서 감사합니다!");
+  expect(w.find('[data-testid="fb-prompt"] [data-testid="stars"]').exists()).toBe(false); // 제출 뒤에는 바꿀 수 없다
   await vi.advanceTimersByTimeAsync(1900);
-  expect(w.get('[data-testid="vote-thanks"]').classes()).not.toContain("leaving");
+  expect(w.get('[data-testid="fb-thanks"]').classes()).not.toContain("leaving");
   await vi.advanceTimersByTimeAsync(100); // 2초 뒤 내려가기 시작
-  expect(w.get('[data-testid="vote-thanks"]').classes()).toContain("leaving");
+  expect(w.get('[data-testid="fb-thanks"]').classes()).toContain("leaving");
   await vi.advanceTimersByTimeAsync(400);
-  expect(w.find('[data-testid="vote"]').exists()).toBe(false); // 자리를 차지하지 않는다
+  expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false); // 자리를 차지하지 않는다
   expect(feedbackBodies).toHaveLength(1);
 });
 
 it("별점은 키보드로 반 개씩 움직인다(화살표·Home·End)", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const w = await ready();
   await submitAndWait(w);
-  const slider = w.get('[data-testid="vote"] [data-testid="stars"]');
+  await vi.advanceTimersByTimeAsync(4000);
+  const slider = w.get('[data-testid="fb-prompt"] [data-testid="stars"]');
   expect(slider.attributes("role")).toBe("slider");
   expect(slider.attributes("aria-valuetext")).toBe("아직 고르지 않음");
   for (const key of ["ArrowRight", "ArrowRight", "ArrowUp"]) await slider.trigger("keydown", { key });
@@ -666,13 +669,15 @@ it("신고에서 '그 밖의 문제'를 고르면 글 칸이 열리고, 적은 �
 
 it("의견을 너무 자주 보내면(429) 무엇을 하면 되는지 안내한다", async () => {
   feedbackStatus = 429;
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const w = await ready();
   await submitAndWait(w);
-  await w.get('[data-testid="star-4-r"]').trigger("click");
-  await w.get('[data-testid="vote-submit"]').trigger("click");
-  await vi.waitFor(() => expect(w.get('[data-testid="vote-msg"]').text()).toContain("한 시간쯤 뒤에"));
-  expect(w.find('[data-testid="vote-thanks"]').exists()).toBe(false); // 저장 안 됐으면 감사 문구 없이
-  expect(w.get('[data-testid="vote"] [data-testid="stars"]').attributes("aria-valuenow")).toBe("5"); // 고른 별은 그대로, 다시 보낼 수 있음
+  await vi.advanceTimersByTimeAsync(5000);
+  await w.get('[data-testid="fb-prompt"] [data-testid="star-4-r"]').trigger("click");
+  await w.get('[data-testid="fb-submit"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="fb-prompt"]').text()).toContain("한 시간쯤 뒤에"));
+  expect(w.find('[data-testid="fb-thanks"]').exists()).toBe(false); // 저장 안 됐으면 감사 문구 없이
+  expect(w.get('[data-testid="fb-prompt"] [data-testid="stars"]').attributes("aria-valuenow")).toBe("5"); // 고른 별은 그대로, 다시 보낼 수 있음
 });
 
 it("첫 결과가 나오고 몇 초 뒤 의견 묻기 창이 한 번 뜨고, 답하면 이 탭에서는 다시 뜨지 않는다", async () => {
@@ -690,10 +695,8 @@ it("첫 결과가 나오고 몇 초 뒤 의견 묻기 창이 한 번 뜨고, 답
   expect(sessionStorage.getItem("ai-travel:feedback-asked")).toBe("1");
   await vi.waitFor(() => expect(w.get('[data-testid="fb-thanks"]').text()).toBe("제출해주셔서 감사합니다!"));
   expect(w.find('[data-testid="fb-prompt"] [data-testid="stars"]').exists()).toBe(false);
-  expect(w.find('[data-testid="vote"] [data-testid="stars"]').exists()).toBe(false); // 결과 화면 평가 칸도 같은 rec라 닫힘
   await vi.advanceTimersByTimeAsync(2500);
   expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false); // 감사 문구가 내려간 뒤 창이 사라짐
-  expect(w.find('[data-testid="vote"]').exists()).toBe(false);
 
   await w.get('[data-testid="again"]').trigger("click"); // 다시 추천 → 새 결과
   await vi.waitFor(() => expect(routeBodies).toHaveLength(2));

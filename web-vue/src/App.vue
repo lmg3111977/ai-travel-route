@@ -128,7 +128,7 @@ async function pickFromMap(id: string) {
   if (top) box.scrollBy({ top, behavior: reduce ? "auto" : "smooth" });
 }
 
-// L7 의견(D-061): 결과 화면 별점(rec마다 한 번, 제출 뒤 못 바꿈)과 첫 결과 뒤 한 번 묻는 창(탭당 한 번, sessionStorage)
+// L7 의견(D-061): 첫 결과 뒤 한 번 묻는 별점 창(탭당 한 번, sessionStorage. rec마다 한 번, 제출 뒤 못 바꿈)
 const stars = ref(0);
 const fb = ref<"idle" | "sending" | "thanks" | "leaving" | "done">("idle");
 const voteMsg = ref("");
@@ -169,7 +169,7 @@ watch(showMap, (on) => {
   }, FEEDBACK_PROMPT_DELAY_MS);
 });
 
-// 제출 → 감사 문구가 올라와 THANKS_HOLD_MS(2초) 머문 뒤 내려가고(LEAVE_MS) 평가 칸·묻기 창이 사라진다
+// 제출 → 감사 문구가 올라와 THANKS_HOLD_MS(2초) 머문 뒤 내려가고(LEAVE_MS) 묻기 창이 사라진다
 async function rate() {
   const recId = state.value.recId;
   if (!recId || fb.value !== "idle" || !stars.value) return;
@@ -710,14 +710,11 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .tl .changed, .tl .changed:hover { background: var(--color-route-soft); }
 .tl .selected { box-shadow: inset 0 0 0 2px var(--color-route); }
 /* L7 의견: 별점(StarRating) + [제출하기](보조 버튼 모양). 제출 뒤 감사 문구가 아래에서 올라와 2초 머물고 내려간다 */
-.vote { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--color-line); }
-.vote-h { font-size: var(--font-size-md); font-weight: 700; margin: 0 0 var(--space-xs); }
 .rate-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); }
 .vote-btn { min-height: var(--size-touch); padding: 0 var(--space-lg); border: 1px solid var(--color-line-input); border-radius: var(--radius-md); background: var(--color-bg); color: var(--color-ink); font: inherit; font-size: var(--font-size-md); cursor: pointer; }
 .vote-btn:hover:not(:disabled) { background: var(--color-surface); }
 .vote-btn:disabled, .vote-btn[aria-disabled="true"] { color: var(--color-muted); cursor: default; }
-.vote .note:empty { display: none; }
-.vote:has(.thanks), .fb-prompt:has(.thanks) { overflow: hidden; }
+.fb-prompt:has(.thanks) { overflow: hidden; }
 .thanks { margin: 0; font-size: var(--font-size-md); font-weight: 700; color: var(--color-route-ink); animation: thanks-up 300ms ease-out both; }
 .thanks.leaving { animation: thanks-down 300ms ease-in both; }
 @keyframes thanks-up { from { transform: translateY(100%); opacity: 0; } to { transform: none; opacity: 1; } }
