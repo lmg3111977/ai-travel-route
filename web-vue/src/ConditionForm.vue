@@ -216,6 +216,7 @@ function schedule() {
     active.value = -1;
     return;
   }
+  if (phase.value === "empty" || phase.value === "error") phase.value = "idle"; // 새 검색어가 오면 옛 0건·오류 안내는 내린다
   timer = setTimeout(() => void search(q), SEARCH_DELAY_MS);
 }
 function show(items: PlaceSearchItem[], q: string) {
