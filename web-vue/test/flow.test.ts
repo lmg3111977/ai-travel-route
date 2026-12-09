@@ -1012,3 +1012,87 @@ it("A25: 열린 조건 질문은 Esc로 접히고 초점은 그 줄로 돌아간
   expect(document.activeElement).toBe(row(w, "기간").element);
   expect(row(w, "기간").attributes("aria-expanded")).toBe("false");
 });
+
+it("결과 바닥: 장소 정보 안내 문구가 [개인정보처리방침] 바로 뒤 같은 바닥 줄에 있다(2026-12-09 민규)", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  const foot = w.get('[data-testid="result-footer"]');
+  const privacy = foot.get('[data-testid="privacy-link"]').element;
+  const sources = foot.get('[data-testid="sources"]');
+  expect(sources.element.tagName).toBe("SPAN"); // 따로 떨어진 문단이 아니라 같은 줄에 이어짐
+  expect(privacy.compareDocumentPosition(sources.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sources.text()).toContain("장소 정보: 위키보이지(CC BY-SA 4.0, 변경함)");
+  expect(sources.text()).toContain("\"추정\"으로 표시해요.");
+});
+
+it.each([
+  ["attributions-link", "출처·라이선스", '[data-testid="attributions"]'],
+  ["terms-link", "이용약관", '[data-testid="legal"]'],
+  ["privacy-link", "개인정보처리방침", '[data-testid="legal"]'],
+])("결과 바닥 %s는 페이지를 바꾸지 않고 팝업으로 연다(X로 닫으면 누른 링크로 초점)", async (id, title, body) => {
+  const w = await ready();
+  await submitAndWait(w);
+  await w.get('[data-testid="pick"]').trigger("click"); // 고른 카드가 팝업 뒤에도 남는지 본다
+  const pressed = () => w.findAll('[data-testid="pick"]').map((b) => b.attributes("aria-pressed"));
+  const before = pressed();
+  expect(before).toContain("true");
+  const link = w.get(`[data-testid="result-footer"] [data-testid="${id}"]`);
+  (link.element as HTMLElement).focus();
+  const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+  link.element.dispatchEvent(ev);
+  await flushPromises();
+  expect(ev.defaultPrevented).toBe(true); // 주소 이동 없음
+  const dlg = w.get('[data-testid="doc-dialog"]');
+  expect(dlg.attributes("open")).toBeDefined();
+  expect(dlg.attributes("aria-label")).toBe(title);
+  expect(dlg.find(body).exists()).toBe(true);
+  expect(dlg.find('[data-testid="home"]').exists()).toBe(false); // 팝업 안에는 돌아가기 링크 없음
+  expect(w.find('[data-testid="result"]').exists()).toBe(true);
+  await dlg.get('[data-testid="doc-close"]').trigger("click");
+  await flushPromises();
+  expect(dlg.attributes("open")).toBeUndefined();
+  expect(document.activeElement).toBe(link.element);
+  expect(pressed()).toEqual(before);
+});
+
+it("문서 팝업: 바깥(창 바탕)을 누르면 닫히고 창 안을 누르면 닫히지 않는다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  await w.get('[data-testid="result-footer"] [data-testid="terms-link"]').trigger("click");
+  const dlg = w.get('[data-testid="doc-dialog"]');
+  await dlg.get('[data-testid="legal"] h3').trigger("click");
+  expect(dlg.attributes("open")).toBeDefined();
+  await dlg.get('[data-testid="legal"] h3').trigger("pointerdown"); // 글을 고르다 바깥에서 손을 떼면 닫지 않음
+  await dlg.trigger("click");
+  expect(dlg.attributes("open")).toBeDefined();
+  await dlg.trigger("pointerdown"); // 대상이 dialog 자신 = 바깥 어두운 영역
+  await dlg.trigger("click");
+  await flushPromises();
+  expect(dlg.attributes("open")).toBeUndefined();
+});
+
+it("문서 팝업 안의 /privacy 같은 내부 링크는 팝업 내용만 바꾼다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  await w.get('[data-testid="result-footer"] [data-testid="terms-link"]').trigger("click");
+  const dlg = w.get('[data-testid="doc-dialog"]');
+  const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+  dlg.get('[data-testid="legal"] a[href="/privacy"]').element.dispatchEvent(ev); // 이용약관 정본 안의 링크
+  await flushPromises();
+  expect(ev.defaultPrevented).toBe(true);
+  expect(dlg.attributes("aria-label")).toBe("개인정보처리방침");
+  await vi.waitFor(() => expect(document.activeElement).toBe(dlg.get(".doc-body").element)); // 누른 링크가 사라져도 초점은 창 안에
+});
+
+it("메인 화면 바닥 링크도 팝업으로 연다(대기 화면도 같은 바닥, 민규 2026-12-09 '전 화면')", async () => {
+  const w = await ready();
+  const link = w.get('footer.ft [data-testid="terms-link"]');
+  const ev = new MouseEvent("click", { bubbles: true, cancelable: true });
+  link.element.dispatchEvent(ev);
+  await flushPromises();
+  expect(ev.defaultPrevented).toBe(true);
+  const dlg = w.get('[data-testid="doc-dialog"]');
+  expect(dlg.attributes("open")).toBeDefined();
+  expect(dlg.attributes("aria-label")).toBe("이용약관");
+  expect(w.find('[data-testid="submit"]').exists()).toBe(true); // 조건 화면 그대로
+});
