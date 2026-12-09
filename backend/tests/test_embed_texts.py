@@ -56,7 +56,7 @@ def test_run_embeds_in_batches_and_writes_vector_literal():
 def test_fixture_fake_run_needs_no_db_or_network(capsys):
     assert et.main(["--fixture", "--fake"]) == 0
     out = capsys.readouterr().out
-    assert "대상 36곳" in out and "임베딩 36곳" in out
+    assert "대상 48곳" in out and "임베딩 48곳" in out
 
 
 def test_dry_run_with_fixture_makes_no_calls(capsys):
