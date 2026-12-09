@@ -252,6 +252,7 @@ async function passCheck(): Promise<boolean> {
   botFail.value = false;
   if (!siteKey) return true;
   const at = `${screen.value}/${showMap.value}`; // 확인 중에 화면을 떠나면(조건 바꾸기 등) 결과를 버린다
+  const pressed = document.activeElement; // 확인 중 비활성이 돼 초점을 잃는 누른 버튼(실패하면 되돌려 줌, 감사 A7)
   submitting.value = true;
   let t: string | null | undefined = null;
   try {
@@ -262,7 +263,11 @@ async function passCheck(): Promise<boolean> {
     submitting.value = false;
   }
   if (at !== `${screen.value}/${showMap.value}`) return false;
-  if (!t) botFail.value = true;
+  if (!t) {
+    botFail.value = true;
+    await nextTick();
+    focusIfLost(pressed);
+  }
   return !!t;
 }
 
@@ -579,7 +584,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .btn2 { background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-line); }
 .btn2:hover:not(:disabled) { background: var(--color-disabled-bg); border-color: var(--color-line-strong); }
 /* 누름 모양 하나(감사 A26): 모든 버튼이 1px 내려감. transform을 쓰는 버튼(가운데 맞춤 [상세 지도 보기]·[위치 초기화])과 겹치지 않게 translate 속성으로 */
-:is(.btn1, .btn2, .primary, .preset, .opt, .row, .excard, .seg button, .relax-btn, .vote-btn, .map-btn, .zoom-ctl button, .fb-close):active:not(:disabled):not([aria-disabled="true"]) { translate: 0 1px; }
+:is(.btn1, .btn2, .primary, .preset, .opt:not(.other), .row, .excard, .seg button, .relax-btn, .vote-btn, .map-btn, .zoom-ctl button, .fb-close):active:not(:disabled):not([aria-disabled="true"]) { translate: 0 1px; }
 /* 글 링크형 버튼·링크는 호버 때 밑줄을 굵게(같은 종류가 같게 반응, 감사 A26) */
 :is(.act, .linklike, .leg .what a, .src, .footer a, .ft a, .back):hover:not(:disabled) { text-decoration-thickness: 2px; }
 .btn1:disabled, .btn2:disabled { background: var(--color-disabled-bg); color: var(--color-muted); border-color: var(--color-disabled-bg); cursor: default; }
@@ -768,6 +773,8 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
   .step { padding-top: 0; }
   .step .dot { display: none; }
   .step > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* 멈추면 상태 줄 대신 오류 상자가 나오므로, 멈춘 단계 이름만은 색 말고 글로도 보이게(1.4.1) */
+  .step.halt > span:last-child { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
   dialog.example { padding: var(--space-lg); }
   dialog.example .exmap { height: 150px; }
   dialog.example .row2 { flex-direction: column; } /* 375에서 [이 조건으로 채우기]가 두 줄로 꺾이지 않게 세로로 쌓음(감사 A28) */
