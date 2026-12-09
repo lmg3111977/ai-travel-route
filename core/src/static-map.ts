@@ -23,7 +23,8 @@ type Frame = { center: LatLng; zoom: number };
 export type Box = { x0: number; y0: number; x1: number; y1: number };
 export type OverlayLine = { to: string; points: { x: number; y: number }[]; dashed: boolean };
 export type OverlayPin = { id: string; label: string; x: number; y: number; start: boolean };
-export type StaticOverlay = { lines: OverlayLine[]; pins: OverlayPin[] };
+/** zoom = 바탕 이미지의 구글 줌(상세 지도 줌 16과 같은 확대를 계산하려고, staticOverlay가 늘 채움. 화면의 빈 자리 overlay엔 없음). */
+export type StaticOverlay = { lines: OverlayLine[]; pins: OverlayPin[]; zoom?: number };
 
 // 웹 메르카토르(구글 지도 좌표계): 0~1 세계 좌표
 const mx = (lng: number) => (lng + 180) / 360;
@@ -70,12 +71,21 @@ export function staticMapUrl(s: RouteState, start: LatLng, opts: { key: string }
 export function staticOverlay(s: RouteState, start: LatLng): StaticOverlay {
   const f = frameOf(allPoints(s, start));
   return {
+    zoom: f.zoom,
     lines: legPaths(s.legs, s.places, start).map((l) => ({ to: l.to, dashed: l.dashed, points: l.path.map((p) => project(p, f)) })),
     pins: [
       { id: "start", label: START_LABEL, start: true, ...project(start, f) },
       ...s.places.map((p, i) => ({ id: p.id, label: String(i + 1), start: false, ...project(p, f) })),
     ],
   };
+}
+
+/** 루트 전체(핀·선)가 차지하는 이미지 좌표 상자: 처음 보기를 상세 지도 fitBounds(전체, 48)와 같게 맞출 때 씀. */
+export function routeBox(o: StaticOverlay): Box | null {
+  const pts = [...o.pins, ...o.lines.flatMap((l) => l.points)];
+  if (!pts.length) return null;
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 
 /** 강조 대상이 차지하는 이미지 좌표 상자(구간 = 그 선 전체, 장소 = 핀 둘레). 없으면 null. */
