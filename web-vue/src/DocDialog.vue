@@ -17,11 +17,13 @@ async function show(p: DocPath) {
   await nextTick();
   if (body.value) body.value.scrollTop = 0;
 }
-function open(p: DocPath) {
-  opener = document.activeElement as HTMLElement | null;
+// 이름·본문을 먼저 그린 뒤 연다(화면 읽기가 창 이름을 바로 읽게). opener: Safari는 클릭한 링크에 초점을 주지 않아 직접 받는다
+async function open(p: DocPath, from?: HTMLElement | null) {
+  opener = from ?? (document.activeElement as HTMLElement | null);
+  await show(p);
   const d = dlg.value!;
   if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
-  void show(p);
+  if (body.value) body.value.scrollTop = 0; // 닫혀 있던 창은 스크롤을 못 맞추므로 연 뒤 한 번 더
 }
 function close() {
   const d = dlg.value!;
@@ -36,7 +38,7 @@ function onClick(e: MouseEvent) {
     return;
   }
   const p = docLinkPath(e); // 문서 안의 /privacy 같은 링크는 팝업 내용만 바꾼다
-  if (p) { e.preventDefault(); void show(p); }
+  if (p) { e.preventDefault(); void show(p).then(() => body.value?.focus()); } // 누른 링크가 사라지므로 초점은 본문 칸으로
 }
 defineExpose({ open });
 </script>

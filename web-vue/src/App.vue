@@ -105,7 +105,7 @@ function onLayoutClick(e: MouseEvent) {
 const docDlg = ref<InstanceType<typeof DocDialog>>();
 function openDoc(e: MouseEvent) {
   const p = docLinkPath(e);
-  if (p && docDlg.value) { e.preventDefault(); docDlg.value.open(p); }
+  if (p && docDlg.value) { e.preventDefault(); void docDlg.value.open(p, (e.target as Element).closest("a")); }
 }
 watch(focus, (f) => { if (liveMap.value) renderer?.focus(f); });
 

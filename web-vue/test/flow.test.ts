@@ -978,4 +978,5 @@ it("문서 팝업 안의 /privacy 같은 내부 링크는 팝업 내용만 바�
   await flushPromises();
   expect(ev.defaultPrevented).toBe(true);
   expect(dlg.attributes("aria-label")).toBe("개인정보처리방침");
+  await vi.waitFor(() => expect(document.activeElement).toBe(dlg.get(".doc-body").element)); // 누른 링크가 사라져도 초점은 창 안에
 });
