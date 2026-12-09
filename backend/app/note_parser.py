@@ -1,0 +1,186 @@
+"""PS 입력 문장 읽기 — 후보를 고르기 전 키워드 규칙(비용 0, 결정적). 4_설계 정본 "1차 추천 규칙" PS.
+
+정리된 note(contract.clean_note 뒤)에서 읽는다:
+- range_hint: 'near'(근처만·도보권·한 동네) | 'far'(멀어도·근교·넓게) | None. 둘 다 나오면 None(모호).
+- area_hint · start_hint · lodging_hint: 오사카 지명·역 사전(AREAS)의 코드(D-072 ④). 지명 뒤·앞 말로 역할을 나눈다
+  ("난바에서 출발" = 출발지, "숙소가 신사이바시" = 숙소, 그 밖 = 지역). 역할마다 처음 나온 것 하나.
+- must_visit_names: '꼭·반드시·무조건 … 가다/들르다', '… 필수' 앞뒤의 이름(최대 MUST_MAX개). P4가 우리 DB에서 찾는다.
+- less_walking_hint: 걷기 싫음 True · 걷기 좋아함(반대 표현) False · 말 없음 None. AI 없음 대체·채점 힌트 보조용.
+문장 vs 컨트롤(민규 A안, 2026-12-10): 사용자가 기본값에서 바꾼 컨트롤이 이기고, 기본값 그대로일 때만 문장 단서를 쓴다
+(effective_range·effective_less_walking). rec_log에는 summary()의 코드·불린·개수만 남긴다(note 원문·이름은 남기지 않음).
+"""
+import re
+from dataclasses import dataclass
+
+# 오사카 주요 지명·역(D-072 ④). 코드 → 별칭(한국어·일본어·영문, 영문은 소문자로 비교). 같은 글자가 겹치면 긴 별칭이 이긴다
+# ("신오사카역" ⊃ "오사카역").
+AREAS: dict[str, tuple[str, ...]] = {
+    "namba": ("난바", "なんば", "難波", "namba"),
+    "umeda": ("우메다", "梅田", "umeda", "오사카역", "大阪駅", "기타신치", "北新地"),
+    "shinsaibashi": ("신사이바시", "心斎橋", "shinsaibashi"),
+    "dotonbori": ("도톤보리", "道頓堀", "dotonbori"),
+    "nipponbashi": ("닛폰바시", "니혼바시", "日本橋", "덴덴타운", "でんでんタウン", "구로몬", "黒門"),
+    "horie": ("호리에", "堀江", "아메리카무라", "아메무라", "アメ村"),
+    "tennoji": ("텐노지", "덴노지", "天王寺", "아베노", "あべの", "하루카스"),
+    "shinsekai": ("신세카이", "新世界", "츠텐카쿠", "쓰텐카쿠", "通天閣"),
+    "osaka_castle": ("오사카성", "오사카 성", "大阪城", "모리노미야", "森ノ宮"),
+    "kyobashi": ("교바시", "京橋"),
+    "tsuruhashi": ("츠루하시", "쓰루하시", "鶴橋"),
+    "nakazakicho": ("나카자키초", "나카자키쵸", "中崎町"),
+    "honmachi": ("혼마치", "本町"),
+    "kitahama": ("기타하마", "北浜", "나카노시마", "中之島", "요도야바시", "淀屋橋"),
+    "shin_osaka": ("신오사카", "新大阪"),
+    "bay": ("덴포잔", "텐포잔", "天保山", "가이유칸", "海遊館", "베이에어리어", "베이 에어리어"),
+    "usj": ("유니버설", "usj", "유에스제이"),
+}
+AREA_NAME_KO = {code: names[0] for code, names in AREAS.items()}
+MUST_MAX = 3
+
+_ALIASES = [(a.casefold(), code) for code, names in AREAS.items() for a in names]
+
+# 지명 바로 뒤(after)·앞(before) 말로 역할을 정한다
+_LODGING_AFTER = re.compile(r"\s?역?\s?(?:쪽|근처|부근|주변)?\s?(?:에|에서)?\s?(?:숙소|호텔|숙박|묵|머물|게스트)")
+_LODGING_BEFORE = re.compile(r"(?:숙소|호텔|숙박)(?:는|은|가|이)?\s?(?:는|가)?\s?$")
+_START_AFTER = re.compile(r"\s?역?\s?(?:(?:에서|부터|에서부터)\s?(?:출발|시작)|출발|(?:에서\s?)?부터)")
+_START_BEFORE = re.compile(r"출발(?:지|점)?(?:는|은|이|가)?\s?$")
+_AREA_NEAR_AFTER = re.compile(r"\s?역?\s?(?:근처|주변|일대)?\s?(?:위주|중심)")
+
+_NEAR = re.compile(
+    r"(?:근처|주변|부근)(?:에서)?\s?만|도보권|걸어서\s?(?:갈|다닐)\s?수\s?있는|한\s?동네|동네\s?위주"
+    r"|가까운\s?(?:곳|데)\s?(?:만|위주)|(?:근처|주변|일대)\s?(?:위주|중심)"
+    r"|멀리\s?(?:는\s?)?(?:안|못|가기\s?싫|가고\s?싶지\s?않|나가기\s?싫)|이동(?:은|을)?\s?(?:적게|최소|짧게)")
+_FAR = re.compile(
+    r"멀어도\s?(?:괜찮|돼|되|상관|좋)|멀리(?:까지)?\s?(?:가도|나가도)\s?(?:괜찮|돼|되|좋|상관)"
+    r"|멀리\s?(?:가고|나가고)\s?싶|근교|교외|외곽|(?:넓게|여기저기|이곳저곳)\s?(?:다니|다녀|돌|둘러|가|구경)")
+_FAR_NOT = re.compile(r"(?:근교|교외|외곽)(?:는|은|엔|에는|까지는)?\s?(?:안|말고|빼|싫|제외)")  # "근교는 말고" = 넓히지 않음
+
+_ADV = r"(?:너무|정말|진짜|완전|좀|많이|별로)?\s?"
+_WALK_NOUN = r"걷(?:기|는\s?(?:거|게|건|걸|것))\s?(?:가|은|는|이|를|을|도)?\s?"
+_NOT = r"(?:하?(?:지|진)\s?않|하?(?:지|진)\s?못)"  # 뒤에 붙는 부정
+# 부정된 표현은 뜻이 뒤집힌다: "걷는 건 좋아하지 않아요" = 걷기 싫음, "걷기 별로 안 힘들어요" = 걷기 괜찮음
+_WALK_POS_NOT = re.compile(_WALK_NOUN + _ADV + r"(?:안\s?(?:좋아|즐기)|(?:좋아|즐기|괜찮)" + _NOT + ")")
+_WALK_NEG_NOT = re.compile(_WALK_NOUN + _ADV + r"(?:안\s?(?:싫|힘들|어렵)|(?:싫|힘들|어렵)" + _NOT + ")")
+_WALK_POS = re.compile(
+    _WALK_NOUN + _ADV + r"(?:좋아|좋음|괜찮|즐기|자신)"
+    r"|(?:많이|오래)\s?걸어도\s?(?:괜찮|돼|되|좋|상관)|산책\s?(?:을\s?)?(?:좋아|좋음)|뚜벅이")
+_WALK_NEG = re.compile(
+    _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로)"
+    r"|(?:덜|적게|조금만|최소한(?:으로)?|많이\s?안|많이\s?못|오래\s?못|오래\s?안)\s?(?:걷|걸)"
+    r"|걷기(?:는|를)?\s?(?:적게|최소|조금)|걷지\s?않|도보\s?(?:최소|적게)"
+    r"|(?:다리|무릎|발|허리)(?:가|이)?\s?(?:아프|아파|아픈|안\s?좋|불편)|유모차|휠체어|거동")
+
+_PARTICLE = r"(?:은|는|을|를|에서는|에서|에는|에|도|만|이랑|랑|하고)?"
+_MUST_VERB = r"(?:가|들르|들러|넣|보|방문|먹|타)"
+_MUST_BEFORE = re.compile(r"(?<!\S)(\S+?)" + _PARTICLE + r"\s?(?:꼭|반드시|무조건)\s?" + _MUST_VERB)
+_MUST_AFTER = re.compile(r"(?:꼭|반드시|무조건)\s(?!" + _MUST_VERB + r")(\S+?)" + _PARTICLE + r"\s" + _MUST_VERB)
+_MUST_REQUIRED = re.compile(r"(?<!\S)(\S+?)" + _PARTICLE + r"\s?필수")
+_MUST_STOP = {"카페", "맛집", "관광지", "관광", "쇼핑", "술집", "야경", "밥", "점심", "저녁", "디저트", "거기", "여기",
+              "그곳", "이곳", "여긴", "거긴", "이건", "그건", "근교", "같이", "함께", "다", "가족", "아이", "엄마", "아빠",
+              "부모님", "친구", "애인", "혼자", "한번", "한 번", "라멘", "백화점", "시장", "온천"}
+
+
+@dataclass(frozen=True)
+class NoteHints:
+    range_hint: str | None = None
+    area_hint: str | None = None
+    start_hint: str | None = None
+    lodging_hint: str | None = None
+    must_visit_names: tuple[str, ...] = ()
+    less_walking_hint: bool | None = None
+
+    def summary(self) -> dict:
+        """rec_log.meta용: 코드·불린·개수만(note 원문·꼭 갈 곳 이름은 남기지 않음)."""
+        return {"range": self.range_hint, "area": self.area_hint, "start": self.start_hint,
+                "lodging": self.lodging_hint, "must_visit": len(self.must_visit_names),
+                "less_walking": self.less_walking_hint}
+
+
+def _areas(text: str) -> list[tuple[int, int, str]]:
+    """겹치지 않는 지명 (시작, 끝, 코드), 앞에서부터. 겹치면 앞에서 시작한 것, 같은 자리면 긴 것("신오사카역" ⊃ "오사카역")."""
+    found = sorted(((m.start(), -len(alias), code) for alias, code in _ALIASES
+                    for m in re.finditer(re.escape(alias), text)))
+    taken: list[tuple[int, int, str]] = []
+    for s, neg_len, code in found:
+        if not taken or s >= taken[-1][1]:
+            taken.append((s, s - neg_len, code))
+    return taken
+
+
+def _blank(text: str, pattern: re.Pattern) -> tuple[str, bool]:
+    """pattern이 맞은 곳을 공백으로 지운 글과 맞았는지."""
+    found = False
+
+    def sub(m: re.Match) -> str:
+        nonlocal found
+        found = True
+        return " " * len(m.group(0))
+    return pattern.sub(sub, text), found
+
+
+def _range(text: str, areas: list[tuple[int, int, str]]) -> str | None:
+    text, _ = _blank(text, _FAR_NOT)
+    near = bool(_NEAR.search(text)) or any(_AREA_NEAR_AFTER.match(text, e) for _, e, _ in areas)
+    far = bool(_FAR.search(text))
+    return None if near == far else "near" if near else "far"
+
+
+def _less_walking(text: str) -> bool | None:
+    rest, neg = _blank(text, _WALK_POS_NOT)   # 부정된 '좋아함' = 싫음
+    rest, pos = _blank(rest, _WALK_NEG_NOT)   # 부정된 '싫음' = 괜찮음
+    rest, pos2 = _blank(rest, _WALK_POS)
+    pos = pos or pos2
+    neg = neg or bool(_WALK_NEG.search(rest))
+    if pos and neg:
+        return None  # "걷는 건 좋아하는데 다리가 아파" 같은 모호한 문장은 컨트롤을 따른다
+    return False if pos else True if neg else None
+
+
+def _must_visit(note: str) -> tuple[str, ...]:
+    names: list[str] = []
+    for pat in (_MUST_BEFORE, _MUST_AFTER, _MUST_REQUIRED):
+        for m in pat.finditer(note):
+            name = m.group(1).strip(",.!?~·")
+            if len(name) >= 2 and name not in _MUST_STOP and name not in names:
+                names.append(name)
+    return tuple(names[:MUST_MAX])
+
+
+def parse(note: str | None) -> NoteHints:
+    """정리된 note → 단서. note가 없으면 모두 비어 있음(PS 전과 같은 동작)."""
+    if not note:
+        return NoteHints()
+    text = note.casefold()  # 영문 별칭 비교용(한글·일본어는 그대로)
+    areas = _areas(text)
+    roles: dict[str, str] = {}
+    for s, e, code in areas:
+        before = text[max(0, s - 8):s]
+        if _LODGING_AFTER.match(text, e) or _LODGING_BEFORE.search(before):
+            role = "lodging"
+        elif _START_AFTER.match(text, e) or _START_BEFORE.search(before):
+            role = "start"
+        else:
+            role = "area"
+        roles.setdefault(role, code)
+    return NoteHints(range_hint=_range(text, areas), area_hint=roles.get("area"), start_hint=roles.get("start"),
+                     lodging_hint=roles.get("lodging"), must_visit_names=_must_visit(note),
+                     less_walking_hint=_less_walking(text))
+
+
+def effective_range(control: str, hints: NoteHints, start_point: str | None = None) -> str:
+    """A안: 이동 범위 컨트롤이 기본값('city')일 때만 문장의 near·far를 쓴다.
+    near는 출발 지점 둘레 반경이라, 문장이 가리키는 지역·숙소가 출발 지점(namba·umeda)과 다르면 쓰지 않는다
+    ("우메다 위주로"인데 난바 출발이면 우메다가 빠지는 반대 결과가 됨). 그 지역을 중심으로 하는 것은 P4."""
+    if control != "city" or hints.range_hint not in ("near", "far"):
+        return control
+    anchor = hints.area_hint or hints.lodging_hint
+    if hints.range_hint == "near" and anchor is not None and anchor != start_point:
+        return control
+    return hints.range_hint
+
+
+def effective_less_walking(control: bool, keyword: bool | None, llm: bool | None = None) -> bool:
+    """A안: 걷기 적게 컨트롤이 켜져 있으면 그대로(True). 꺼져(기본값) 있으면 문장 단서 — 채점 힌트(llm)가 있으면 그것,
+    없으면 키워드 규칙. 단서가 없으면 False."""
+    if control:
+        return True
+    return bool(llm if llm is not None else keyword)
