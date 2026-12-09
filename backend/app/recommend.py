@@ -10,7 +10,8 @@ from app import note_parser
 from app.contract import RouteRequest
 from app.repo import CityInfo, PlaceRow
 
-RADIUS_M = {"half": 3000, "full": 6000}          # [조정] 출발 지점에서 직선거리('시내 곳곳' 반경)
+# [조정] 출발 지점에서 직선거리('시내 곳곳' 반경). P5 여러 날(multi)은 날마다 하루(full) 기준
+RADIUS_M = {"half": 3000, "full": 6000, "multi": 6000}
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class Range:
 
 # P2 수치(민규 2026-12-10 "추천대로 진행", fixture 40사례 측정: 5_구현계획 P2 줄). 기준 도시는 지금 오사카뿐('auto' = 오사카, D-073)
 RANGES = {
-    "near": Range({"half": 1500, "full": 2000}, 15, 0.3),   # 한 동네 위주: 출발 지점 주변 도보권
+    "near": Range({"half": 1500, "full": 2000, "multi": 2000}, 15, 0.3),   # 한 동네 위주: 출발 지점 주변 도보권
     "city": Range(RADIUS_M, 30, 0.2),                      # 시내 곳곳(기본): 지금 반경·λ, 상한은 지금 결과를 바꾸지 않는 값
     "far": Range(None, 45, 0.15),                          # 멀어도 괜찮아요: 근교 데이터 전까지 오사카 시내 전체(D-072 ①)
 }
@@ -227,23 +228,25 @@ def _split(total: int, k: int) -> list[int]:
 
 
 def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.Random, *,
-                      preordered: bool = False, must: Sequence[PlaceRow] = ()) -> list[PlaceRow]:
+                      preordered: bool = False, must: Sequence[PlaceRow] = (), count: int = CANDIDATE_COUNT,
+                      min_count: int = MIN_CANDIDATES) -> list[PlaceRow]:
     """정본 2번. 덜 알려진 곳 몫 × 테마 칸으로 뽑기, 모자란 칸은 같은 묶음 → 아무 데서 채움.
     칸 안의 우선순위 = preordered면 받은 순서(R1 MMR 순서, embed.mmr_order), 아니면 seed 무작위.
     몫·칸은 순서와 무관한 하드 제약(D-056). 테마 칸 = 20/k곳씩(나머지는 앞 테마부터), 그 안의 덜 알려진 곳 칸 = 몫/k.
     돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체(P1)는 이 순서로 점수를 매긴다(앞일수록 높음, pipeline.rank_scores).
     테마 안 순서는 덜 알려진 곳/아닌 곳을 몫 비율(몫/20)대로 섞음(AI 없는 대체 앞쪽도 몫을 따르게).
-    P4 must(꼭 갈 곳, D-065): 필터와 상관없이 맨 앞에 넣고, 나머지 칸(20 − 꼭 갈 곳 수)을 위 규칙으로 채운다."""
+    P4 must(꼭 갈 곳, D-065): 필터와 상관없이 맨 앞에 넣고, 나머지 칸(20 − 꼭 갈 곳 수)을 위 규칙으로 채운다.
+    P5 여러 날: 하루 후보 수 count·하한 min_count로 부른다(덜 알려진 곳 몫은 count/20 비율로 줄임, 20이면 그대로)."""
     must_ids = {m.id for m in must}
     pool = [r for r in pool if r.id not in must_ids]
-    if len(pool) + len(must) < MIN_CANDIDATES:
+    if len(pool) + len(must) < min_count:
         raise NotEnoughCandidates(len(pool) + len(must))
     shuffled = list(pool)
     if not preordered:
         rng.shuffle(shuffled)
     themes = list(req.themes)
-    total = CANDIDATE_COUNT - len(must)
-    quota = min(LESSER_KNOWN_QUOTA[req.lesser_known], total)
+    total = count - len(must)
+    quota = min(round(LESSER_KNOWN_QUOTA[req.lesser_known] * count / CANDIDATE_COUNT), total)
     chosen: dict[str, list[PlaceRow]] = {t: [] for t in themes}
     used: set[str] = set()
 

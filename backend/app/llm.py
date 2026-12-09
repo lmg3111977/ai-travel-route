@@ -13,6 +13,7 @@ import asyncio
 import itertools
 import json
 import os
+import re
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,8 +25,12 @@ from app import note_parser
 from app.contract import RouteRequest, Theme
 
 ALIASES = [f"c{i:02d}" for i in range(1, 21)]  # 후보가 12~19곳이어도 enum은 고정(형식 캐시 유지)
-PICK_RANGE = {"half": (3, 4), "full": (5, 7)}  # 루트 장소 수(D-071 ⑤), 서버 탐색이 이 안에서 고른다
+# P5 여러 날: 한 번의 채점 호출에 여러 날 후보를 함께(일수만큼 호출을 늘리지 않음). enum은 c01~c50 고정(여러 날 형식 캐시),
+# 단일 루트는 위 c01~c20 그대로(D-037)
+MULTI_ALIASES = [f"c{i:02d}" for i in range(1, 51)]
+PICK_RANGE = {"half": (3, 4), "full": (5, 7), "multi": (5, 7)}  # 루트 장소 수(D-071 ⑤, 여러 날은 날마다), 서버 탐색이 고른다
 INTRO_COUNT = 10  # 소개를 받을 곳 수(점수 상위)
+MULTI_INTRO_MAX = len(MULTI_ALIASES)  # P5: 소개 수 상한(날마다 하루 최대 장소 수만큼, 한 호출의 후보 수 안)
 SCORE_MAX = 10
 PROMPT_VERSION = "ps-1"  # R3: note 블록·규칙 / r3-2: 소개의 지어낸 사실 유형 명시 / p1-1: 고르기 → 후보 점수 + 상위 소개(P1)
 # / ps-1: note가 있으면 hints(출발지·걷기 싫음) 출력 필드와 그 규칙(PS). note가 없으면 p1-1과 같은 프롬프트·형식
@@ -33,7 +38,7 @@ SAMPLE_FIXTURE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" /
 
 
 class Candidate(BaseModel):
-    alias: Literal[tuple(ALIASES)]  # type: ignore[valid-type]
+    alias: Literal[tuple(MULTI_ALIASES)]  # type: ignore[valid-type]  # 단일 루트는 앞 20개(ALIASES)만 쓴다
     name_ko: str
     theme: Theme
     price_band: int | None
@@ -75,8 +80,16 @@ def wants_hints(user: str) -> bool:
     return NOTE_OPEN in user
 
 
-def output_schema(with_hints: bool = False) -> dict:
-    alias = {"type": "string", "enum": ALIASES}
+MULTI_MARK = '"duration": "multi"'
+
+
+def wants_multi(user: str) -> bool:
+    """P5: 사용자 메시지 첫 줄(조건 JSON, 메모보다 앞이라 메모로 흉내 못 냄)이 여러 날이면 c01~c50 enum."""
+    return MULTI_MARK in user.split("\n", 1)[0]
+
+
+def output_schema(with_hints: bool = False, multi: bool = False) -> dict:
+    alias = {"type": "string", "enum": MULTI_ALIASES if multi else ALIASES}
     schema = {
         "type": "object",
         "properties": {
@@ -170,20 +183,24 @@ def _unescape(s: str) -> str:
     return s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
 
 
-def build_user_prompt(candidates: Sequence[Candidate], req: RouteRequest, start: str | None = None) -> str:
-    """start(P4): 서버가 고른 출발점 코드(note_parser.AREAS). 없으면 조건에서 뺀다."""
+def build_user_prompt(candidates: Sequence[Candidate], req: RouteRequest, start: str | None = None,
+                      intro_count: int = INTRO_COUNT) -> str:
+    """start(P4): 서버가 고른 출발점 코드(note_parser.AREAS). 없으면 조건에서 뺀다.
+    P5 여러 날: 조건에 days(일수)가 들어가고 소개 수(intro_count)를 늘린다(출발점은 날마다 달라 넣지 않음)."""
     conditions = {
         "duration": req.duration, "start_point": start,
         "budget": req.budget, "companion": req.companion, "themes": req.themes,
         "lesser_known": req.lesser_known,
     }
+    if req.duration == "multi":
+        conditions["days"] = req.days
     if start is None:
         del conditions["start_point"]
     if req.companion is None:  # 동행을 고르지 않음(D-062, null): 조건에서 빼 입력 문장과 부딪히지 않게
         del conditions["companion"]
     rows = [c.model_dump(exclude_none=True) for c in candidates]
     return (f"조건: {json.dumps(conditions, ensure_ascii=False)}\n"
-            f"점수: 후보 {len(rows)}곳 전부 · 소개: 점수 상위 {min(INTRO_COUNT, len(rows))}곳\n"
+            f"점수: 후보 {len(rows)}곳 전부 · 소개: 점수 상위 {min(intro_count, len(rows))}곳\n"
             + (_note_block(req.note) if req.note else "")
             + f"후보 {len(rows)}곳:\n" + "\n".join(json.dumps(r, ensure_ascii=False) for r in rows))
 
@@ -269,12 +286,12 @@ def validate_scores(items: object, candidate_aliases: Sequence[str]) -> list[str
     return errors
 
 
-def valid_intros(items: object, candidate_aliases: Sequence[str]) -> dict[str, str]:
-    """소개는 검증 실패해도 다시 묻지 않는다: 형식이 맞는 것만 별칭 → 문장(처음 것만, 앞 INTRO_COUNT곳)."""
+def valid_intros(items: object, candidate_aliases: Sequence[str], limit: int = INTRO_COUNT) -> dict[str, str]:
+    """소개는 검증 실패해도 다시 묻지 않는다: 형식이 맞는 것만 별칭 → 문장(처음 것만, 앞 limit곳)."""
     out: dict[str, str] = {}
     for x in items if isinstance(items, list) else []:
         if (isinstance(x, dict) and x.get("alias") in candidate_aliases and isinstance(x.get("intro"), str)
-                and x["alias"] not in out and len(out) < INTRO_COUNT):
+                and x["alias"] not in out and len(out) < limit):
             out[x["alias"]] = x["intro"]
     return out
 
@@ -319,7 +336,8 @@ class PromptFakeLLM:
         aliases = [json.loads(line)["alias"] for line in user.splitlines() if line.startswith('{"alias"')]
         rng = random.Random(zlib.crc32(user.encode("utf-8")))
         scores = [{"alias": a, "score": rng.randint(0, SCORE_MAX)} for a in aliases]
-        top = sorted(scores, key=lambda x: -x["score"])[:INTRO_COUNT]
+        m = re.search(r"소개: 점수 상위 (\d+)곳", user)  # P5 여러 날은 소개 수가 다르다
+        top = sorted(scores, key=lambda x: -x["score"])[:int(m.group(1)) if m else INTRO_COUNT]
         out = {"scores": scores, "intros": [{"alias": x["alias"], "intro": rng.choice(self.INTROS)} for x in top]}
         if wants_hints(user):  # PS: 메모를 키워드 규칙으로 읽어 채점 힌트를 흉내 낸다
             kw = note_parser.parse(_unescape(user.split(NOTE_OPEN, 1)[1].split("</user_note>", 1)[0]))
@@ -362,7 +380,8 @@ class AnthropicLLM:
             system=system,
             messages=[{"role": "user", "content": user}],
             output_config={"effort": model.effort,
-                           "format": {"type": "json_schema", "schema": output_schema(wants_hints(user))}},
+                           "format": {"type": "json_schema",
+                                      "schema": output_schema(wants_hints(user), wants_multi(user))}},
             **kwargs,
         ) as stream:
             try:
