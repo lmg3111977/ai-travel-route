@@ -556,3 +556,16 @@ it("결과 카드 지도 링크: 보이는 글 '구글 지도', 읽기 이름 '�
   expect(link.get(".sr").text()).toBe("에서 열기(새 창)");
   expect(link.text().replace(link.get(".sr").text(), "")).toBe("구글 지도");
 });
+
+it("결과 카드 링크 셋: 이름은 그대로, [정보가 틀렸어요]는 늘 둘째 줄(줄 나눔 표시 뒤), 초점 순서는 화면 순서대로", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  for (const card of w.findAll('[data-testid="place-card"]')) {
+    const kids = card.get(".acts").element.children;
+    expect([...kids].map((e) => (e as HTMLElement).dataset.testid ?? e.className)).toEqual(["place-map", "replace", "acts-break", "report"]);
+    expect(kids[2].getAttribute("aria-hidden")).toBe("true");
+    expect(kids[2].textContent).toBe("");
+    expect(card.get('[data-testid="replace"]').text()).toBe("다른 곳으로 바꾸기");
+    expect(card.get('[data-testid="report"]').text()).toBe("정보가 틀렸어요");
+  }
+});
