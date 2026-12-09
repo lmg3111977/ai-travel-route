@@ -9,9 +9,9 @@ export interface Notice {
 }
 
 const NOTICES: Record<ErrorCode, Notice> = {
-  RATE_LIMITED: { kind: "limit", title: "잠깐 쉬었다 가요", detail: "요청이 너무 잦습니다. 한 시간쯤 뒤에 다시 시도해 주세요." },
+  RATE_LIMITED: { kind: "limit", title: "잠깐 사이에 루트를 너무 많이 만들었어요", detail: "한 시간쯤 뒤에 다시 시도해 주세요." },
   DAILY_CAP: { kind: "limit", title: "오늘 준비한 추천을 모두 썼어요", detail: "내일(한국 시간 자정 이후) 다시 시도해 주세요." },
-  BOT_CHECK_FAILED: { kind: "bot", title: "사람인지 확인하지 못했어요", detail: "확인 상자를 다시 체크한 뒤 시도해 주세요." },
+  BOT_CHECK_FAILED: { kind: "bot", title: "사람인지 확인하지 못했어요", detail: "[조건 바꾸기]로 돌아가 [루트 만들기]를 다시 눌러 주세요. 확인 상자가 보이면 체크해 주세요." },
   INVALID_REQUEST: { kind: "invalid", title: "조건을 다시 확인해 주세요", detail: "" },
   NOT_ENOUGH_CANDIDATES: { kind: "relax", title: "조건에 맞는 장소가 모자라요", detail: "아래처럼 조건을 조금 넓혀 보세요." },
   UPSTREAM_TIMEOUT: { kind: "retry", title: "시간이 너무 걸렸어요", detail: "잠시 뒤 다시 시도해 주세요." },
@@ -19,15 +19,22 @@ const NOTICES: Record<ErrorCode, Notice> = {
   REC_NOT_FOUND: { kind: "retry", title: "이 추천은 더 바꿀 수 없어요", detail: "[다시 추천]으로 새 추천을 받아 주세요." },
 };
 
-/** 서버 hint가 있으면 설명으로 쓴다. 같은 DAILY_CAP이라도 구글 카운터(cap = "google")는 제목을 바꾼다.
+/** 구글 카운터(LA 자정 초기화) 한도의 본문. 서버 GOOGLE_CAP_HINT와 같은 시각을 해요체로(감사 A20·A21). */
+export const GOOGLE_CAP_DETAIL = "한국 시간 오후 4~5시(미국 서부 자정)에 다시 쓸 수 있어요.";
+/** 서버 hint가 늘 같은 고정 문장인 한도·사람 확인은 화면 문구(해요체, 문구_용어집 T6)를 쓰고 hint는 버린다(감사 A20).
+ * 그 밖에는 hint가 있으면 설명으로 쓴다(후보 부족 이유·입력 문제 칸 이름). */
+const FIXED_TEXT: ErrorCode[] = ["RATE_LIMITED", "BOT_CHECK_FAILED", "DAILY_CAP"];
+
+/** 같은 DAILY_CAP이라도 구글 카운터(cap = "google")는 제목을 바꾼다.
  * cap이 없는 예전 서버 응답만 hint 문구("지도")로 구분한다. 모르는 code는 INTERNAL(다시 시도)로 보여 준다. */
 export function errorNotice(code: ErrorCode, hint = "", cap?: CapKind | null): Notice {
   const base = NOTICES[code] ?? NOTICES.INTERNAL;
   const google = cap ? cap === "google" : hint.includes("지도");
   if (code === "DAILY_CAP" && google) {
-    return { kind: "limit", title: "지도 서비스 사용량이 오늘은 다 찼어요", detail: hint };
+    return { kind: "limit", title: "지도 서비스 사용량이 오늘은 다 찼어요", detail: GOOGLE_CAP_DETAIL };
   }
   if (code === "NOT_ENOUGH_CANDIDATES") return { ...base, detail: hint ? `${hint}. ${base.detail}` : base.detail };
+  if (FIXED_TEXT.includes(code)) return base;
   return { ...base, detail: hint || base.detail };
 }
 

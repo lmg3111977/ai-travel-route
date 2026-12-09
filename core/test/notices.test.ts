@@ -6,16 +6,26 @@ const form: RelaxForm = {
 };
 
 describe("errorNotice", () => {
-  it("shows friendly limit screens for each 429 kind and keeps the server hint", () => {
-    const ip = errorNotice("RATE_LIMITED", "한 시간쯤 뒤에");
+  // 요구 변경(출시 감사 A20·A21, 2026-12-09): 한도·사람 확인의 서버 hint는 늘 같은 합니다체 고정 문장이라
+  // 화면 문구(해요체, 설계/디자인/screens/대기.md 5절)로 바꿔 보여 준다. 그래서 "hint를 그대로 둔다"는 기대를 바꿨다.
+  it("shows friendly limit screens for each 429 kind in the screen's own wording", () => {
+    const ip = errorNotice("RATE_LIMITED", "요청이 너무 잦습니다. 한 시간쯤 뒤에 다시 시도해 주세요");
     expect(ip.kind).toBe("limit");
-    expect(ip.detail).toContain("한 시간쯤 뒤에");
+    expect(ip).toMatchObject({ title: "잠깐 사이에 루트를 너무 많이 만들었어요", detail: "한 시간쯤 뒤에 다시 시도해 주세요." });
     const cap = errorNotice("DAILY_CAP", "오늘 추천 횟수를 다 썼습니다.");
     expect(cap.kind).toBe("limit");
     expect(cap.title).toMatch(/오늘/);
     const google = errorNotice("DAILY_CAP", "지도 서비스의 하루 사용량을 다 썼습니다.", "google");
     expect(google.title).toMatch(/지도/);   // 같은 DAILY_CAP이어도 구글 카운터는 제목이 다르다
     expect(google.title).not.toBe(cap.title);
+    expect(cap.detail).toBe("내일(한국 시간 자정 이후) 다시 시도해 주세요.");
+    expect(google.detail).toBe("한국 시간 오후 4~5시(미국 서부 자정)에 다시 쓸 수 있어요.");
+    expect(errorNotice("DAILY_CAP", "", "google").detail).toBe(google.detail); // 빈 hint도 언제 되는지 보임(A21)
+  });
+
+  it("bot check failure tells what to press on the waiting screen, not the server's checkbox text", () => {
+    expect(errorNotice("BOT_CHECK_FAILED", "자동 요청 확인에 실패했습니다. 확인 상자를 다시 체크해 주세요").detail)
+      .toBe("[조건 바꾸기]로 돌아가 [루트 만들기]를 다시 눌러 주세요. 확인 상자가 보이면 체크해 주세요.");
   });
 
   it("tells the two DAILY_CAP kinds apart by the contract field, not by hint wording", () => {

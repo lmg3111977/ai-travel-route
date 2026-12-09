@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { STAGES, stageLabel, type CapKind, type ErrorCode, type RelaxForm, type RelaxSuggestion, type RouteState } from "@ai-travel/core";
 import NoticeBox from "./NoticeBox.vue";
 
@@ -18,7 +18,12 @@ const timeOf = computed(() => Object.fromEntries(props.state.timeline.map((t) =>
 const finished = computed(() => props.state.phase !== "waiting" || !!props.connError || !!props.refusal);
 const problem = computed(() => props.refusal ?? props.state.error);
 const waiting = computed(() => props.state.phase === "waiting" && !props.connError && !props.refusal);
-const title = computed(() => (waiting.value ? "루트를 만드는 중" : props.halted ? "루트를 만들다 멈췄어요" : "루트를 만들지 못했어요"));
+// 스트림이 시작되기 전(단계·장소를 하나도 받지 못함)에 멈추면 '멈췄어요'가 아니라 '만들지 못했어요'(명세 대기.md 4절, 감사 A19)
+const started = computed(() => !!props.state.stage || props.state.places.length > 0);
+const title = computed(() => (waiting.value ? "루트를 만드는 중" : props.halted && started.value ? "루트를 만들다 멈췄어요" : "루트를 만들지 못했어요"));
+// 감사 A7: 누른 [루트 만들기]·[다시 추천]이 사라지므로 초점을 이 화면 제목으로(키보드·화면 읽기가 처음부터 다시 시작하지 않게)
+const head = ref<HTMLElement>();
+onMounted(() => head.value?.focus());
 const STEP_SR = { done: "완료", now: "진행 중", halt: "멈춤", "": "대기" } as const;
 /** 상태 줄(W1): 단계와 도착 수를 짧게. 시작 전이면 시작 중. */
 const statusLine = computed(() => {
@@ -35,8 +40,8 @@ function stepClass(i: number): keyof typeof STEP_SR {
 
 <template>
   <section class="waiting">
-    <h2 class="route-head">{{ title }}</h2>
-    <ol v-if="!refusal" class="steps" aria-label="진행 단계" data-testid="stages">
+    <h2 ref="head" class="route-head" tabindex="-1">{{ title }}</h2>
+    <ol v-if="!refusal && (waiting || started)" class="steps" aria-label="진행 단계" data-testid="stages">
       <li v-for="(s, i) in STAGES" :key="s" class="step" :class="stepClass(i)"><span class="dot" aria-hidden="true" />
         <span>{{ stageLabel(s) }}<span class="sr"> ({{ STEP_SR[stepClass(i)] }})</span></span></li>
     </ol>
@@ -63,10 +68,10 @@ function stepClass(i: number): keyof typeof STEP_SR {
             v-if="p.price_band === null"> · 가격 미확인</span></div>
           <p v-if="state.intros[p.id]" class="intro">{{ state.intros[p.id].text }}</p>
           <a v-if="state.intros[p.id]?.attribution" class="src" :href="state.intros[p.id].attribution!.url" target="_blank" rel="noopener">
-            출처 위키보이지({{ state.intros[p.id].attribution!.license }}, 변경함)</a>
+            출처 위키보이지({{ state.intros[p.id].attribution!.license }}, 변경함)<span class="sr">(새 창)</span></a>
         </div>
       </li>
-      <li v-if="waiting || halted" class="wait" aria-hidden="true">
+      <li v-if="waiting" class="wait" aria-hidden="true">
         <span class="stopno">{{ state.places.length + 1 }}</span>
         <span class="grow"><span class="sk" style="width: 55%" /><span class="sk" style="width: 35%" /></span>
       </li>

@@ -27,6 +27,9 @@ const siteKey = env.VITE_TURNSTILE_SITE_KEY || "";
 const path = location.pathname.replace(/\/+$/, "");
 const legalPath = Object.hasOwn(LEGAL_DOCS, path) ? (path as LegalPath) : null;
 const isTextPage = path === "/attributions" || !!legalPath; // 글만 있는 화면(출처·방침·약관): 지도·도시 목록을 안 씀
+// 탭·방문 기록에서 화면을 구분하게 화면마다 제목(감사 A29, WCAG 2.4.2). 메인은 index.html 그대로
+const PAGE_TITLE: Record<string, string> = { "/privacy": "개인정보처리방침", "/terms": "이용약관", "/attributions": "출처·라이선스" };
+if (PAGE_TITLE[path]) document.title = `${PAGE_TITLE[path]} · AI 여행 루트`;
 
 const mapEl = ref<HTMLElement>();
 const mapNote = ref("");
@@ -68,6 +71,8 @@ const lastExcluded = ref(0); // 지금 화면 결과를 낸 요청이 뺀 본 �
 const replacing = ref<string | null>(null); // R2b: 바꾸는 중인 장소 id
 const changedId = ref<string | null>(null); // 마지막으로 바꿔 넣은 장소(결과 화면에 "변경함" 표시)
 const replaceError = ref("");
+const replaceErrorId = ref<string | null>(null); // 실패 문구를 띄울 카드(감사 A8: 누른 카드 안에)
+const replaceMsg = ref(""); // 바꾼 결과를 화면 읽기에 알리는 한 줄(감사 A22, 접근성 R6)
 // 대기 중 멈춤(연결 끊김·서버 시간 초과·서버 오류, 스트림 전 거절 포함): 받은 장소는 남기고 [다시 시도]를 보인다(시안 v2 8번)
 const halted = computed(() => {
   const err = refusal.value ?? state.value.error;
@@ -196,7 +201,8 @@ onMounted(async () => {
   try {
     cities.value = await fetchCities(apiBase);
   } catch (e) {
-    loadError.value = `도시 목록을 불러오지 못해 추천을 시작할 수 없습니다. 새로고침해 주세요(${(e as Error).message}).`;
+    console.error("도시 목록 불러오기 실패", e); // 원문 오류는 콘솔에만(감사 A20)
+    loadError.value = "도시 목록을 불러오지 못해 시작할 수 없어요. 새로고침해 주세요.";
   }
 });
 
@@ -212,11 +218,25 @@ function markChosen(keys: string[]) {
   chosen.value = [...new Set([...chosen.value, ...keys.filter((k) => k !== "budget" && k !== "lesser_known")])];
 }
 
+/** 누른 버튼이 사라지거나 비활성이 돼 초점이 문서 처음(BODY)으로 떨어졌을 때(또는 아직 within 안에 있을 때)만
+ * el로 옮긴다(감사 A7, WCAG 2.4.3). 사용자가 그사이 다른 곳으로 옮긴 초점은 건드리지 않는다. */
+function focusIfLost(el: Element | null | undefined, within?: Element | null) {
+  const a = document.activeElement;
+  if (el instanceof HTMLElement && (!a || a === document.body || !!within?.contains(a))) el.focus();
+}
+
+/** 조건 화면으로 돌아감([조건 바꾸기]·조건 완화·예시 채우기): 누른 버튼이 사라지므로 초점은 조건 화면 제목으로. */
+async function toForm() {
+  screen.value = "form";
+  await nextTick();
+  focusIfLost(document.getElementById("title"));
+}
+
 function applyRelax(patch: RelaxSuggestion["patch"]) {
   form.value = { ...form.value, ...patch };
   if (patch.duration) form.value.start_time = clampStartTime(form.value.start_time, patch.duration);
   markChosen(Object.keys(patch));
-  screen.value = "form";
+  toForm();
 }
 
 /** 예시 루트 창 [이 조건으로 채우기]: 반나절·난바·관광지+맛집으로 채운다(날짜는 그대로, 시안 v4 동작). */
@@ -224,7 +244,7 @@ function fillExample() {
   form.value = { ...form.value, duration: "half", start_time: clampStartTime(form.value.start_time, "half"),
     start_point: "namba", themes: ["sight", "food"] };
   markChosen(["duration", "start_point", "themes"]);
-  screen.value = "form";
+  toForm();
 }
 
 /** 숨은 사람 확인(D-054 ⑯, 결과·대기는 D-066 ⑤)을 돌려 통과하면 true. 브라우저 쪽에서 실패하면 그 화면에 남아 안내한다. */
@@ -232,6 +252,7 @@ async function passCheck(): Promise<boolean> {
   botFail.value = false;
   if (!siteKey) return true;
   const at = `${screen.value}/${showMap.value}`; // 확인 중에 화면을 떠나면(조건 바꾸기 등) 결과를 버린다
+  const pressed = document.activeElement; // 확인 중 비활성이 돼 초점을 잃는 누른 버튼(실패하면 되돌려 줌, 감사 A7)
   submitting.value = true;
   let t: string | null | undefined = null;
   try {
@@ -242,7 +263,11 @@ async function passCheck(): Promise<boolean> {
     submitting.value = false;
   }
   if (at !== `${screen.value}/${showMap.value}`) return false;
-  if (!t) botFail.value = true;
+  if (!t) {
+    botFail.value = true;
+    await nextTick();
+    focusIfLost(pressed);
+  }
   return !!t;
 }
 
@@ -275,6 +300,9 @@ async function replacePlace(id: string) {
   if (!recId || replacing.value) return;
   replacing.value = id;
   replaceError.value = "";
+  replaceErrorId.value = null;
+  replaceMsg.value = "";
+  let focusOn: { id: string; what: "pick" | "replace" } | null = null;
   try {
     const res = await replaceRoute(apiBase, {
       rec_id: recId, replace_id: id, kept_ids: state.value.places.map((p) => p.id), exclude_ids: [...seen.value],
@@ -283,15 +311,33 @@ async function replacePlace(id: string) {
     focus.value = null; // 루트가 바뀌면 강조를 푼다
     state.value = applyReplace(state.value, res);
     changedId.value = res.place.id;
+    const n = state.value.places.findIndex((p) => p.id === res.place.id) + 1;
+    replaceMsg.value = `${n}번 장소가 ${res.place.name_ko}${ro(res.place.name_ko)} 바뀌었어요.`;
+    focusOn = { id: res.place.id, what: "pick" }; // 누른 버튼이 바뀐 카드 안이니 그 카드로(감사 A7)
     remember([res.place.id]);
     staticFailed.value = false; // 새 주소로 정적 이미지를 다시 받아 본다
     redrawLive(); // 정적 지도는 staticSrc가 상태에서 다시 만든다
   } catch (e) {
     if (!(e instanceof HttpError)) console.error("바꾸기 실패", e); // 화면 쪽 오류가 같은 안내 문구에 묻히지 않게
-    if (state.value.recId === recId) replaceError.value = replaceErrorText(e);
+    if (state.value.recId === recId) {
+      replaceError.value = replaceErrorText(e);
+      replaceErrorId.value = id;
+      focusOn = { id, what: "replace" };
+    }
   } finally {
     replacing.value = null;
   }
+  if (!focusOn) return;
+  await nextTick(); // 바꾸는 동안 버튼이 비활성이라 초점이 BODY로 떨어질 수 있다
+  const card = document.querySelector(`[data-place="${focusOn.id}"]`);
+  focusIfLost(card?.querySelector(`[data-testid="${focusOn.what}"]`), card);
+}
+
+/** 받침에 따라 "로"/"으로"(ㄹ 받침은 "로"). 한글로 끝나지 않으면 "(으)로". */
+function ro(word: string) {
+  const c = word.trim().charCodeAt(word.trim().length - 1) - 0xac00;
+  if (!(c >= 0 && c < 11172)) return "(으)로";
+  return c % 28 === 0 || c % 28 === 8 ? "로" : "으로";
 }
 
 async function run(excludeIds: string[] = []) {
@@ -303,6 +349,8 @@ async function run(excludeIds: string[] = []) {
   refusal.value = null;
   botFail.value = false;
   replaceError.value = "";
+  replaceErrorId.value = null;
+  replaceMsg.value = "";
   changedId.value = null;
   vote.value = null;
   voteMsg.value = "";
@@ -361,7 +409,7 @@ async function run(excludeIds: string[] = []) {
         </ConditionForm>
         <WaitingPanel v-else :state="state" :conn-error="connError" :refusal="refusal" :form="form"
                       :excluded="lastExcluded" :again-disabled="busy || submitting" :halted="halted"
-                      @back="screen = 'form'" @relax="applyRelax" @reset-again="again(true)" @retry="again()" @example="example?.open()">
+                      @back="toForm" @relax="applyRelax" @reset-again="again(true)" @retry="again()" @example="example?.open()">
           <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
                                          :failed="botFail" :action="halted ? '[다시 시도]를' : '[본 장소도 다시 넣고 다시 추천]을'" /></template>
         </WaitingPanel>
@@ -374,10 +422,11 @@ async function run(excludeIds: string[] = []) {
     <section v-else class="panel">
       <ResultPanel :state="state" :start-time="form.start_time" :conditions="condSummary"
                    :start-label="START_KO[form.start_point]" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
+                   :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :vote="vote" :vote-msg="voteMsg" :voting="voting" :prompt="prompt"
                    @vote="castVote" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
-                   @back="screen = 'form'" @again="again()" @reset-seen="resetSeen" @replace="replacePlace">
+                   @back="toForm" @again="again()" @reset-seen="resetSeen" @replace="replacePlace">
         <template #check><TurnstileBox v-if="siteKey && canAgain" ref="checkBox" v-model="token" :site-key="siteKey"
                                        :failed="botFail" action="[다시 추천]을" /></template>
         <template #footer>
@@ -463,9 +512,9 @@ button, input, textarea { font: inherit; color: inherit; }
 .opt.on { border-color: var(--color-route); box-shadow: inset 0 0 0 1px var(--color-route); background: var(--color-route-soft); }
 .opt.on .a::before { content: "✓ "; color: var(--color-route); }
 /* 다른 날짜 = 연·월·일 세 칸(메인.md 3절) */
-.opt.other { cursor: text; }
-.dseg { display: flex; justify-content: center; align-items: center; gap: var(--space-xxs); margin-top: var(--space-xxs); }
-.dseg input { width: 2.6em; min-height: 32px; border: 0; border-bottom: 1px solid var(--color-line-input); background: transparent; text-align: center; font-size: var(--font-size-base); padding: 0; }
+.opt.other { cursor: text; padding-top: var(--space-xxs); padding-bottom: var(--space-xxs); } /* 세 칸을 44px(감사 A14)로 키운 만큼 상자 안 여백을 줄여 상자 높이를 지킴 */
+.dseg { display: flex; justify-content: center; align-items: center; gap: var(--space-xxs); }
+.dseg input { width: 2.6em; min-height: var(--size-touch); border: 0; border-bottom: 1px solid var(--color-line-input); background: transparent; text-align: center; font-size: var(--font-size-base); padding: 0; }
 .dseg input.y { width: 3.8em; }
 .dseg input:focus { outline: none; border-bottom: 2px solid var(--color-route); }
 .dseg .sep { color: var(--color-muted); }
@@ -534,10 +583,12 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .btn1:hover:not(:disabled) { background: var(--color-route-ink); border-color: var(--color-route-ink); }
 .btn2 { background: var(--color-surface); color: var(--color-ink); border: 1px solid var(--color-line); }
 .btn2:hover:not(:disabled) { background: var(--color-disabled-bg); border-color: var(--color-line-strong); }
-.btn1:active:not(:disabled), .btn2:active:not(:disabled) { transform: translateY(1px); }
+/* 누름 모양 하나(감사 A26): 모든 버튼이 1px 내려감. transform을 쓰는 버튼(가운데 맞춤 [상세 지도 보기]·[위치 초기화])과 겹치지 않게 translate 속성으로 */
+:is(.btn1, .btn2, .primary, .preset, .opt:not(.other), .row, .excard, .seg button, .relax-btn, .vote-btn, .map-btn, .zoom-ctl button, .fb-close):active:not(:disabled):not([aria-disabled="true"]) { translate: 0 1px; }
+/* 글 링크형 버튼·링크는 호버 때 밑줄을 굵게(같은 종류가 같게 반응, 감사 A26) */
+:is(.act, .linklike, .leg .what a, .src, .footer a, .ft a, .back):hover:not(:disabled) { text-decoration-thickness: 2px; }
 .btn1:disabled, .btn2:disabled { background: var(--color-disabled-bg); color: var(--color-muted); border-color: var(--color-disabled-bg); cursor: default; }
-.linklike { border: 0; background: none; padding: 0; color: var(--color-route); cursor: pointer; font: inherit; text-decoration: underline; }
-.linklike.tall { min-height: var(--size-touch); }
+.linklike { display: inline-flex; align-items: center; min-height: var(--size-touch); border: 0; background: none; padding: 0; color: var(--color-route); cursor: pointer; font: inherit; text-decoration: underline; }
 .note { font-size: var(--font-size-xs); color: var(--color-muted); margin: var(--space-sm) 0 0; }
 .status { color: var(--color-muted); }
 .status.error { color: var(--color-err); font-weight: 600; }
@@ -567,17 +618,21 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .stopno.startno { border-radius: var(--radius-sm); width: auto; padding: 0 var(--space-xxs); white-space: nowrap; background: var(--color-ink); border-color: var(--color-ink); color: var(--color-on-dark); font-size: var(--font-size-xs); }
 .stop .body { padding-bottom: var(--space-md); min-width: 0; }
 .pname { font-weight: 700; font-size: var(--font-size-lg); line-height: 1.3; }
+/* 카드 고르기 버튼(감사 A9): 보이는 모양은 이름·이동 글 그대로, 키보드·화면 읽기용 이름과 aria-pressed만 더함 */
+.pick { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; }
+.pname.pick { display: block; width: 100%; }
 .pname small { font-weight: 400; color: var(--color-muted); font-size: var(--font-size-xs); margin-left: var(--space-xs); }
 .leg { min-height: var(--size-touch); }
 .leg .line { justify-self: center; width: var(--size-line); background: var(--color-route); }
 .leg.est .line { background: repeating-linear-gradient(var(--color-est) 0 6px, transparent 6px 11px); }
 .leg .what { font-size: var(--font-size-sm); color: var(--color-muted); align-self: center; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-sm); }
+.leg .what a { display: inline-flex; align-items: center; justify-content: center; min-height: var(--size-touch); min-width: var(--size-touch); } /* 감사 A10·A12: 모든 기기 44px */
 .leg.est .what { color: var(--color-est-text); }
 .meta { font-size: var(--font-size-xs); color: var(--color-muted); margin-top: var(--space-xxs); }
 .intro { margin: var(--space-xs) 0 0; font-size: var(--font-size-md); color: var(--color-muted); }
-.src { font-size: var(--font-size-xs); color: var(--color-muted); }
+.src { display: flex; align-items: center; width: fit-content; min-height: var(--size-touch); font-size: var(--font-size-xs); color: var(--color-muted); }
 .acts { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); margin-top: var(--space-xs); }
-.act { display: inline-flex; align-items: center; white-space: nowrap; padding: var(--space-xxs) 0; border: 0; background: none; font: inherit; font-size: var(--font-size-sm); color: var(--color-route); text-decoration: underline; cursor: pointer; }
+.act { display: inline-flex; align-items: center; min-height: var(--size-touch); white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-size-sm); color: var(--color-route); text-decoration: underline; cursor: pointer; }
 .act:disabled { color: var(--color-muted); cursor: default; }
 /* 카드 상태(D-052 넘겨받음): 호버 = 회색 바탕, 선택 = 파란 테두리 + 정거장 원 채움·선 굵게, 바꾼 곳 = 옅은 파랑 바탕 */
 [data-focus] { cursor: pointer; }
@@ -592,7 +647,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .vote-btn:hover:not(:disabled) { background: var(--color-surface); }
 .vote-btn[aria-pressed="true"] { border-color: var(--color-route); box-shadow: inset 0 0 0 1px var(--color-route); background: var(--color-route-soft); color: var(--color-route-ink); font-weight: 700; }
 .vote-btn[aria-pressed="true"]::before { content: "✓ "; }
-.vote-btn:disabled { color: var(--color-muted); cursor: default; }
+.vote-btn:disabled, .vote-btn[aria-disabled="true"] { color: var(--color-muted); cursor: default; }
 .vote .note:empty { display: none; }
 /* 첫 결과 뒤 묻기 창: 아래 고정 띠 맨 위에 들어가 결과를 가리지 않는다(띠가 한 줄 커지고 위 스크롤 칸이 그만큼 줄어든다).
    한 줄(질문 · 좋아요 · 아쉬워요 · 닫기)로 둬 375px에서도 한 줄만 커진다. 좁으면 버튼이 다음 줄로 */
@@ -664,6 +719,7 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .notice-txt p { margin: var(--space-xxs) 0; }
 .sources { font-size: var(--font-size-xs); color: var(--color-muted); line-height: 1.5; margin-top: var(--space-lg); }
 .footer { margin-top: var(--space-lg); font-size: var(--font-size-xs); }
+.footer a { display: inline-flex; align-items: center; min-height: var(--size-touch); } /* 메인·대기 바닥(.ft a)과 같게(감사 A13) */
 /* 방침·약관(L5): 출처 페이지 모양 + 표. 표는 좁은 화면에서 표 안에서만 가로로 밀린다. */
 .table-wrap { overflow-x: auto; margin: var(--space-xs) 0; }
 .legal table { border-collapse: collapse; font-size: var(--font-size-sm); line-height: 1.5; min-width: 100%; }
@@ -684,7 +740,8 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .map-btn:hover { background: var(--color-surface); }
 .zoom-ctl { position: absolute; left: var(--space-md); bottom: var(--space-xxl); display: flex; flex-direction: column; box-shadow: 0 1px 4px var(--color-shadow); border-radius: var(--radius-md); overflow: hidden; }
 .zoom-ctl button { width: var(--size-touch); height: var(--size-touch); border: 0; background: var(--color-bg); color: var(--color-ink); font-size: var(--font-size-xl); cursor: pointer; }
-.zoom-ctl button:hover { background: var(--color-surface); }
+.zoom-ctl button:hover:not(:disabled) { background: var(--color-surface); }
+.zoom-ctl button:disabled { background: var(--color-disabled-bg); color: var(--color-muted); cursor: default; }
 .zoom-ctl button + button { border-top: 1px solid var(--color-line); }
 .zoom-reset { position: absolute; right: var(--space-md); top: var(--space-md); }
 .zoom-reset.live { right: auto; left: 50%; transform: translateX(-50%); }
@@ -692,17 +749,13 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
 .live-btn.alone { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
 .map-note { position: absolute; top: var(--space-md); left: var(--space-md); margin: 0; padding: var(--space-xs) var(--space-md); background: var(--color-scrim); border-radius: var(--radius-sm); font-size: var(--font-size-sm); }
 
-/* 터치 기기: 글 속 링크·작은 버튼도 누르는 영역 44px */
-@media (pointer: coarse) {
-  .act, .leg .what a, .linklike { display: inline-flex; align-items: center; min-height: var(--size-touch); }
-}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 /* 좁은 화면: 메인·대기는 한 열(제목 22px), 결과는 지도 위(45%)·시간표 아래, 버튼 띠는 아래에 붙음 */
 @media (max-width: 640px) {
   .layout { flex-direction: column; }
-  .map-wrap { flex: none; height: 45%; }
+  .map-wrap { flex: none; height: min(45%, 320px); } /* 시간표 칸을 넓힘(감사 A5: 375×812에서 360px 이상, 명세 결과.md 3절 시안 320px) */
   .panel { width: 100%; flex: 1; min-height: 0; padding: var(--space-lg); border-left: 0; border-top: 1px solid var(--color-line); }
   .panel.wide { border-top: 0; }
   .panel-scroll { padding: var(--space-sm) var(--space-lg) var(--space-lg); }
@@ -714,8 +767,14 @@ dialog.report .status { margin: var(--space-sm) 0 0; font-size: var(--font-size-
   .opt .a { font-size: var(--font-size-lg); }
   .row .k { min-width: 0; }
   .seg button { padding: 0 var(--space-md); }
-  .steps { flex-wrap: wrap; }
-  .step { flex: 1 1 40%; }
+  /* 단계 5개를 한 줄 진행 막대로(감사 A27: 2·2·1로 접혀 하나가 혼자 남던 것). 단계 이름은 화면 읽기용으로 남기고,
+     지금 단계 이름은 바로 아래 상태 줄("{단계}… N곳 도착")이 글로 보인다 */
+  .steps { gap: var(--space-xs); }
+  .step { padding-top: 0; }
+  .step .dot { display: none; }
+  .step > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  /* 멈추면 상태 줄 대신 오류 상자가 나오므로, 멈춘 단계 이름만은 색 말고 글로도 보이게(1.4.1) */
+  .step.halt > span:last-child { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; }
   dialog.example { padding: var(--space-lg); }
   dialog.example .exmap { height: 150px; }
   dialog.example .row2 { flex-direction: column; } /* 375에서 [이 조건으로 채우기]가 두 줄로 꺾이지 않게 세로로 쌓음(감사 A28) */

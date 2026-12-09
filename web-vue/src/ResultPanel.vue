@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { DISCLAIMER, buildTimeline, placeMapsUrl, sameFocus, type Leg, type MapFocus, type RouteState } from "@ai-travel/core";
 
 const props = defineProps<{
   state: RouteState; startTime: string; startLabel: string; conditions: string; changedId: string | null;
-  replacing: string | null; replaceError: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
+  replacing: string | null; replaceError: string; replaceErrorId: string | null; replaceMsg: string; seenCount: number; againDisabled: boolean; focus: MapFocus | null;
   // L7 의견: 이 추천에 저장된 표·안내 한 줄·보내는 중, 첫 결과 뒤 묻기 창(ask = 묻는 중, thanks = 답한 뒤 잠깐)
   vote: Vote | null; voteMsg: string; voting: boolean; prompt: "ask" | "thanks" | null;
 }>();
@@ -13,10 +13,29 @@ const emit = defineEmits<{
   back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus];
   vote: [kind: Vote]; report: [p: { id: string; name_ko: string }]; closePrompt: [];
 }>();
-/** 카드를 누르면 지도 강조. 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다. */
+/** 카드 아무 곳이나 누르면 지도 강조(마우스·터치). 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다.
+ * 키보드·화면 읽기는 카드 안 고르기 버튼(data-testid="pick", aria-pressed)으로 같은 일을 한다(감사 A9). */
 function pick(e: Event, f: MapFocus) {
   if (!(e.target as Element).closest("a, button")) emit("focus", f);
 }
+
+// 감사 A7: 결과로 바뀌면 누른 버튼·대기 제목이 사라져 초점이 BODY로 떨어진다 → 결과 머리로
+const head = ref<HTMLElement>();
+const promptBox = ref<HTMLElement>();
+const promptClose = ref<HTMLButtonElement>();
+const againBtn = ref<HTMLButtonElement>();
+const lost = (box?: HTMLElement) => {
+  const a = document.activeElement;
+  return !a || a === document.body || !!box?.contains(a);
+};
+onMounted(() => { if (lost()) head.value?.focus(); });
+// 의견 묻기 창: 답하면 버튼이 사라지니 창의 [닫기]로, 창이 닫히면 띠의 [다시 추천]으로(창 안에 있던 초점만)
+watch(() => props.prompt, async (now, before) => {
+  if (!lost(promptBox.value)) return;
+  await nextTick();
+  if (now === "thanks") promptClose.value?.focus();
+  else if (!now && before) againBtn.value?.focus();
+});
 
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
 const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려진 곳" } as const;
@@ -46,7 +65,7 @@ function legText(l: Leg) {
   <section class="result" data-testid="result">
    <div class="panel-scroll">
     <a href="/" class="home">AI 여행 루트</a>
-    <h2 class="route-head" data-testid="status">
+    <h2 ref="head" class="route-head" tabindex="-1" data-testid="status">
       루트 · {{ state.places.length }}곳<span v-if="endTime" class="num"> · {{ startTime }}–{{ endTime }}</span>
     </h2>
     <p class="route-cond" data-testid="route-cond">{{ conditions }}</p>
@@ -60,7 +79,7 @@ function legText(l: Leg) {
       <div class="notice-body"><p class="notice-title">적어 주신 '하고 싶은 것'을 장소 후보를 모을 때는 반영하지 못했어요</p>
         <p class="notice-detail">AI가 장소를 고르고 소개를 쓸 때는 참고했어요.</p></div>
     </div>
-    <p v-if="replaceError" class="status error" role="alert" data-testid="replace-error">{{ replaceError }}</p>
+    <p class="sr" role="status" data-testid="replace-status">{{ replaceMsg }}</p>
 
     <ol class="tl" data-testid="timeline">
       <template v-for="(r, i) in rows" :key="i">
@@ -69,27 +88,28 @@ function legText(l: Leg) {
           <span class="rail" :class="railAfter(i)"><span class="stopno startno">출발</span></span>
           <span class="body"><span class="pname">{{ startLabel }}</span></span>
         </li>
-        <li v-else-if="r.kind === 'leg'" class="leg" data-testid="leg" data-focus tabindex="0"
+        <li v-else-if="r.kind === 'leg'" class="leg" data-testid="leg" data-focus
             :class="{ est: r.leg.mode === 'transit_est', selected: sameFocus(focus, { kind: 'leg', to: r.leg.to }) }"
-            @click="pick($event, { kind: 'leg', to: r.leg.to })" @keydown.enter.self="pick($event, { kind: 'leg', to: r.leg.to })"
-            @keydown.space.self.prevent="pick($event, { kind: 'leg', to: r.leg.to })">
+            @click="pick($event, { kind: 'leg', to: r.leg.to })">
           <span />
           <span class="line" />
           <span class="what">
-            <span>{{ legText(r.leg) }}</span>
+            <button type="button" class="pick" data-testid="pick" :aria-pressed="sameFocus(focus, { kind: 'leg', to: r.leg.to })"
+                    @click="emit('focus', { kind: 'leg', to: r.leg.to })">{{ legText(r.leg) }}<span class="sr"> 구간 지도에서 보기</span></button>
             <span v-if="r.leg.estimated" class="tag t-est" data-testid="estimate-badge">추정</span>
             <a v-if="r.leg.maps_url" :href="r.leg.maps_url" target="_blank" rel="noopener" data-testid="leg-link">
-              {{ r.leg.mode === "transit_est" ? "대중교통 길찾기" : "길찾기" }}</a>
+              {{ r.leg.mode === "transit_est" ? "대중교통 길찾기" : "길찾기" }}<span class="sr">(새 창)</span></a>
           </span>
         </li>
-        <li v-else class="stop" data-testid="place-card" data-focus tabindex="0"
+        <li v-else class="stop" data-testid="place-card" data-focus :data-place="r.place.id"
             :class="{ selected: sameFocus(focus, { kind: 'place', id: r.place.id }), changed: r.place.id === changedId }"
-            @click="pick($event, { kind: 'place', id: r.place.id })" @keydown.enter.self="pick($event, { kind: 'place', id: r.place.id })"
-            @keydown.space.self.prevent="pick($event, { kind: 'place', id: r.place.id })">
+            @click="pick($event, { kind: 'place', id: r.place.id })">
           <span class="tm">{{ r.arrive }}<small>{{ r.stayMin }}분</small></span>
           <span class="rail" :class="railAfter(i)"><span class="stopno">{{ r.index }}</span></span>
           <div class="body">
-            <div class="pname">{{ r.place.name_ko }}<small lang="ja">{{ r.place.name_local }}</small></div>
+            <button type="button" class="pname pick" data-testid="pick" :aria-pressed="sameFocus(focus, { kind: 'place', id: r.place.id })"
+                    @click="emit('focus', { kind: 'place', id: r.place.id })">{{ r.place.name_ko }}<small lang="ja">{{ r.place.name_local }}</small><span
+                    class="sr"> 지도에서 보기</span></button>
             <div class="tags">
               <span v-if="r.place.id === changedId" class="tag t-new">변경함</span>
               <span class="tag" :class="`t-${r.place.theme}`">{{ THEME_KO[r.place.theme] }}</span>
@@ -98,7 +118,7 @@ function legText(l: Leg) {
             </div>
             <p v-if="r.intro" class="intro">{{ r.intro.text }}</p>
             <a v-if="r.intro?.attribution" class="src" :href="r.intro.attribution.url" target="_blank" rel="noopener">
-              출처 위키보이지({{ r.intro.attribution.license }}, 변경함)</a>
+              출처 위키보이지({{ r.intro.attribution.license }}, 변경함)<span class="sr">(새 창)</span></a>
             <div class="meta">{{ r.arrive }}–{{ r.depart }} · 영업시간 미확인<span v-if="r.place.price_band === null"> · 가격 미확인</span></div>
             <div class="acts">
               <a class="act" :href="placeMapsUrl(r.place)" target="_blank" rel="noopener" data-testid="place-map">구글 지도<span class="sr">에서 열기(새 창)</span></a>
@@ -109,6 +129,7 @@ function legText(l: Leg) {
               <button type="button" class="act" data-testid="report" :disabled="!state.recId"
                       @click="$emit('report', { id: r.place.id, name_ko: r.place.name_ko })">정보가 틀렸어요</button>
             </div>
+            <p v-if="replaceError && replaceErrorId === r.place.id" class="status error" role="alert" data-testid="replace-error">{{ replaceError }}</p>
           </div>
         </li>
       </template>
@@ -125,10 +146,11 @@ function legText(l: Leg) {
     <section class="vote" aria-labelledby="vote-h" data-testid="vote">
       <h3 id="vote-h" class="vote-h">이 루트 어때요?</h3>
       <div class="vote-btns">
-        <button type="button" class="vote-btn" data-testid="vote-like" :aria-pressed="vote === 'like'"
-                :disabled="voting || !state.recId" @click="$emit('vote', 'like')">좋아요</button>
-        <button type="button" class="vote-btn" data-testid="vote-dislike" :aria-pressed="vote === 'dislike'"
-                :disabled="voting || !state.recId" @click="$emit('vote', 'dislike')">아쉬워요</button>
+        <!-- 보내는 동안은 aria-disabled(disabled면 누른 버튼에서 초점이 BODY로 떨어짐, 감사 A7). 겹친 요청은 App castVote가 막음 -->
+        <button type="button" class="vote-btn" data-testid="vote-like" :aria-pressed="vote === 'like'" :aria-disabled="voting"
+                :disabled="!state.recId" @click="$emit('vote', 'like')">좋아요</button>
+        <button type="button" class="vote-btn" data-testid="vote-dislike" :aria-pressed="vote === 'dislike'" :aria-disabled="voting"
+                :disabled="!state.recId" @click="$emit('vote', 'dislike')">아쉬워요</button>
       </div>
       <p class="note" role="status" data-testid="vote-msg">{{ voteMsg }}</p>
     </section>
@@ -136,28 +158,28 @@ function legText(l: Leg) {
     <p class="note" data-testid="disclaimer">{{ DISCLAIMER }}</p>
     <p class="sources" data-testid="sources">
       장소 정보: 위키보이지(CC BY-SA 4.0, 변경함) · Overture Maps · 일관갤 지도.
-      지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 주로 가까운 역 위치(<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>)로 어림한 값이라 "추정"으로 표시해요.
+      지도(기본 이미지·상세 지도)와 도보 시간·경로: Google. 전철 시간은 주로 가까운 역 위치(<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors<span class="sr">(새 창)</span></a>)로 어림한 값이라 "추정"으로 표시해요.
     </p>
     <slot name="footer" />
    </div>
    <!-- 아래 고정 띠(D-059 ④): 타임라인이 길어도 [다시 추천]·[조건 바꾸기]가 보인다. 사람 확인 위젯은 주 버튼 바로 위(D-048 ⑯) -->
    <div class="actbar" data-testid="actbar">
     <!-- 첫 결과 뒤 한 번 묻기(L7): 띠 안에 들어가 결과를 가리지 않고, 초점을 빼앗지 않는다 -->
-    <section v-if="prompt" class="fb-prompt" aria-label="의견 묻기" data-testid="fb-prompt">
+    <section v-if="prompt" ref="promptBox" class="fb-prompt" aria-label="의견 묻기" data-testid="fb-prompt">
       <template v-if="prompt === 'ask'">
         <p class="fb-q">이 루트 어때요?</p>
         <div class="vote-btns">
-          <button type="button" class="vote-btn" data-testid="fb-like" :disabled="voting" @click="$emit('vote', 'like')">좋아요</button>
-          <button type="button" class="vote-btn" data-testid="fb-dislike" :disabled="voting" @click="$emit('vote', 'dislike')">아쉬워요</button>
+          <button type="button" class="vote-btn" data-testid="fb-like" :aria-disabled="voting" @click="$emit('vote', 'like')">좋아요</button>
+          <button type="button" class="vote-btn" data-testid="fb-dislike" :aria-disabled="voting" @click="$emit('vote', 'dislike')">아쉬워요</button>
         </div>
         <p v-if="voteMsg && !vote" class="fb-err" role="alert">{{ voteMsg }}</p>
       </template>
       <p v-else class="fb-q" role="status">{{ voteMsg }}</p>
-      <button type="button" class="fb-close" aria-label="의견 묻기 닫기" data-testid="fb-close" @click="$emit('closePrompt')">✕</button>
+      <button ref="promptClose" type="button" class="fb-close" aria-label="의견 묻기 닫기" data-testid="fb-close" @click="$emit('closePrompt')">✕</button>
     </section>
     <slot name="check" />
     <div class="btns">
-      <button type="button" class="btn1" data-testid="again" :disabled="againDisabled" @click="$emit('again')">다시 추천</button>
+      <button ref="againBtn" type="button" class="btn1" data-testid="again" :disabled="againDisabled" @click="$emit('again')">다시 추천</button>
       <button type="button" class="btn2" data-testid="back" @click="$emit('back')">조건 바꾸기</button>
     </div>
     <p v-if="seenCount" class="note" data-testid="seen-count">본 장소 {{ seenCount }}곳은 빼고 추천해요 ·

@@ -91,7 +91,8 @@ it("조건 화면에서 루트 만들기를 누르면 결과 화면에 방문 �
   expect(routeBodies[0]).toMatchObject({ city: "osaka", start_point: "namba", themes: ["sight", "food"], exclude_ids: [] });
   expect(wrapper.get('[data-testid="status"]').text()).toContain("2곳");
   const cards = wrapper.findAll('[data-testid="place-card"]');
-  expect(cards.map((c) => c.get(".pname").text())).toEqual(["도톤보리道頓堀", "구로몬 시장黒門市場"]);
+  // 이름 칸은 카드 고르기 버튼이라 화면 읽기용 " 지도에서 보기"가 붙는다(감사 A9). 보이는 이름만 비교
+  expect(cards.map((c) => c.get(".pname").text().replace(c.get(".pname .sr").text(), "").trim())).toEqual(["도톤보리道頓堀", "구로몬 시장黒門市場"]);
   expect(cards[0].text()).toContain("강을 따라 간판이 늘어선 거리");
   expect(wrapper.findAll('[data-testid="leg"]')).toHaveLength(2);
 });
@@ -480,6 +481,16 @@ it("결과 화면 [좋아요]는 rec_id와 종류만 보내고 눌린 상태·�
   expect(feedbackBodies[1]).toEqual({ rec_id: "r1", kind: "dislike" });
 });
 
+it("A7: 신고를 보내면 초점은 창의 [닫기]로 간다(보내기 버튼이 사라져도 BODY로 떨어지지 않음)", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="report"]')[0].trigger("click");
+  const dlg = w.get('[data-testid="report-dialog"]');
+  await dlg.get('input[value="closed"]').setValue(true);
+  await dlg.get("form").trigger("submit");
+  await vi.waitFor(() => expect(document.activeElement).toBe(w.get('[data-testid="report-done"]').element));
+});
+
 it("장소 [정보가 틀렸어요] → 사유를 골라 보내면 장소 id·사유만 보내고 '보냈어요'를 보인다", async () => {
   const w = await ready();
   await submitAndWait(w);
@@ -692,4 +703,177 @@ it("결과 카드 링크 셋: 이름은 그대로, [정보가 틀렸어요]는 �
     expect(card.get('[data-testid="replace"]').text()).toBe("다른 곳으로 바꾸기");
     expect(card.get('[data-testid="report"]').text()).toBe("정보가 틀렸어요");
   }
+});
+
+// ── 출시 감사 담당 D(설계/디자인/research/출시감사_2026-12-09.md): 초점·알림·이름·상태 ─────────────────
+
+/** routes 요청은 받기만 하고 끝나지 않는 스트림(대기 화면에 머무름), replace는 주어진 응답. */
+function stubFetch(opts: { hang?: boolean; routeStatus?: number; replace?: () => Response }) {
+  const real = globalThis.fetch as unknown as (u: string, i?: RequestInit) => Promise<Response>;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === `${API}/api/routes` && opts.routeStatus) {
+      routeBodies.push(JSON.parse(init!.body as string));
+      return new Response(JSON.stringify({ type: "error", code: "INTERNAL", hint: "" }), { status: opts.routeStatus });
+    }
+    if (url === `${API}/api/routes` && opts.hang) {
+      routeBodies.push(JSON.parse(init!.body as string));
+      const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: accepted\ndata: {"type":"accepted","rec_id":"r1"}\n\n')); } });
+      return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }
+    if (url === `${API}/api/routes/replace` && opts.replace) return opts.replace();
+    return real(url, init);
+  }));
+}
+const REPLACED = {
+  rec_id: "r1", replaced_id: "pl_b", place: place("pl_c", "신세카이", "新世界", "sight"),
+  intro: { type: "intro", id: "pl_c", text: "옛 거리 분위기", basis: "template", attribution: null },
+  route: { type: "route", order: ["pl_a", "pl_c"], legs: [leg("start", "pl_a"), leg("pl_a", "pl_c")],
+    timeline: [{ id: "pl_a", arrive: "10:10", depart: "11:10" }, { id: "pl_c", arrive: "11:20", depart: "12:20" }] },
+};
+
+it("A7: [루트 만들기] 뒤 초점은 대기 제목으로 간다(BODY로 떨어지지 않음)", async () => {
+  stubFetch({ hang: true });
+  const w = await ready();
+  await w.get('[data-testid="submit"]').trigger("click");
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("루트를 만드는 중"));
+  expect(document.activeElement?.tagName).toBe("H2");
+});
+
+it("A7: 결과가 오면 초점은 결과 머리로 간다", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  await vi.waitFor(() => expect(document.activeElement).toBe(w.get('[data-testid="status"]').element));
+});
+
+it("A24: 정적 지도 [+]·[−]는 확대 끝에 닿으면 비활성", async () => {
+  const m = mount(StaticMap, { attachTo: document.body, props: { src: "x.png", alt: "지도", overlay: { lines: [], pins: [] }, focus: null } });
+  try {
+    const zin = m.get('[data-testid="zoom-in"]');
+    const zout = m.get('[data-testid="zoom-out"]');
+    expect(zout.attributes("disabled")).toBeDefined(); // 처음 = 가장 작게
+    expect(zin.attributes("disabled")).toBeUndefined();
+    for (let i = 0; i < 9; i++) await zin.trigger("click");
+    expect(zin.attributes("disabled")).toBeDefined();
+    expect(zout.attributes("disabled")).toBeUndefined();
+  } finally { m.unmount(); }
+});
+
+it("A7·A22: 바꾸기가 끝나면 초점은 바뀐 카드로, 바뀐 내용은 상태 알림으로", async () => {
+  stubFetch({ replace: () => new Response(JSON.stringify(REPLACED), { status: 200 }) });
+  const w = await ready();
+  await submitAndWait(w);
+  const btn = w.findAll('[data-testid="replace"]')[1];
+  (btn.element as HTMLElement).focus();
+  await btn.trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toBe("2번 장소가 신세카이로 바뀌었어요."));
+  expect(w.get('[data-testid="replace-status"]').attributes("role")).toBe("status");
+  const card = w.findAll('[data-testid="place-card"]')[1];
+  await vi.waitFor(() => expect(document.activeElement).toBe(card.get('[data-testid="pick"]').element));
+});
+
+it("A8: 바꾸기 실패 문구는 그 카드 안 버튼 줄 아래에 뜬다", async () => {
+  stubFetch({ replace: () => new Response(JSON.stringify({ type: "error", code: "NOT_ENOUGH_CANDIDATES", hint: "x" }), { status: 409 }) });
+  const w = await ready();
+  await submitAndWait(w);
+  await w.findAll('[data-testid="replace"]')[1].trigger("click");
+  const card = w.findAll('[data-testid="place-card"]')[1];
+  const err = await vi.waitFor(() => card.get('[data-testid="replace-error"]'));
+  expect(err.attributes("role")).toBe("alert");
+  expect(w.findAll('[data-testid="replace-error"]')).toHaveLength(1);
+  expect(w.findAll('[data-testid="place-card"]')[0].find('[data-testid="replace-error"]').exists()).toBe(false);
+});
+
+it("A9: 카드 선택은 카드 안 진짜 버튼(이름·aria-pressed)으로, 목록 구조는 그대로", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  const card = w.findAll('[data-testid="place-card"]')[0];
+  expect(card.element.tagName).toBe("LI");
+  expect(card.attributes("tabindex")).toBeUndefined();
+  const pick = card.get('[data-testid="pick"]');
+  expect(pick.element.tagName).toBe("BUTTON");
+  expect(pick.text()).toBe("도톤보리道頓堀 지도에서 보기");
+  expect(pick.attributes("aria-pressed")).toBe("false");
+  await pick.trigger("click");
+  expect(pick.attributes("aria-pressed")).toBe("true");
+  expect(card.classes()).toContain("selected");
+  const legPick = w.findAll('[data-testid="leg"]')[0].get('[data-testid="pick"]');
+  expect(legPick.text()).toBe("도보 10분 · 800m 구간 지도에서 보기");
+  await legPick.trigger("click");
+  expect(legPick.attributes("aria-pressed")).toBe("true");
+  expect(pick.attributes("aria-pressed")).toBe("false");
+});
+
+it("A7: 의견 묻기 창에서 답하면 초점은 창의 [닫기]로, 창이 닫히면 [다시 추천]으로", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const w = await ready();
+  await submitAndWait(w);
+  await vi.advanceTimersByTimeAsync(5000);
+  const like = await vi.waitFor(() => w.get('[data-testid="fb-like"]'));
+  (like.element as HTMLElement).focus();
+  await like.trigger("click");
+  await vi.waitFor(() => expect(document.activeElement).toBe(w.get('[data-testid="fb-close"]').element));
+  await vi.advanceTimersByTimeAsync(3000);
+  await vi.waitFor(() => expect(w.find('[data-testid="fb-prompt"]').exists()).toBe(false));
+  expect(document.activeElement).toBe(w.get('[data-testid="again"]').element);
+});
+
+it("A19: 스트림 시작 전 서버 오류면 제목 '루트를 만들지 못했어요', 단계 줄·자리 표시 없이 오류 상자만", async () => {
+  stubFetch({ routeStatus: 500 });
+  const w = await ready();
+  await w.get('[data-testid="submit"]').trigger("click");
+  await vi.waitFor(() => w.get('[data-testid="retry"]'));
+  expect(w.get(".waiting .route-head").text()).toBe("루트를 만들지 못했어요");
+  expect(w.find('[data-testid="stages"]').exists()).toBe(false);
+  expect(w.find(".arr li.wait").exists()).toBe(false);
+});
+
+it("A20: 도시 목록을 못 받으면 해요체 안내만 보이고 원문 오류는 콘솔로", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+  const err = vi.spyOn(console, "error").mockImplementation(() => {});
+  wrapper = mount(App, { attachTo: document.body });
+  const band = await vi.waitFor(() => wrapper!.get(".band"));
+  expect(band.text()).toBe("도시 목록을 불러오지 못해 시작할 수 없어요. 새로고침해 주세요.");
+  expect(err).toHaveBeenCalled();
+  err.mockRestore();
+});
+
+it("A23: 새 창으로 여는 링크는 모두 화면 읽기용 '(새 창)'을 가진다(결과·출처 화면)", async () => {
+  const w = await ready();
+  await submitAndWait(w);
+  const blanks = w.findAll('a[target="_blank"]');
+  expect(blanks.length).toBeGreaterThan(1);
+  for (const a of blanks) expect(a.find(".sr").text()).toContain("(새 창)");
+  wrapper!.unmount();
+  history.pushState({}, "", "/attributions");
+  try {
+    wrapper = mount(App, { attachTo: document.body });
+    const links = wrapper.findAll('a[target="_blank"]');
+    expect(links.length).toBeGreaterThan(5);
+    for (const a of links) expect(a.find(".sr").text()).toContain("(새 창)");
+  } finally { history.pushState({}, "", "/"); }
+});
+
+it.each([["/privacy", "개인정보처리방침 · AI 여행 루트"], ["/terms", "이용약관 · AI 여행 루트"], ["/attributions", "출처·라이선스 · AI 여행 루트"]])(
+  "A29·A30·A23: %s 탭 제목은 화면별, 표 칸은 키보드로 닿는 이름 있는 영역, 외부 링크는 새 창 알림", (path, title) => {
+    history.pushState({}, "", path);
+    try {
+      wrapper = mount(App, { attachTo: document.body });
+      expect(document.title).toBe(title);
+      for (const t of wrapper.findAll(".table-wrap")) {
+        expect(t.attributes("tabindex")).toBe("0");
+        expect(t.attributes("role")).toBe("region");
+        expect(t.attributes("aria-label")).toMatch(/표$/);
+      }
+      for (const a of wrapper.findAll('a[target="_blank"]')) expect(a.find(".sr").text()).toContain("(새 창)");
+    } finally { history.pushState({}, "", "/"); document.title = "AI 여행 루트"; }
+  });
+
+it("A25: 열린 조건 질문은 Esc로 접히고 초점은 그 줄로 돌아간다", async () => {
+  const w = await ready();
+  await row(w, "기간").trigger("click");
+  const q = await vi.waitFor(() => w.get('[data-testid="question"]'));
+  await q.trigger("keydown", { key: "Escape" });
+  expect(w.find('[data-testid="question"]').exists()).toBe(false);
+  expect(document.activeElement).toBe(row(w, "기간").element);
+  expect(row(w, "기간").attributes("aria-expanded")).toBe("false");
 });

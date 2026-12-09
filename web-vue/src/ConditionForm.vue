@@ -66,6 +66,13 @@ async function go(i: number) {
   await nextTick();
   if (i >= 0 && i < MORE) q.value[0]?.focus(); else if (i < 0) make.value?.focus(); // 줄을 열면 초점이 질문 제목으로(M3)
 }
+/** 열린 질문을 고르지 않고 접기(Esc, 감사 A25): 그 줄로 초점을 돌려준다. 줄은 접힌 상태 aria-expanded="false". */
+const rowEls: HTMLElement[] = [];
+async function collapse(i: number) {
+  cur.value = -1;
+  await nextTick();
+  rowEls[i]?.focus();
+}
 function mark(key: string) { if (!chosen.value.includes(key)) chosen.value = [...chosen.value, key]; }
 function pick<K extends keyof ConditionValues>(i: number, key: K, v: ConditionValues[K]) {
   if (key === "duration") setDuration(v as ConditionValues["duration"]);
@@ -124,7 +131,7 @@ function onFormEnter(e: KeyboardEvent) {
 
 <template>
   <form class="conditions" data-testid="condition-form" @submit.prevent="onSubmit" @keydown.enter="onFormEnter">
-    <h1 id="title" class="title">어떤 하루를 보낼까요?</h1>
+    <h1 id="title" class="title" tabindex="-1">어떤 하루를 보낼까요?</h1>
     <div class="ask" @click="ask?.focus()">
       <textarea ref="ask" :value="form.note ?? ''" rows="1" :maxlength="NOTE_MAX" aria-labelledby="title"
                 aria-describedby="note-count" placeholder="예: 부모님과 천천히 시장 구경" data-testid="note"
@@ -144,7 +151,7 @@ function onFormEnter(e: KeyboardEvent) {
       <p class="conds-h">조건</p>
       <div class="list">
         <template v-for="(s, i) in STEPS" :key="s.key">
-          <section v-if="cur === i" class="now" data-testid="question">
+          <section v-if="cur === i" class="now" data-testid="question" @keydown.esc.stop="collapse(i)">
             <h2 id="q" :ref="(el) => { if (el) q[0] = el as HTMLElement; }" tabindex="-1">{{ s.q }}</h2>
             <p v-if="'hint' in s" class="hint">{{ s.hint }}</p>
             <div v-if="s.key === 'city'" class="opts three" role="group" aria-labelledby="q">
@@ -174,7 +181,8 @@ function onFormEnter(e: KeyboardEvent) {
                 <span class="a">{{ l }}</span></button>
             </div>
           </section>
-          <button v-else type="button" class="row" :class="{ dflt: !chosen.includes(s.key) }" :aria-expanded="false"
+          <button v-else :ref="(el) => { if (el) rowEls[i] = el as HTMLElement; }" type="button" class="row"
+                  :class="{ dflt: !chosen.includes(s.key) }" :aria-expanded="false"
                   data-testid="cond-row" @click="go(i)">
             <span class="k">{{ s.k }}</span>
             <span class="v">{{ stepValue[i] }}<span v-if="!chosen.includes(s.key)" class="d"> · 기본</span></span>
