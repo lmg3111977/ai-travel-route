@@ -1,7 +1,8 @@
 """방문 순서·구간·타임라인(4_설계 정본 6·7번, S4).
 
-- 순서: 출발 지점에서 시작, 끝점 자유, 총 이동시간 최소(전수 탐색). [제안] 순서 탐색은 정본 7번 식의 추정
-  이동시간으로 한다(모든 장소 쌍을 구글에 물으면 요청당 호출이 수십 번이라 쿼터를 넘는다).
+- 순서: P1부터 app/search.py가 묶음과 함께 정한다(출발 지점에서 시작, 끝점 자유). 탐색은 정본 7번 식의 추정
+  이동시간표(minutes_table)로 한다(모든 장소 쌍을 구글에 물으면 요청당 호출이 수십 번이라 쿼터를 넘는다).
+  시간창으로 장소를 빼지 않는다(D-071 ⑩). 타임라인은 옛 화면 호환으로만 계산한다(출발 시각·체류 기본값).
 - 구간: 직선 1.2km 이하는 구글 Routes 도보(폴리라인·시간·거리), 실패·시간 초과면 직선×1.3 ÷ 80m/분.
   1.2km 초과는 전철 추정(R5) = 장소→역 도보 + 타는 시간(개찰·대기) + 역간 전철 + 환승 가산 + 역→장소 도보,
   양 끝 가까운 역 후보 쌍 중 가장 짧은 값. 1km 안에 역이 없거나 서로 다른 역 쌍이 없거나 역 데이터가 없으면
@@ -12,7 +13,6 @@
 """
 import asyncio
 import heapq
-import itertools
 import logging
 import math
 from collections.abc import Sequence
@@ -38,7 +38,6 @@ RAIL_M_PER_MIN = 550    # 표정속도 약 33km/h(정차 포함, 도심 지하�
 RAIL_DETOUR = 1.2       # 직선 → 선로 길이
 TRANSFER_MIN = 6        # 두 역 노선이 다를 때 환승 1회(갈아타기 걷기 + 대기)
 UNKNOWN_TRANSFER_MIN = 3  # 어느 한쪽 노선을 모를 때(환승 확률 절반으로 봄)
-WINDOW_MIN = {"half": 240, "full": 480}
 MAX_WALK_CALLS = 7     # 장소 최대 7곳 = 구간 최대 7개
 WALK_TIMEOUT_S = 5.0
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
@@ -132,7 +131,6 @@ class RoutePlan:
     order: list[str]
     legs: list[Leg]
     timeline: list[TimelineItem]
-    removed: list[str]
     walk_calls: int = 0
     walk_failures: int = 0
 
@@ -207,51 +205,22 @@ def _clock(start: str, minutes: int) -> str:
     return f"{total // 60 % 24:02d}:{total % 60:02d}"
 
 
-def _minutes_table(pts: dict[str, tuple], stations: Sequence[StationRow]) -> dict[tuple[str, str], int]:
+def minutes_table(pts: dict[str, tuple], stations: Sequence[StationRow]) -> dict[tuple[str, str], int]:
     """모든 지점 쌍의 추정 이동시간(가까운 역은 지점마다 한 번만 찾는다)."""
     near = {k: nearby_stations(p, stations) for k, p in pts.items()}
     return {(a, b): travel_minutes(distance_m(pts[a], pts[b]), near[a], near[b])
             for a in pts for b in pts if a != b}
 
 
-def _best_order(pts: dict[str, tuple], m: dict[tuple[str, str], int]) -> tuple[int, list[str]]:
-    """숫자 표로 전수 탐색(최대 7곳 = 5040가지)."""
-    keys = ["start", *[k for k in pts if k != "start"]]
-    best: tuple[int, list[str]] | None = None
-    for perm in itertools.permutations(keys[1:]):
-        travel = m[("start", perm[0])] + sum(m[(perm[i], perm[i + 1])] for i in range(len(perm) - 1))
-        if best is None or travel < best[0]:
-            best = (travel, list(perm))
-    return best
-
-
-def fits(start: dict, stops: Sequence[tuple[PlaceRow, int]], duration: str,
-         stations: Sequence[StationRow] = ()) -> bool:
-    """R2b: 이 장소들이 빼는 곳 없이 시간창에 들어가는지(plan의 빼기 판단과 같은 추정 이동시간)."""
-    pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r, _ in stops}
-    travel, _ = _best_order(pts, _minutes_table(pts, stations))
-    return travel + sum(s for _, s in stops) <= WINDOW_MIN[duration]
-
-
-async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: str, duration: str,
-               walker: WalkRouter, *, walk_timeout_s: float = WALK_TIMEOUT_S,
-               max_walk_calls: int = MAX_WALK_CALLS, on_walk_calls=None,
+async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: str, walker: WalkRouter, *,
+               walk_timeout_s: float = WALK_TIMEOUT_S, max_walk_calls: int = MAX_WALK_CALLS, on_walk_calls=None,
                stations: Sequence[StationRow] = ()) -> RoutePlan:
-    """순서는 추정 이동시간으로 전수 탐색하고, 시간창을 넘치면 체류가 짧은 장소부터 뺀다(마지막 한 곳은 남김).
-    정한 순서의 1.2km 이하 구간만 구글 도보로 바꾼다(병렬, 앞 구간부터 상한까지). 타임라인은 바뀐 시간으로 계산한다."""
-    pts = {"start": (start["lat"], start["lng"])}
-    pts |= {r.id: (r.lat, r.lng) for r, _ in stops}
+    """stops는 방문 순서대로(search가 정함). 구간은 추정 이동시간, 1.2km 이하만 구글 도보로 바꾼다(병렬, 앞 구간부터 상한까지).
+    타임라인은 바뀐 시간으로 계산한다."""
+    pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r, _ in stops}
     stay = {r.id: s for r, s in stops}
-    removed: list[str] = []
-    m = _minutes_table(pts, stations)  # 빼도 남은 쌍의 값은 그대로라 한 번만 만든다
-    while True:
-        travel, order = _best_order(pts, m)
-        if travel + sum(stay[i] for i in order) <= WINDOW_MIN[duration] or len(order) == 1:
-            break
-        shortest = min(order, key=lambda i: (stay[i], list(stay).index(i)))  # 같으면 먼저 고른 곳
-        removed.append(shortest)
-        del pts[shortest]
-
+    order = [r.id for r, _ in stops]
+    m = minutes_table(pts, stations)
     seq = ["start", *order]
     legs = [_estimated_leg(a, b, pts[a], pts[b], m[(a, b)]) for a, b in zip(seq, seq[1:])]
     walk_idx = [i for i, leg in enumerate(legs) if leg.mode == "walk"][:max_walk_calls]
@@ -282,5 +251,5 @@ async def plan(start: dict, stops: Sequence[tuple[PlaceRow, int]], start_time: s
         t += leg.minutes
         timeline.append(TimelineItem(id=leg.to, arrive=_clock(start_time, t), depart=_clock(start_time, t + stay[leg.to])))
         t += stay[leg.to]
-    return RoutePlan(order=order, legs=legs, timeline=timeline, removed=removed,
+    return RoutePlan(order=order, legs=legs, timeline=timeline,
                      walk_calls=len(walk_idx), walk_failures=failures)

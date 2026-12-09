@@ -1,7 +1,7 @@
 """1차 결정적 평가 10사례(4_설계 심층 조사 "평가", 5_구현계획 S5: 결정적 10사례. 40사례 평가 틀은 R4 `scripts/eval_quality.py`).
 
 조건 10세트를 FakeLLM(PromptFakeLLM)·가짜 구글·fixture 36곳으로 돌려, 사례마다 같은 불변식을 검사한다:
-지어낸 장소 0(고른 것 ⊆ 후보), 개수 범위, 테마·예산·휴무 준수, 시간창, 이벤트 순서, rec_log에 구글 값 없음.
+지어낸 장소 0(고른 것 ⊆ 후보), 개수 범위, 테마·예산·휴무 준수, 루트 순서(시간창 없음 D-071 ⑩), 이벤트 순서, rec_log에 구글 값 없음.
 마지막으로 조건이 다르면 루트가 달라지는지(사람마다 다른 루트) 본다. 네트워크·DB 없음.
 """
 import asyncio
@@ -78,20 +78,20 @@ def test_eval_case_invariants(name):
 
     # 지어낸 장소 0
     assert set(rec["picked_ids"]) <= set(rec["candidate_ids"])
-    assert set(order) <= set(rec["picked_ids"])
-    # 개수: 시간창으로 뺄 수는 있어도 1곳 이상, 상한 이하
-    assert 1 <= len(order) <= llm.PICK_RANGE[req.duration][1]
+    assert order == rec["picked_ids"]
+    # 개수: 반나절 3~4·하루 5~7(D-071 ⑤), 시간창으로 빼지 않는다(D-071 ⑩)
+    lo, hi = llm.PICK_RANGE[req.duration]
+    assert lo <= len(order) <= hi
     # 테마·예산·휴무
     for pid in order:
         p = by_id[pid]
         assert p.theme in req.themes
         assert p.price_band is None or p.price_band <= recommend.MAX_BAND[req.budget]
         assert p.closed_days is None or req.trip_date.isoweekday() not in p.closed_days
-    # 시간창: 출발 시각 이후, 마지막 도착은 시간창 안
+    # 옛 화면 호환 타임라인·구간이 order와 같은 순서
     tl = route.timeline
-    assert [t.id for t in tl] == order
+    assert [t.id for t in tl] == order == [leg.to for leg in route.legs]
     assert minutes(tl[0].arrive) >= minutes(req.start_time)
-    assert minutes(tl[-1].arrive) <= minutes(req.start_time) + routing.WINDOW_MIN[req.duration]
     # 소개는 루트의 장소마다 하나
     assert sorted(e.id for e in events if e.type == "intro") == sorted(order)
     # rec_log에 구글 유래 값 없음(4_설계 검토 11번)

@@ -9,8 +9,8 @@
   블라인드 비교 시트:          python -X utf8 scripts/eval_quality.py --blind eval_out/A.json eval_out/B.json
   운영 지표(DB 읽기 전용):     python -X utf8 scripts/eval_quality.py --ops --days 7   (L7: 완료율·평균 별점 포함)
 
-결정적 검사(사례마다): done · 지어낸 장소 0(후보 밖 id·지어낸 별칭) · 개수(half 3~4·full 5~7, 시간으로 뺀 곳은 order에서만 빠짐)
-· 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경 · 시간창 · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
+결정적 검사(사례마다): done · 지어낸 장소 0(후보 밖 id·지어낸 별칭) · 개수(half 3~4·full 5~7, order = 고른 곳)
+· 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경 · 루트(구간·타임라인이 order와 같음, P1부터 시간창 검사 없음 D-071 ⑩) · 소개(장소마다 하나, AI 소개는 발췌 있는 곳만·숫자 없음·note 옮겨 적기 없음)
 · rec_log에 구글 유래 값 없음. 합계 검사: 같은 조건 반복 Jaccard 평균 ≤0.5, 다른 조건 Jaccard 평균 ≤0.3(A-7: AI 대체가 없는 실행만),
 AI 대체 비율 ≤10%, AI 소개 비율(대체 아닌 실행에서 발췌 있는 장소 중 basis=wikivoyage) ≥50% — 이 셋은 --no-ai면 건너뜀,
 덜 알려진 곳 비율 평균 high ≥ low(둘 중 하나가 없으면 판정 불가 = 실패).
@@ -57,7 +57,6 @@ CALLS_PER_RUN = 2           # 생성 1회 + 재시도 1회(파이프라인 정�
 SAME_MAX, DIFF_MAX = 0.5, 0.3
 FALLBACK_MAX = 0.1          # [제안] AI 대체 비율 상한
 AI_INTRO_MIN = 0.5          # [제안] 발췌 있는 장소 중 AI 소개 비율 하한(숫자 등으로 다 템플릿이 되면 기능이 죽은 것)
-WINDOW_SLACK_MIN = 15       # [제안] 구글 도보 시간이 추정보다 길어 넘는 몫(정본 7번: 다시 빼지 않음)
 # 결과 파일·rec_log.result에 있으면 안 되는 구글 유래·이름 필드
 BANNED_KEYS = ("lat", "lng", "legs", "timeline", "polyline", "businessStatus", "maps_url",
                "name_ko", "name_local", "google_place_id")
@@ -282,10 +281,6 @@ async def run_all(ctx: Context, cases: list[dict]) -> tuple[list[CaseRun], bool]
 
 # ── 결정적 검사 ─────────────────────────────────────────────
 
-def _minutes(hhmm: str) -> int:
-    return int(hhmm[:2]) * 60 + int(hhmm[3:])
-
-
 def _route(run: CaseRun):
     return next((e for e in run.events if e.type == "route"), None)
 
@@ -294,14 +289,13 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
     """검사 이름 → 문제 목록(빈 목록 = 통과)."""
     rec, req = run.rec, run.req
     c: dict[str, list[str]] = {k: [] for k in ("done", "fabricated", "count", "duplicate", "closed", "theme", "budget",
-                                               "radius", "window", "intro", "google_free")}
+                                               "radius", "route", "intro", "google_free")}
     if rec["status"] != "done":
         c["done"].append(f"status={rec['status']} error={rec['meta'].get('error_code')}")
         return c
     result = rec["result"] or {}
     order = list(result.get("order") or [])
     picked, cands = list(rec["picked_ids"]), set(rec["candidate_ids"])
-    removed_time = [e.id for e in run.events if e.type == "place_removed" and e.reason == "time"]
 
     if rec["meta"].get("invalid_aliases"):
         c["fabricated"].append(f"지어낸 별칭 {rec['meta']['invalid_aliases']}개")
@@ -314,8 +308,8 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
     lo, hi = llm.PICK_RANGE[req.duration]
     if not lo <= len(picked) <= hi:
         c["count"].append(f"고른 곳 {len(picked)} (허용 {lo}~{hi})")
-    if not order or len(order) > len(picked) or len(set(order)) + len(removed_time) != len(set(picked)):
-        c["count"].append(f"order {len(order)} + 시간으로 뺀 곳 {len(removed_time)} ≠ 고른 곳 {len(picked)}")
+    if order != picked:
+        c["count"].append(f"order {len(order)}곳 ≠ 고른 곳 {len(picked)}곳")
 
     for name, ids in (("order", order), ("picked", picked)):
         if len(ids) != len(set(ids)):
@@ -337,18 +331,8 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo) -> dic
             c["radius"].append(f"{pid} 반경 밖")
 
     route = _route(run)
-    if route is None or [t.id for t in route.timeline] != order:
-        c["window"].append("타임라인이 order와 다름")
-    elif order:
-        t0 = _minutes(req.start_time)
-        end = t0 + routing.WINDOW_MIN[req.duration]
-
-        def since_start(hhmm: str) -> int:  # 타임라인은 24시로 감긴다(routing._clock) → 출발 전 시각은 다음 날로
-            m = _minutes(hhmm)
-            return m + 24 * 60 if m < t0 else m
-        last = route.timeline[-1]
-        if since_start(last.arrive) > end or since_start(last.depart) > end + WINDOW_SLACK_MIN:
-            c["window"].append(f"마지막 {last.arrive}~{last.depart} 시간창 밖")
+    if route is None or [t.id for t in route.timeline] != order or [leg.to for leg in route.legs] != order:
+        c["route"].append("구간·타임라인이 order와 다름")
 
     intros = [e for e in run.events if e.type == "intro"]
     if sorted(i.id for i in intros) != sorted(order):

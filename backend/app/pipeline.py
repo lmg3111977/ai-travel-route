@@ -1,8 +1,11 @@
 """POST /api/routes 실제 파이프라인(S3, 4_설계 정본 1차 추천 규칙 1~8번).
 
-filtering(필터) → selecting(후보 20곳 + Claude, 핀이 고르는 대로 하나씩)
-→ routing(순서 + 1.2km 이하 구글 도보·초과 전철 추정) → writing(소개) → done.
-- Claude: 검증 실패면 1회 재시도, 또 실패·예외·30초 초과면 AI 없는 대체(테마 할당 순 상위, 템플릿 소개). 이미 보낸 핀은 유지.
+filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 탐색, 핀은 루트가 정해지면 한꺼번에)
+→ routing(1.2km 이하 구글 도보·초과 전철 추정) → writing(소개) → done.
+- P1(D-070·D-071): Claude는 후보마다 취향 점수와 상위 소개를 쓰고, 장소 수(PICK_RANGE)·묶음·순서는
+  app/search.py가 점수와 추정 이동시간으로 고른다. 시간창으로 장소를 빼지 않는다(D-071 ⑩).
+- Claude: 점수 검증 실패면 1회 재시도, 또 실패·예외·30초 초과면 AI 없는 대체(후보 순서로 매긴 점수로 같은 탐색, 템플릿 소개).
+  점수가 들어와 루트를 정한 뒤 소개를 쓰다 끊기면 루트는 그대로, 소개만 템플릿.
 - 서버 전체 마감 50초를 넘기면 error UPSTREAM_TIMEOUT. 그 밖의 예상 못 한 실패는 error INTERNAL(내부 문구는 숨김).
 - 생산자 작업이 이벤트를 큐에 넣고 run_route가 마감 시간 안에서 꺼내 보낸다(마감이 yield 사이를 끊지 않게).
 - rec_log에는 구글 유래 값(좌표·구간·타임라인)을 넣지 않는다.
@@ -18,10 +21,10 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from app import embed, llm, logs, recommend, routing
+from app import embed, llm, logs, recommend, routing, search
 from app.contract import (
     AcceptedEvent, Attribution, DoneEvent, ErrorCode, ErrorEvent, IntroEvent, PlaceEvent,
-    PlaceRemovedEvent, RouteEvent, RouteRequest, StageEvent, new_rec_id,
+    RouteEvent, RouteRequest, StageEvent, new_rec_id,
 )
 from app.repo import PlaceRow, Repository
 
@@ -118,35 +121,52 @@ def _candidate(alias: str, r: PlaceRow) -> llm.Candidate:
                          lesser_known=r.lesser_known, excerpt=r.excerpt)
 
 
-async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], emit) -> list[Pick]:
-    """Claude로 고르고, 실패하면 대체. 고른 곳은 이미 place로 보냈다."""
+def route_for(cands: list[PlaceRow], scores: dict[str, float], minutes: dict, k_range: tuple[int, int]) -> list[str]:
+    """후보 점수(id → 0~10)로 묶음·순서를 고른다. 테마 = 장소의 카테고리(고른 카테고리마다 가장 맞는 곳을 센다)."""
+    table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in cands}
+    return search.best_route([r.id for r in cands], table, minutes, k_range=k_range)[1]
+
+
+def rank_scores(cands: list[PlaceRow]) -> dict[str, float]:
+    """AI 없는 대체: 후보 순서(R1 MMR·테마 할당 순)가 앞일수록 높은 점수(10 → 0)."""
+    n = max(len(cands) - 1, 1)
+    return {r.id: llm.SCORE_MAX * (1 - k / n) for k, r in enumerate(cands)}
+
+
+async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], minutes: dict,
+                  emit) -> tuple[list[Pick], dict[str, float]]:
+    """Claude 점수로 루트를 정해 핀을 보낸다. 실패하면 대체. (루트 순서의 장소, 후보 점수)."""
     by_alias = {a: r for a, r in zip(llm.ALIASES, cands)}
+    aliases = list(by_alias)
     user = llm.build_user_prompt([_candidate(a, r) for a, r in by_alias.items()], req)
     system = llm.system_prompt(req)
-    hi = llm.PICK_RANGE[req.duration][1]
+    k_range = llm.PICK_RANGE[req.duration]
     chosen: list[Pick] = []
+    scores: dict[str, float] = {}
+    intros: dict[str, str] = {}
 
-    def accept(item: dict) -> None:
-        alias = item.get("alias")
-        if alias not in by_alias:
-            st.invalid_aliases += 1
-            return
-        row = by_alias[alias]
-        if any(p.row.id == row.id for p in chosen) or len(chosen) >= hi:
-            return
-        pick = Pick(row, recommend.stay_minutes(row, item.get("stay_min")),
-                    item.get("intro") if isinstance(item.get("intro"), str) else None)
-        chosen.append(pick)
-        emit(_place_event(pick))
+    def decide(by_id: dict[str, float]) -> None:
+        scores.update(by_id)
+        rows = {r.id: r for r in cands}
+        for pid in route_for(cands, by_id, minutes, k_range):
+            pick = Pick(rows[pid], recommend.stay_minutes(rows[pid], None), None)
+            chosen.append(pick)
+            emit(_place_event(pick))
 
     async def attempt() -> list[str]:
         st.llm_calls += 1
-        parser = llm.PickStreamParser()
+        parser = llm.ItemStreamParser("scores")
+        items: list[dict] = []
+        errors: list[str] = ["json: 점수 배열이 닫히지 않음"]
         finished = False
         try:
             async for chunk in svc.llm.stream(svc.model, system, user):
-                for item in parser.feed(chunk):
-                    accept(item)
+                items += parser.feed(chunk)
+                if parser.closed and errors and errors[0].startswith("json:"):
+                    st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
+                    errors = llm.validate_scores(items, aliases)
+                    if not errors:  # 점수가 다 들어오면 소개를 기다리지 않고 루트를 정한다
+                        decide({by_alias[x["alias"]].id: x["score"] for x in items})
             finished = True
         finally:
             # 끊긴 시도(시간 초과·공급자 오류)는 과금 토큰을 다 못 셀 수 있다 → tokens_partial로 표시하고,
@@ -157,13 +177,14 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
                 usage = getattr(svc.llm, "last_usage", None) or {}
                 for k in st.tokens:
                     st.tokens[k] += usage.get(k, 0)
-        try:
-            result = json.loads(parser.text)
-        except ValueError:
-            return ["json: 닫히지 않은 응답"]
-        if isinstance(result, dict) and isinstance(result.get("spares"), list):  # 예비의 지어낸 별칭도 센다
-            st.invalid_aliases += sum(1 for a in result["spares"] if a not in by_alias)
-        return llm.validate_result(result, req.duration, list(by_alias))
+            if chosen:  # 끊겨도 받은 데까지의 소개는 쓴다
+                try:
+                    result = json.loads(parser.text)
+                except ValueError:
+                    result = {}
+                got = llm.valid_intros(result.get("intros") if isinstance(result, dict) else None, aliases)
+                intros.update({by_alias[a].id: t for a, t in got.items()})
+        return errors
 
     try:
         async with asyncio.timeout(svc.settings.llm_timeout_s):
@@ -182,19 +203,14 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     except TimeoutError:
         st.fallback_reason = "llm_timeout"
 
-    chosen_ids = {p.row.id for p in chosen}
-    if st.fallback_reason:
-        for p in chosen:  # 대체 결과의 소개는 템플릿(정본 4번) — 실패한 시도의 AI 소개는 쓰지 않는다
-            p.ai_intro = None
-        picks, _ = recommend.fallback_picks(cands, req.duration)
-        for row in picks:
-            if len(chosen) >= max(len(picks), 1) or row.id in chosen_ids:
-                continue
-            pick = Pick(row, recommend.stay_minutes(row, None), None)
-            chosen.append(pick)
-            chosen_ids.add(row.id)
-            emit(_place_event(pick))
-    return chosen
+    if chosen:  # 루트는 정해졌고 소개를 쓰다 끊긴 경우: 대체가 아니다(빠진 소개만 템플릿)
+        if st.fallback_reason:
+            st.retry_reason, st.fallback_reason = st.fallback_reason, None
+        for p in chosen:
+            p.ai_intro = intros.get(p.row.id)
+        return chosen, scores
+    decide(rank_scores(cands))  # 대체 결과의 소개는 템플릿(정본 4번)
+    return chosen, scores
 
 
 async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
@@ -236,7 +252,11 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
             raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이미 본 장소를 빼니 후보가 모자랍니다. 본 장소를 초기화하고 다시 추천받아 보세요")
         raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "테마를 하나 더 고르거나 덜 알려진 곳 비율을 낮춰 보세요")
     st.candidate_ids = [r.id for r in cands]
-    chosen = await _select(req, svc, st, cands, emit)
+    start = city.start_points[req.start_point]
+    stations = await asyncio.to_thread(svc.repo.stations, req.city)  # R5 전철 추정(DB 없거나 비면 fixture)
+    minutes = routing.minutes_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
+                                    stations)
+    chosen, scores = await _select(req, svc, st, cands, minutes, emit)
     st.picked_ids = [p.row.id for p in chosen]
 
     emit(StageEvent(name="routing"))
@@ -246,13 +266,10 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         if getattr(svc.walker, "real_calls", False):  # 가짜 Routes(A-1)는 구글 호출 수에 세지 않는다
             st.google_calls += n
 
-    stations = await asyncio.to_thread(svc.repo.stations, req.city)  # R5 전철 추정(DB 없거나 비면 fixture)
-    plan = await routing.plan(city.start_points[req.start_point], [(p.row, p.stay) for p in chosen],
-                              req.start_time, req.duration, svc.walker, walk_timeout_s=svc.settings.walk_timeout_s,
-                              on_walk_calls=walk_calls_out, stations=stations)
+    plan = await routing.plan(start, [(p.row, p.stay) for p in chosen], req.start_time, svc.walker,
+                              walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
+                              stations=stations)
     st.walk_failures = plan.walk_failures
-    for pid in plan.removed:
-        emit(PlaceRemovedEvent(id=pid, reason="time"))
     emit(RouteEvent(order=plan.order, legs=plan.legs, timeline=plan.timeline))
 
     emit(StageEvent(name="writing"))
@@ -260,9 +277,11 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     intros = [_intro(by_id[pid], req.note) for pid in plan.order]
     for i in intros:
         emit(i)
+    # scores: R2b 바꾸기가 같은 목적식으로 고르게 남긴다(우리 장소 id → 점수, 구글 값 아님)
     st.result = {"order": plan.order, "picks": [
         {"id": pid, "stay_min": by_id[pid].stay, "badges": _badges(by_id[pid].row),
-         "intro": i.model_dump(exclude={"type"})} for pid, i in zip(plan.order, intros)]}
+         "intro": i.model_dump(exclude={"type"})} for pid, i in zip(plan.order, intros)],
+        "scores": {pid: round(v, 2) for pid, v in scores.items()}}
     if req.lesser_known == "high":
         st.community_pick_ratio = sum(by_id[pid].row.is_community_pick for pid in plan.order) / len(plan.order)
 

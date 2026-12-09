@@ -381,17 +381,17 @@ def test_ai_intro_all_template_fails_aggregate(fake_runs):
                     if e.type == "intro" else e for e in r.events]
     report = eq.evaluate(dead, ctx.places, ctx.city, no_ai=False)
     assert report.ai_intro_ratio == 0 and report.aggregate["ai_intro"] and not report.passed
-    assert eq.evaluate(runs, ctx.places, ctx.city, no_ai=False).ai_intro_ratio == 1
+    # P1: 소개는 점수 상위 10곳만 받아 루트의 일부는 템플릿일 수 있다 → 1이 아니라 합격선 통과를 본다
+    assert not eq.evaluate(runs, ctx.places, ctx.city, no_ai=False).aggregate["ai_intro"]
 
 
-def test_window_after_midnight_is_caught(fake_runs):
+def test_route_not_matching_order_is_caught(fake_runs):
     ctx, runs = fake_runs
-    bad = copy_run(next(r for r in runs if r.req.start_time == "18:00"))
+    bad = copy_run(runs[0])
     route = next(e for e in bad.events if e.type == "route")
-    tl = list(route.timeline)
-    tl[-1] = tl[-1].model_copy(update={"arrive": "00:30", "depart": "01:10"})
-    bad.events = [route.model_copy(update={"timeline": tl}) if e is route else e for e in bad.events]
-    assert "window" in failing(eq.evaluate([bad], ctx.places, ctx.city, no_ai=False))[bad.case["name"]]
+    bad.events = [route.model_copy(update={"timeline": list(route.timeline)[::-1]}) if e is route else e
+                  for e in bad.events]
+    assert "route" in failing(eq.evaluate([bad], ctx.places, ctx.city, no_ai=False))[bad.case["name"]]
 
 
 def test_lesser_known_check_needs_high_and_low(fake_runs):

@@ -11,8 +11,8 @@ FIXTURE = Path(__file__).parent / "fixtures" / "llm" / "sample.json"
 ALL = [f"c{i:02d}" for i in range(1, 21)]
 
 
-def collect(chunks: list[str]) -> list[dict]:
-    parser = llm.PickStreamParser()
+def collect(chunks: list[str], key: str = "scores") -> list[dict]:
+    parser = llm.ItemStreamParser(key)
     out = []
     for c in chunks:
         out.extend(parser.feed(c))
@@ -21,91 +21,95 @@ def collect(chunks: list[str]) -> list[dict]:
 
 # --- 증분 파서 ---------------------------------------------------------------
 
-def test_parser_emits_each_pick_when_its_object_closes():
-    text = ('{"picks":[{"alias":"c03","stay_min":60,"intro":"a"},'
-            '{"alias":"c07","stay_min":40,"intro":"b"}],"spares":["c01","c02"]}')
-    parser = llm.PickStreamParser()
-    emitted_at = []
+def test_parser_emits_each_item_when_its_object_closes_and_marks_array_closed():
+    text = ('{"scores":[{"alias":"c03","score":7},{"alias":"c07","score":2}],'
+            '"intros":[{"alias":"c03","intro":"a"}]}')
+    parser = llm.ItemStreamParser("scores")
+    emitted_at, closed_at = [], None
     for i, ch in enumerate(text):  # 한 글자씩 흘려 넣는다
-        for pick in parser.feed(ch):
-            emitted_at.append((i, pick["alias"]))
+        for item in parser.feed(ch):
+            emitted_at.append((i, item["alias"]))
+        if parser.closed and closed_at is None:
+            closed_at = i
     first_close = text.index("}")
     second_close = text.index("}", first_close + 1)
     assert emitted_at == [(first_close, "c03"), (second_close, "c07")]
+    assert closed_at == text.index("]")  # 점수 배열이 닫히는 순간(소개를 기다리지 않음)
 
 
 def test_parser_ignores_braces_and_quotes_inside_strings():
-    text = ('{"picks":[{"alias":"c01","stay_min":30,"intro":"괄호 } { 와 \\"따옴표\\" ]"}],'
-            '"spares":["c02","c03"]}')
-    picks = collect([text[i:i + 3] for i in range(0, len(text), 3)])
-    assert [p["intro"] for p in picks] == ['괄호 } { 와 "따옴표" ]']
+    text = ('{"scores":[],"intros":[{"alias":"c01","intro":"괄호 } { 와 \\"따옴표\\" ]"}]}')
+    items = collect([text[i:i + 3] for i in range(0, len(text), 3)], key="intros")
+    assert [p["intro"] for p in items] == ['괄호 } { 와 "따옴표" ]']
 
 
-def test_parser_does_not_emit_spares_or_other_arrays():
-    text = '{"spares":["c01","c02"],"picks":[{"alias":"c05","stay_min":60,"intro":"x"}]}'
+def test_parser_does_not_emit_other_arrays():
+    text = '{"intros":[{"alias":"c01","intro":"x"}],"scores":[{"alias":"c05","score":3}]}'
     assert [p["alias"] for p in collect([text])] == ["c05"]
 
 
 def test_parser_keeps_full_text():
-    parser = llm.PickStreamParser()
-    parser.feed('{"picks":[')
+    parser = llm.ItemStreamParser()
+    parser.feed('{"scores":[')
+    assert not parser.closed
     parser.feed("]}")
-    assert parser.text == '{"picks":[]}'
+    assert parser.text == '{"scores":[]}' and parser.closed
 
 
 # --- 검증 ----------------------------------------------------------------------
 
-def result(aliases: list[str], spares=("c19", "c20")) -> dict:
-    return {"picks": [{"alias": a, "stay_min": 60, "intro": "소개"} for a in aliases],
-            "spares": list(spares)}
+def scores(aliases: list[str], value=5) -> list[dict]:
+    return [{"alias": a, "score": value} for a in aliases]
 
 
-def test_validate_accepts_full_with_five_to_seven():
-    for n in (5, 6, 7):
-        assert llm.validate_result(result(ALL[:n]), "full", ALL) == []
+def test_validate_scores_accepts_every_candidate_once():
+    assert llm.validate_scores(scores(ALL), ALL) == []
+    assert llm.validate_scores(scores(ALL[:12], value=0) + [], ALL[:12]) == []
 
 
-@pytest.mark.parametrize("n", [4, 8])
-def test_validate_rejects_full_count_out_of_range(n):
-    errors = llm.validate_result(result(ALL[:n]), "full", ALL)
-    assert any("picks" in e for e in errors)
+def test_validate_scores_rejects_missing_candidate():
+    errors = llm.validate_scores(scores(ALL[:19]), ALL)
+    assert any("빠짐" in e and "c20" in e for e in errors)
 
 
-@pytest.mark.parametrize("n,ok", [(2, False), (3, True), (4, True), (5, False)])
-def test_validate_half_count(n, ok):
-    assert (llm.validate_result(result(ALL[:n]), "half", ALL) == []) is ok
+@pytest.mark.parametrize("bad", [-1, 11, 5.5, "7", None, True])
+def test_validate_scores_rejects_out_of_range_or_non_integer(bad):
+    items = scores(ALL)
+    items[3]["score"] = bad
+    assert any("c04" in e for e in llm.validate_scores(items, ALL))
 
 
-def test_validate_rejects_alias_not_in_candidates():
+def test_validate_scores_rejects_alias_not_in_candidates_and_duplicates():
     candidates = ALL[:12]  # 후보가 12곳이면 c13~c20은 쓰지 않은 별칭
-    errors = llm.validate_result(result(ALL[:5], spares=("c06", "c13")), "full", candidates)
+    errors = llm.validate_scores(scores(candidates) + scores(["c13"]), candidates)
     assert any("c13" in e for e in errors)
+    errors = llm.validate_scores(scores(ALL) + scores(["c01"]), ALL)
+    assert any("중복" in e and "c01" in e for e in errors)
 
 
-def test_validate_rejects_duplicates_across_picks_and_spares():
-    errors = llm.validate_result(result(["c01", "c02", "c03", "c04", "c01"]), "full", ALL)
-    assert any("c01" in e for e in errors)
-    errors = llm.validate_result(result(ALL[:5], spares=("c05", "c06")), "full", ALL)
-    assert any("c05" in e for e in errors)
+def test_validate_scores_rejects_malformed_shape():
+    assert llm.validate_scores("x", ALL) != []
+    assert llm.validate_scores([{"score": 3}], ALL) != []
 
 
-def test_validate_rejects_wrong_spare_count():
-    errors = llm.validate_result(result(ALL[:5], spares=("c19",)), "full", ALL)
-    assert any("spares" in e for e in errors)
-
-
-def test_validate_rejects_malformed_shape():
-    assert llm.validate_result({"picks": "x"}, "full", ALL) != []
+def test_valid_intros_keeps_first_valid_up_to_limit():
+    items = [{"alias": "c01", "intro": "a"}, {"alias": "c01", "intro": "b"}, {"alias": "c99", "intro": "x"},
+             {"alias": "c02", "intro": 3}, "junk"] + [{"alias": a, "intro": a} for a in ALL[2:]]
+    got = llm.valid_intros(items, ALL)
+    assert got["c01"] == "a" and "c02" not in got and "c99" not in got
+    assert len(got) == llm.INTRO_COUNT
+    assert llm.valid_intros(None, ALL) == {}
 
 
 # --- 출력 형식 -----------------------------------------------------------------
 
-def test_schema_uses_fixed_alias_enum():
+def test_schema_uses_fixed_alias_enum_and_scores_first():
     schema = llm.output_schema()
-    pick = schema["properties"]["picks"]["items"]
-    assert pick["properties"]["alias"]["enum"] == ALL
-    assert schema["properties"]["spares"]["items"]["enum"] == ALL
-    assert schema["additionalProperties"] is False and pick["additionalProperties"] is False
+    score = schema["properties"]["scores"]["items"]
+    intro = schema["properties"]["intros"]["items"]
+    assert score["properties"]["alias"]["enum"] == ALL and intro["properties"]["alias"]["enum"] == ALL
+    assert schema["required"] == ["scores", "intros"]  # 점수를 먼저 써야 루트가 빨리 나온다
+    assert schema["additionalProperties"] is False and score["additionalProperties"] is False
 
 
 def test_user_prompt_contains_candidates_and_conditions():
@@ -115,7 +119,7 @@ def test_user_prompt_contains_candidates_and_conditions():
                            lesser_known=True, excerpt="골목 카페")]
     text = llm.build_user_prompt(cands, req)
     assert "c01" in text and "나카자키초" in text and "골목 카페" in text
-    assert "couple" in text and "3~4" in text
+    assert "couple" in text and "start_time" not in text  # 시각은 루트에 쓰지 않는다(D-071 ⑩)
 
 
 def test_excerpt_longer_than_300_chars_is_rejected():
@@ -131,17 +135,17 @@ def test_fake_llm_replays_fixture_through_parser():
     recorded = json.loads(FIXTURE.read_text(encoding="utf-8"))
 
     async def run():
-        parser = llm.PickStreamParser()
-        picks = []
+        parser = llm.ItemStreamParser("scores")
+        items = []
         async for chunk in fake.stream(llm.MODELS["haiku"], "sys", "user"):
-            picks.extend(parser.feed(chunk))
-        return parser, picks
+            items.extend(parser.feed(chunk))
+        return parser, items
 
-    parser, picks = asyncio.run(run())
-    assert parser.text == "".join(recorded["chunks"])
-    assert len(picks) == len(json.loads(parser.text)["picks"])
+    parser, items = asyncio.run(run())
+    assert parser.text == "".join(recorded["chunks"]) and parser.closed
     assert fake.last_usage == recorded["usage"]
-    assert llm.validate_result(json.loads(parser.text), "full", ALL) == []
+    assert llm.validate_scores(items, ALL) == []
+    assert len(llm.valid_intros(json.loads(parser.text)["intros"], ALL)) == llm.INTRO_COUNT
 
 
 def test_fake_llm_cycles_through_fixtures():
@@ -175,9 +179,12 @@ def test_prompt_fake_llm_answers_validly_from_prompt(duration):
 
     text = asyncio.run(run())
     result = json.loads(text)
-    assert llm.validate_result(result, duration, llm.ALIASES[:13]) == []
+    assert llm.validate_scores(result["scores"], llm.ALIASES[:13]) == []
+    intros = llm.valid_intros(result["intros"], llm.ALIASES[:13])
+    top = sorted(result["scores"], key=lambda x: -x["score"])[:llm.INTRO_COUNT]
+    assert set(intros) == {x["alias"] for x in top}  # 소개는 점수 상위 곳
     assert text == asyncio.run(run())  # 같은 프롬프트면 같은 답
-    assert not any(ch.isdigit() for p in result["picks"] for ch in p["intro"])
+    assert not any(ch.isdigit() for t in intros.values() for ch in t)
 
 
 def test_get_llm_rejects_unknown_mode(monkeypatch):
@@ -231,7 +238,7 @@ def test_anthropic_llm_sends_structured_output_and_model_settings(key):
     def handler(request):
         sent.update(json.loads(request.content))
         return httpx2.Response(200, headers={"content-type": "text/event-stream"},
-                               content=sse_body(['{"picks":[', '{"alias":"c01"}', "]}"]))
+                               content=sse_body(['{"scores":[', '{"alias":"c01"}', "]}"]))
 
     client = anthropic.AsyncAnthropic(
         api_key="test-not-a-key",
@@ -242,7 +249,7 @@ def test_anthropic_llm_sends_structured_output_and_model_settings(key):
     async def run():
         return "".join([c async for c in live.stream(cfg, "sys", "user")])
 
-    assert asyncio.run(run()) == '{"picks":[{"alias":"c01"}]}'
+    assert asyncio.run(run()) == '{"scores":[{"alias":"c01"}]}'
     assert sent["model"] == cfg.model_id and sent["stream"] is True
     assert sent["output_config"]["effort"] == "low"
     assert sent["output_config"]["format"] == {"type": "json_schema", "schema": llm.output_schema()}
@@ -267,7 +274,7 @@ def test_anthropic_llm_keeps_partial_usage_when_cut_off():
 
     def handler(request):
         return httpx2.Response(200, headers={"content-type": "text/event-stream"},
-                               content=sse_body(['{"picks":[', '{"alias":"c01"}', "]}"]))
+                               content=sse_body(['{"scores":[', '{"alias":"c01"}', "]}"]))
 
     client = anthropic.AsyncAnthropic(
         api_key="test-not-a-key",

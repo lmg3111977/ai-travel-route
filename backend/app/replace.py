@@ -1,17 +1,18 @@
 """R2b POST /api/routes/replace: 루트의 한 장소를 그 rec의 후보 중 같은 테마·안 쓴 곳으로 바꾼다.
 
 - 후보: rec_log.candidate_ids ∩ 같은 필터(정본 1번: 휴무·예산·거리, 이미 본 장소 제외) ∩ 바꿀 장소와 같은 테마,
-  지금 루트(kept_ids)·exclude_ids에 없는 곳. seed 무작위 순서로 하나씩 본다.
-- 시간창에 빼는 곳 없이 들어가는 첫 후보(추정 이동시간, routing.fits) → 순서·구간·타임라인 다시 계산(routing.plan).
+  지금 루트(kept_ids)·exclude_ids에 없는 곳.
+- P1: 남은 곳 + 후보 하나의 묶음마다 추천과 같은 목적식(search, rec 결과에 남긴 점수와 추정 이동시간)으로
+  가장 좋은 후보와 순서를 고른다(같으면 rec 후보 순서가 앞인 곳). 점수가 없는 옛 rec은 모두 기본 점수 → 이동이 적은 곳.
+  → 구간·타임라인 다시 계산(routing.plan).
   영업 확인은 하지 않는다(D-068: 구글 Places 호출 0, 폐업 신고 장소만 매일 작업이 확인).
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿). 체류 시간은 rec 결과의 값, 없으면 기본값.
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
 import asyncio
-import random
 from datetime import date
 
-from app import recommend, routing
+from app import recommend, routing, search
 from app.contract import ReplaceRequest, ReplaceResponse, RouteEvent, RouteRequest
 from app.pipeline import Pick, Services, _intro, _place_event
 
@@ -46,6 +47,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     stations = await asyncio.to_thread(svc.repo.stations, cond.city)
 
     stays = {p["id"]: p["stay_min"] for p in (rec.get("result") or {}).get("picks", [])}
+    scores = (rec.get("result") or {}).get("scores") or {}
 
     def stop(row):
         return row, stays.get(row.id) or recommend.stay_minutes(row, None)
@@ -54,22 +56,31 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     blocked = set(req.kept_ids) | set(req.exclude_ids)
     pool = [r for r in recommend.filter_places(list(rows.values()), cond, city)
             if r.id in candidate_ids and r.theme == theme and r.id not in blocked]
-    random.Random(random.SystemRandom().randrange(2**31)).shuffle(pool)
+    if not pool:
+        raise NoCandidate(theme)
+    rank = {pid: n for n, pid in enumerate(rec["candidate_ids"])}
+    pool.sort(key=lambda r: rank[r.id])
 
     start = city.start_points[cond.start_point]
-    kept = [stop(rows[i]) for i in req.kept_ids if i != req.replace_id]
-    chosen = next((stop(r) for r in pool if routing.fits(start, [*kept, stop(r)], cond.duration, stations)), None)
-    if chosen is None:
-        raise NoCandidate(theme)
+    kept = [rows[i] for i in req.kept_ids if i != req.replace_id]
+    minutes = routing.minutes_table({"start": (start["lat"], start["lng"])}
+                                    | {r.id: (r.lat, r.lng) for r in [*kept, *pool]}, stations)
+    table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in [*kept, *pool]}
+    best = None
+    for r in pool:
+        ids = [*(k.id for k in kept), r.id]
+        value, order = search.best_route(ids, table, minutes, k_range=(len(ids), len(ids)))
+        if best is None or value > best[0] + 1e-9:
+            best = (value, order, r)
+    _, order, chosen_row = best
 
     def walk_calls_out(n: int) -> None:
         if getattr(svc.walker, "real_calls", False):
             usage["routes"] = n
 
-    stops = [*kept, chosen]
-    plan = await routing.plan(start, stops, cond.start_time, cond.duration, svc.walker,
+    plan = await routing.plan(start, [stop(rows[pid]) for pid in order], cond.start_time, svc.walker,
                               walk_timeout_s=svc.settings.walk_timeout_s, on_walk_calls=walk_calls_out,
                               stations=stations)
-    pick = Pick(chosen[0], chosen[1], None)
+    pick = Pick(*stop(chosen_row), None)
     return ReplaceResponse(rec_id=rec["id"], replaced_id=req.replace_id, place=_place_event(pick), intro=_intro(pick),
                            route=RouteEvent(order=plan.order, legs=plan.legs, timeline=plan.timeline))

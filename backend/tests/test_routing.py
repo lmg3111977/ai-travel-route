@@ -1,8 +1,6 @@
-"""정본 6·7번(S4): 전수 탐색 순서, 1.2km 기준 도보(구글 Routes)/전철 추정 분기, 도보 실패 시 직선 대체, 타임라인."""
+"""정본 6·7번(S4): 받은 순서 그대로의 구간(순서는 search, P1), 1.2km 기준 도보(구글 Routes)/전철 추정 분기, 도보 실패 시 직선 대체, 타임라인."""
 import asyncio
-import itertools
 import math
-import random
 
 import pytest
 
@@ -44,36 +42,16 @@ class CountingWalker:
                                   polyline=routing.encode_polyline([a, b]))
 
 
-def plan(stops, start_time="10:00", duration="full", walker=None, **kw):
-    return asyncio.run(routing.plan(START, stops, start_time, duration, walker or CountingWalker(), **kw))
+def plan(stops, start_time="10:00", walker=None, **kw):
+    return asyncio.run(routing.plan(START, stops, start_time, walker or CountingWalker(), **kw))
 
 
-def test_order_minimizes_travel_from_start():
+def test_plan_keeps_given_visit_order():
+    """P1: 순서는 search.best_route가 정하고 plan은 받은 순서대로 구간을 만든다(다시 정렬하지 않음)."""
     p = plan([place("far", 900), place("near", 300), place("mid", 600)])
-    assert p.order == ["near", "mid", "far"]
-    assert p.legs[0].from_ == "start" and p.legs[0].to == "near"
+    assert p.order == ["far", "near", "mid"]
+    assert p.legs[0].from_ == "start" and p.legs[0].to == "far"
     assert [leg.to for leg in p.legs] == p.order
-
-
-def test_fits_compares_estimated_travel_plus_stay_with_window():
-    near = [place("a", 300, 60), place("b", 600, 60)]
-    assert routing.fits(START, near, "half")
-    assert not routing.fits(START, [place("a", 300, 200), place("b", 600, 60)], "half")  # 체류만 260분 > 240
-    assert routing.fits(START, [place("a", 300, 200), place("b", 600, 60)], "full")
-
-
-def test_exhaustive_search_matches_brute_force_minimum():
-    rng = random.Random(7)
-    stops = [place(f"p{i}", rng.uniform(-3000, 3000), 30, rng.uniform(-3000, 3000)) for i in range(6)]
-    p = plan(stops)
-    pts = {"start": (START["lat"], START["lng"])} | {r.id: (r.lat, r.lng) for r, _ in stops}
-
-    def total(order):
-        seq = ["start", *order]
-        return sum(routing.estimate_minutes(distance_m(pts[a], pts[b])) for a, b in zip(seq, seq[1:]))
-
-    best = min(total(o) for o in itertools.permutations([r.id for r, _ in stops]))
-    assert total(p.order) == best
 
 
 def test_walk_leg_up_to_1200m_uses_google_polyline():
@@ -128,20 +106,14 @@ def test_default_cap_fits_daily_quota():
 
 
 def test_timeline_uses_google_walk_minutes_and_stay():
-    p = plan([place("a", 1000, stay=30)], start_time="10:00", duration="half", walker=CountingWalker(minutes=12))
+    p = plan([place("a", 1000, stay=30)], start_time="10:00", walker=CountingWalker(minutes=12))
     assert p.timeline[0].arrive == "10:12" and p.timeline[0].depart == "10:42"
 
 
-def test_overflow_removes_shortest_stay_first():
-    stops = [place("a", 400, stay=120), place("b", 800, stay=45), place("c", 1200, stay=90)]
-    p = plan(stops, duration="half")  # 4시간 = 240분
-    assert p.removed == ["b"]
-    assert sorted(p.order) == ["a", "c"]
-
-
-def test_never_removes_last_place():
-    p = plan([place("a", 400, stay=300)], duration="half")
-    assert p.order == ["a"] and p.removed == []
+def test_long_stays_are_never_removed():
+    """D-071 ⑩: 시간창으로 장소를 빼지 않는다 — 체류 합이 길어도 받은 곳 전부."""
+    p = plan([place("a", 400, stay=300), place("b", 800, stay=300)])
+    assert p.order == ["a", "b"] and len(p.timeline) == 2
 
 
 @pytest.mark.parametrize("pts", [[(34.0, 135.0), (34.00001, 135.00002)],
@@ -224,12 +196,12 @@ def test_walk_legs_ignore_stations():
     assert p.legs[0].mode == "walk" and len(walker.calls) == 1
 
 
-def test_order_and_fits_use_station_estimate():
-    # 역 경유가 옛 식보다 훨씬 길면(역이 멀어 도보가 길다) 시간창 판단도 그걸 따른다
-    stops = [place("a", 6000, stay=200)]
+def test_minutes_table_uses_station_estimate():
+    # 탐색(search)에 넘기는 이동시간 표도 역 경유 추정을 따른다(역이 멀면 옛 식보다 길다)
+    a = place("a", 6000)[0]
+    pts = {"start": (START["lat"], START["lng"]), "a": (a.lat, a.lng)}
     sts = [station("s0", -900), station("s1", 6900)]
-    old = routing.estimate_minutes(6000)
     new = via(1800, 7800, routing.UNKNOWN_TRANSFER_MIN)
-    assert new > old and old + 200 <= 240 < new + 200
-    assert routing.fits(START, stops, "half")
-    assert not routing.fits(START, stops, "half", stations=sts)
+    assert new > routing.estimate_minutes(6000)
+    assert routing.minutes_table(pts, [])[("start", "a")] == routing.estimate_minutes(6000)
+    assert routing.minutes_table(pts, sts)[("start", "a")] == new

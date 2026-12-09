@@ -111,12 +111,12 @@ def test_candidates_theme_slots_follow_canon_split(level):
 
 
 @pytest.mark.parametrize("level, lo, hi", [("low", 0, 2), ("mid", 2, 4), ("high", 3, 6)])
-def test_fallback_front_follows_lesser_known_quota(level, lo, hi):
+def test_allocation_front_follows_lesser_known_quota(level, lo, hi):
+    """대체(P1)는 후보 순서로 점수를 매기므로 앞쪽 6곳에도 덜 알려진 곳 비율이 고르게 섞여야 한다."""
     pool = _rich_pool()
     for seed in range(50):
         cands = recommend.select_candidates(pool, req(lesser_known=level), random.Random(seed))
-        picks, _ = recommend.fallback_picks(cands, "full")
-        assert lo <= sum(r.lesser_known for r in picks) <= hi
+        assert lo <= sum(r.lesser_known for r in cands[:6]) <= hi
 
 
 def test_candidates_same_seed_same_result_different_seed_differs():
@@ -136,16 +136,6 @@ def test_candidates_short_pool_returns_all_and_under_twelve_raises():
 
 
 # --- 4번 대체·소개, 8번 체류 기본값 ---
-
-def test_fallback_takes_top_of_allocation_order():
-    pool = recommend.filter_places(ROWS, req(), CITY)
-    cands = recommend.select_candidates(pool, req(), random.Random(1))
-    picks, spares = recommend.fallback_picks(cands, "full")
-    assert picks == cands[:recommend.FALLBACK_COUNT["full"]]
-    assert spares == cands[len(picks):len(picks) + 2]
-    picks, _ = recommend.fallback_picks(cands, "half")
-    assert len(picks) == recommend.FALLBACK_COUNT["half"]
-
 
 def test_template_intro_has_theme_and_area_and_no_facts():
     row = next(r for r in ROWS if r.id == "pl_fx_04")

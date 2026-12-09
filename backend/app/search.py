@@ -10,6 +10,7 @@ from collections.abc import Sequence
 
 ALPHA = 0.5   # [조정] 적합도 비중 — P1 평가로 정함(D-071 ⑥ 균형으로 시작)
 LAMBDA = 0.1  # [조정] 이동 1분 = 0.1점(10분 = 점수 1) — 같은 이유
+DEFAULT_SCORE = 5.0  # 점수가 없는 곳(옛 rec의 바꾸기)
 TOP_N = 14    # [조정] 축소 목록 크기. 로컬 측정(후보 20·하루 5~7곳, 2026-12-09): 12곳 p95 67ms · 14곳 168ms · 16곳 581ms → 14
 
 Minutes = dict[tuple[str, str], float]

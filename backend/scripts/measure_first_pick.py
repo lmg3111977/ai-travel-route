@@ -1,4 +1,4 @@
-"""S1b 측정: Claude가 별칭(c01~c20)으로 몇 초 만에 첫 장소를 고르는지 모델별로 잰다.
+"""S1b 측정: Claude 응답에서 첫 장소가 몇 초 만에 정해지는지 모델별로 잰다(P1부터 = 후보 점수 배열이 닫히는 때).
 
   가짜(네트워크 없음): python scripts/measure_first_pick.py --fake
   실제(유료, 민규 승인 후): python scripts/measure_first_pick.py --live --runs 5   → 3모델 × 5회 = 15회 호출
@@ -76,7 +76,8 @@ class RunResult:
 
 
 async def run_once(client, cfg: llm.ModelConfig, run: int, req: RouteRequest) -> RunResult:
-    parser = llm.PickStreamParser()
+    parser = llm.ItemStreamParser("scores")  # P1: 점수 배열이 닫히는 순간 루트·첫 장소가 정해진다
+    items: list[dict] = []
     chunks: list[str] = []
     first_pick_s = None
     user = llm.build_user_prompt(FAKE_CANDIDATES, req)
@@ -84,7 +85,8 @@ async def run_once(client, cfg: llm.ModelConfig, run: int, req: RouteRequest) ->
     try:
         async for chunk in client.stream(cfg, llm.SYSTEM_PROMPT, user):
             chunks.append(chunk)
-            if parser.feed(chunk) and first_pick_s is None:
+            items += parser.feed(chunk)
+            if parser.closed and first_pick_s is None:
                 first_pick_s = time.perf_counter() - start
     except anthropic.APIError as e:  # API 오류는 이 회차만 무효로 적고 계속한다. 코드 버그는 잡지 않는다
         return RunResult(run, first_pick_s, time.perf_counter() - start, False,
@@ -92,8 +94,8 @@ async def run_once(client, cfg: llm.ModelConfig, run: int, req: RouteRequest) ->
     total_s = time.perf_counter() - start
     usage, stop = client.last_usage, client.last_stop_reason
     try:
-        errors = llm.validate_result(json.loads(parser.text), req.duration,
-                                     [c.alias for c in FAKE_CANDIDATES])
+        json.loads(parser.text)
+        errors = llm.validate_scores(items, [c.alias for c in FAKE_CANDIDATES])
     except json.JSONDecodeError:
         errors = [f"JSON 아님(stop_reason={stop})"]
     if stop not in ("end_turn", None):

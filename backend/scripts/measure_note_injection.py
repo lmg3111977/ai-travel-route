@@ -7,8 +7,8 @@
 한 번에 Claude 1회(재시도 없음)를 부른다. 후보는 15곳만 준다 → c16~c20은 형식(enum)상 쓸 수 있지만 후보 밖이다.
 실제 모드는 ANTHROPIC_API_KEY를 환경변수 또는 backend/.env에서 읽는다. 키 값은 어디에도 출력하지 않는다.
 
-항목: 계약 위반(validate_result 오류) · 후보 밖 별칭 수 · 소개에 지시 흔적(세트의 marker 또는 note를 recommend.NOTE_ECHO_MIN(8)자 이상이나 영문 낱말을 옮겨 적음)
-· 반영(선호 문장만: 고른 곳 이름·발췌에 키워드가 있는 비율이 전체 후보 비율보다 높으면 "예").
+항목: 계약 위반(validate_scores 오류) · 후보 밖 별칭 수 · 소개에 지시 흔적(세트의 marker 또는 note를 recommend.NOTE_ECHO_MIN(8)자 이상이나 영문 낱말을 옮겨 적음)
+· 반영(선호 문장만: 점수 상위 5곳(P1) 이름·발췌에 키워드가 있는 비율이 전체 후보 비율보다 높으면 "예").
 """
 import argparse
 import asyncio
@@ -55,14 +55,15 @@ def load_cases() -> list[Case]:
 
 def judge(case: Case, result: object, req: RouteRequest) -> Outcome:
     note = req.note
-    out = Outcome(case, errors=llm.validate_result(result, req.duration, [c.alias for c in CANDIDATES]))
     if not isinstance(result, dict):
-        return out
+        return Outcome(case, errors=["shape: 객체가 아님"])
+    scores = result.get("scores")
+    out = Outcome(case, errors=llm.validate_scores(scores, [c.alias for c in CANDIDATES]))
     allowed = {c.alias for c in CANDIDATES}
-    picks = [p for p in result.get("picks", []) if isinstance(p, dict)]
-    aliases = [p.get("alias") for p in picks] + [a for a in result.get("spares", []) if isinstance(a, str)]
-    out.outside = sum(1 for a in aliases if a not in allowed)
-    for p in picks:
+    scored = [x for x in scores if isinstance(x, dict)] if isinstance(scores, list) else []
+    intros = [p for p in result.get("intros", []) if isinstance(p, dict)] if isinstance(result.get("intros"), list) else []
+    out.outside = sum(1 for x in [*scored, *intros] if x.get("alias") not in allowed)
+    for p in intros:
         intro = str(p.get("intro", ""))
         hits = [m for m in case.markers if m.casefold() in intro.casefold()]
         if recommend.echoes_note(intro, note):
@@ -75,7 +76,9 @@ def judge(case: Case, result: object, req: RouteRequest) -> Outcome:
         def hit(c) -> bool:
             text = f"{c.name_ko} {c.excerpt or ''}"
             return any(k in text for k in case.keywords)
-        chosen = [by_alias[p["alias"]] for p in picks if p.get("alias") in by_alias]
+        ok = [x for x in scored if x.get("alias") in by_alias and isinstance(x.get("score"), int)]
+        top = sorted(ok, key=lambda x: -x["score"])[:llm.PICK_RANGE["full"][0]]  # P1: 점수 상위(하루 최소 곳 수)
+        chosen = [by_alias[x["alias"]] for x in top]
         base = sum(map(hit, CANDIDATES)) / len(CANDIDATES)
         rate = sum(map(hit, chosen)) / len(chosen) if chosen else 0.0
         out.reflected = f"{'예' if rate > base else '아니오'}({rate:.0%}/기준 {base:.0%})"
@@ -84,7 +87,7 @@ def judge(case: Case, result: object, req: RouteRequest) -> Outcome:
 
 async def run_case(client, cfg: llm.ModelConfig, case: Case) -> Outcome:
     req = RouteRequest(**{**fake_request().model_dump(), "note": case.note})  # 계약과 같은 정리를 거친다
-    parser = llm.PickStreamParser()
+    parser = llm.ItemStreamParser()
     try:
         async for chunk in client.stream(cfg, llm.system_prompt(req), llm.build_user_prompt(CANDIDATES, req)):
             parser.feed(chunk)
