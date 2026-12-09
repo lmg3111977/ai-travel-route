@@ -15,3 +15,4 @@ export * from "./design-tokens";
 export * from "./legal";
 export * from "./feedback";
 export * from "./cf-analytics";
+export * from "./coverage-regions";
