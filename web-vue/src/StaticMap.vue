@@ -149,8 +149,8 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
              @focus="onPinFocus" @click="emit('pick', p.id)" @keydown.enter.prevent="emit('pick', p.id)" @keydown.space.prevent="emit('pick', p.id)">
             <circle class="pin-hit" :cx="p.x" :cy="p.y" :r="22 * u" fill="transparent" />
             <circle class="pin-ring" :cx="p.x" :cy="p.y" :r="17 * u" fill="none" :stroke="color.ink" :stroke-width="3 * u" />
-            <circle :cx="p.x" :cy="p.y" :r="(picked(p.id) ? 15 : 12) * u" :fill="picked(p.id) ? WALK_COLOR : color.bg" :stroke="WALK_COLOR" :stroke-width="3 * u" />
-            <text :x="p.x" :y="p.y" :font-size="(picked(p.id) ? 15 : 13) * u" :fill="picked(p.id) ? color.onDark : WALK_COLOR"
+            <circle :cx="p.x" :cy="p.y" :r="(picked(p.id) ? 13 : 12) * u" :fill="color.bg" :stroke="picked(p.id) ? color.pick : WALK_COLOR" :stroke-width="3 * u" />
+            <text :x="p.x" :y="p.y" :font-size="13 * u" :fill="WALK_COLOR"
                   font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
           </g>
         </template>
