@@ -753,3 +753,27 @@ def test_rec_log_keeps_no_must_visit_ids():
     run(req(must_visit=["pl_fx_01", "pl_fx_12"]), services(repo=repo))
     rec = repo.rec_logs[-1]
     assert "must_visit" not in rec["conditions"] and "pl_fx_12" not in json.dumps(rec["meta"])
+
+
+# --- 같은 테마 연속 완화(route_for) ---
+
+def test_route_for_spreads_same_theme_without_changing_place_count():
+    """카페 a·b, 맛집 c·d: 가장 짧은 순서(a b c d)는 같은 테마가 두 번 붙고, 섞은 순서(a c b d)는 이동이 0.6분 더 든다.
+    route_for는 장소 수(4곳)를 그대로 두고 섞은 순서를 고른다(벌점 2회 × 이동 1분 상당 > 0.6분)."""
+    from dataclasses import replace as dc_replace
+
+    from app import search
+    base = FixtureRepository(FIXTURE).places("osaka")[0]
+    rows = [dc_replace(base, id=i, name_ko=i, theme=t) for i, t in zip("abcd", ["cafe", "cafe", "food", "food"])]
+    near = {("start", "a"): 1, ("a", "b"): 1, ("b", "c"): 1, ("c", "d"): 1, ("a", "c"): 1.2, ("c", "b"): 1.2,
+            ("b", "d"): 1.2}
+    choices = {(x, y): routing.LegChoice("walk", 2, near.get((x, y), 3.0))
+               for x in ["start", *"abcd"] for y in "abcd" if x != y}
+    table = {r.id: {r.theme: 8.0} for r in rows}
+    _, plain = search.best_route(list("abcd"), table, routing.cost_table(choices), k_range=(4, 4))
+    got = pipeline.route_for(rows, dict.fromkeys("abcd", 8.0), choices, (4, 4))
+    assert plain == list("abcd") and search.same_theme_pairs(plain, table) == 2
+    assert got.order == list("acbd") and search.same_theme_pairs(got.order, table) == 0
+    # 테마가 하나뿐이면 벌점을 쓰지 않는다
+    one = [dc_replace(r, theme="cafe") for r in rows]
+    assert pipeline.route_for(one, dict.fromkeys("abcd", 8.0), choices, (4, 4)).order == list("abcd")

@@ -134,3 +134,55 @@ def test_must_ids_are_always_in_the_set_and_match_brute_force(seed):
                for k in (3, 4) for combo in itertools.combinations(ids, k) if set(must) <= set(combo)
                for perm in itertools.permutations(combo))
     assert value == pytest.approx(want[0])
+
+
+# --- 같은 테마 연속 벌점(same_theme_penalty) ---
+
+def brute_pen(ids, scores, minutes, lo, hi, alpha, lam, pen):
+    best = None
+    for k in range(lo, hi + 1):
+        for combo in itertools.combinations(ids, k):
+            for perm in itertools.permutations(combo):
+                v = search.objective(perm, scores, minutes, alpha, lam, same_theme_penalty=pen)
+                if best is None or v > best[0] + 1e-9:
+                    best = (v, list(perm))
+    return best
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_same_theme_penalty_matches_brute_force(seed):
+    rng = random.Random(seed)
+    ids = [f"p{i}" for i in range(7)]
+    themes = ["sight", "food", "cafe"]
+    # 단일 루트처럼 장소마다 테마 하나(점수), 일부는 여러 테마(주 테마 = 가장 높은 점수)
+    scores = {i: ({rng.choice(themes): rng.randint(0, 10)} if n % 3 else
+                  {t: rng.randint(0, 10) for t in themes}) for n, i in enumerate(ids)}
+    pts = {"start": (0, 0)} | {i: (rng.random(), rng.random()) for i in ids}
+    m = {(a, b): round(60 * ((pts[a][0] - pts[b][0]) ** 2 + (pts[a][1] - pts[b][1]) ** 2) ** 0.5) + 3
+         for a in pts for b in pts if a != b}
+    lo, hi = (3, 4) if seed % 2 else (4, 5)
+    pen = (0.4, 1.5, 3.0)[seed % 3]
+    got = search.best_route(ids, scores, m, k_range=(lo, hi), alpha=0.5, lam=0.2, top_n=7, same_theme_penalty=pen)
+    want = brute_pen(ids, scores, m, lo, hi, 0.5, 0.2, pen)
+    assert got[0] == pytest.approx(want[0])
+    assert search.objective(got[1], scores, m, 0.5, 0.2, same_theme_penalty=pen) == pytest.approx(got[0])
+
+
+def test_zero_penalty_keeps_previous_result_exactly():
+    rng = random.Random(3)
+    ids = [f"p{i}" for i in range(8)]
+    scores = {i: {rng.choice(["sight", "food"]): rng.randint(0, 10)} for i in ids}
+    m = {(a, b): rng.randint(3, 30) for a in ["start", *ids] for b in ids if a != b}
+    assert search.best_route(ids, scores, m, k_range=(5, 7)) == \
+        search.best_route(ids, scores, m, k_range=(5, 7), same_theme_penalty=0.0)
+
+
+def test_penalty_splits_same_theme_run_on_a_line():
+    """출발 → a(카페) → b(카페) → c(맛집)이 한 줄이면 벌점 없이는 a·b가 붙고, 벌점이 크면 카페 사이에 맛집을 둔다."""
+    x = {"start": 0, "a": 1, "b": 2, "c": 3}
+    m = {(p, q): 5 * abs(x[p] - x[q]) for p in x for q in x if p != q}
+    scores = {"a": {"cafe": 8}, "b": {"cafe": 8}, "c": {"food": 8}}
+    _, plain = search.best_route(list("abc"), scores, m, k_range=(3, 3), lam=0.1)
+    _, spread = search.best_route(list("abc"), scores, m, k_range=(3, 3), lam=0.1, same_theme_penalty=2.0)
+    assert plain == ["a", "b", "c"] and search.same_theme_pairs(plain, scores) == 1
+    assert search.same_theme_pairs(spread, scores) == 0

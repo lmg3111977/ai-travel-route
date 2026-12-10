@@ -506,3 +506,90 @@ def test_replace_follows_sentence_range_and_less_walking(client_svc):
         new = {**rec, "result": {**rec["result"], "order": r.json()["route"]["order"]}}
         assert walk_over_cap(svc.repo, new) == []
         assert all(lg["minutes"] <= limits["leg_cap"] or lg["estimated"] is False for lg in r.json()["route"]["legs"])
+
+
+# --- 극한 점검(일반인 구어체) 결함 수정 ---------------------------------------------
+
+@pytest.mark.parametrize("note", ["힙한 동네 가고 싶어요", "조용한 동네 카페"])
+def test_adjective_han_dongne_is_not_near(note):
+    assert note_parser.parse(note).range_hint is None
+
+
+def test_one_neighborhood_still_reads_near():
+    assert note_parser.parse("한 동네에서만 놀래요").range_hint == "near"
+    assert note_parser.parse("한동네만 돌래요").range_hint == "near"
+
+
+def test_must_visit_keeps_sentence_order_when_cut():
+    note = "도톤보리 필수, 오사카성 필수, 쿠로몬시장 필수, 존재하지않는비밀카페 꼭 가고 싶어요"
+    assert note_parser.parse(note).must_visit_names == ("도톤보리", "오사카성", "쿠로몬시장")
+
+
+@pytest.mark.parametrize("note,names", [
+    ("츠텐카쿠 꼭들리고 싶어요", ("츠텐카쿠",)), ("오사카 처음이라 꼭 가볼만한 곳 알려줘", ()),
+    ("맛집골목 꼭 가고 싶어", ()), ("골목 꼭 가보고 싶어요", ()),
+    ("하루카스 전망대 꼭 가고 싶어", ("전망대",)), ("구로몬시장 꼭 들르고 싶어", ("구로몬시장",))])
+def test_must_visit_colloquial_and_generic_words(note, names):
+    assert note_parser.parse(note).must_visit_names == names
+
+
+@pytest.mark.parametrize("note,area,areas", [
+    ("난바 말고 텐노지 쪽에서 놀래요", "tennoji", ("namba", "tennoji")),
+    ("도톤보리는 사람 넘 많아서 패스, 신세카이 갈래", "shinsekai", ("dotonbori", "shinsekai")),
+    ("오사카성은 지난번에 가서 빼고, 나카자키초 카페 가고 싶어요", "nakazakicho", ("osaka_castle", "nakazakicho")),
+    ("우메다는 안 가고 호리에 위주로", "horie", ("umeda", "horie")),
+    ("난바 제외하고 덴노지", "tennoji", ("namba", "tennoji"))])
+def test_negated_place_is_not_used_as_role(note, area, areas):
+    h = note_parser.parse(note)
+    assert h.area_hint == area and h.start_hint is None and h.lodging_hint is None
+    assert h.areas == areas  # 지명 목록에는 남겨 near를 보수적으로(컨트롤) 판단
+
+
+@pytest.mark.parametrize("note,lodging", [
+    ("난바 숙소인데 시끄러운 곳 싫어요", "namba"), ("우메다 근처에서 놀건데 비싼 곳은 싫어요", None)])
+def test_negation_later_in_sentence_does_not_drop_place(note, lodging):
+    h = note_parser.parse(note)
+    assert h.lodging_hint == lodging and (h.area_hint or h.lodging_hint)
+
+
+@pytest.mark.parametrize("note,code", [
+    ("에어비앤비가 신사이바시쪽인데", "shinsaibashi"), ("난바역앞 비지니스호텔 잡음", "namba"),
+    ("namba hotel 묵어요", "namba"), ("료칸은 텐노지", "tennoji"), ("우메다 호스텔에서 자요", "umeda"),
+    ("airbnb가 호리에", "horie"), ("신세카이 민박", "shinsekai")])
+def test_colloquial_lodging(note, code):
+    assert note_parser.parse(note).lodging_hint == code
+
+
+def test_arrival_starts_route():
+    h = note_parser.parse("신오사카역 도착하자마자 시작!")
+    assert h.start_hint == "shin_osaka" and h.area_hint is None
+
+
+@pytest.mark.parametrize("note", ["저질체력이라 10분넘게 걸으면 힘들어요", "오래걷는건 무리", "오래 걸으면 다리 아파요",
+                                  "체력이 약해요", "30분 이상 걸으면 지쳐요", "체력 부족한 편"])
+def test_colloquial_less_walking(note):
+    assert note_parser.parse(note).less_walking_hint is True
+
+
+@pytest.mark.parametrize("note,field,code", [
+    ("우메다에서 출발해서 1일 패스로 다닐래", "start_hint", "umeda"), ("난바 숙소라 주유패스 쓸 예정", "lodging_hint", "namba"),
+    ("난바에서 출발 안 가본 곳 위주", "start_hint", "namba"), ("우메다 숙소, 1일 패스 쓸래요", "lodging_hint", "umeda")])
+def test_rail_pass_and_not_yet_visited_are_not_place_negation(note, field, code):
+    """리뷰 반영: 승차권 '패스'·"안 가본 곳"은 지명 제외가 아니다."""
+    assert getattr(note_parser.parse(note), field) == code
+
+
+def test_must_go_with_manhan_ending_is_kept():
+    assert note_parser.parse("도톤보리는 꼭 가야만한다").must_visit_names == ("도톤보리",)
+    assert note_parser.parse("오사카 처음이라 꼭 먹어볼만한 거").must_visit_names == ()
+
+
+@pytest.mark.parametrize("note,names", [("오사카에서 꼭 방문할만한 곳", ()), ("가이유칸은 꼭 먹을만한", ())])
+def test_must_visit_generic_manhan_forms(note, names):
+    assert note_parser.parse(note).must_visit_names == names
+
+
+@pytest.mark.parametrize("note,area", [("도톤보리는패스 신세카이 갈래", "shinsekai"), ("난바 안 가 본 곳 위주로", "namba"),
+                                       ("우메다 주유 패스 사서 다닐래", "umeda"), ("우메다 간사이 패스 있어요", "umeda")])
+def test_place_negation_spacing_and_ticket_names(note, area):
+    assert note_parser.parse(note).area_hint == area

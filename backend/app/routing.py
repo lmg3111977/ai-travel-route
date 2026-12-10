@@ -210,12 +210,14 @@ class Transit:
     walk_m: float     # 역까지·역에서 걷는 직선 거리 합
 
 
-def via_stations(near_a: Near, near_b: Near) -> Transit | None:
-    """장소→역 도보 + 타는 시간 + 역간 전철 + 환승 가산 + 역→장소 도보, 역 쌍 중 가장 짧은 것. 쓸 쌍이 없으면 None."""
+def via_stations(near_a: Near, near_b: Near, direct_m: float | None = None) -> Transit | None:
+    """장소→역 도보 + 타는 시간 + 역간 전철 + 환승 가산 + 역→장소 도보, 역 쌍 중 가장 짧은 것. 쓸 쌍이 없으면 None.
+    direct_m(두 장소 직선 거리): 역까지·역에서 걷는 직선 합이 이 이상인 쌍은 쓰지 않는다(바로 걷는 것보다 역까지 더 걷는
+    전철 — 직선 662m 구간에 역 도보 830m + 환승으로 26분이 나오던 역설)."""
     best = None
     for da, sa in near_a:
         for db, sb in near_b:
-            if sa.id == sb.id:
+            if sa.id == sb.id or (direct_m is not None and da + db >= direct_m):
                 continue
             share = same_line(sa.lines, sb.lines)
             transfers = 0.0 if share else 1.0 if share is False else 0.5
@@ -239,7 +241,7 @@ def leg_choice(d: float, near_a: Near, near_b: Near, walk_weight: float = WALK_W
     """P3: 도보 분 × 가중치와 전철 추정 분 중 작은 쪽. 차이가 TIE_MIN 안이면 환승 적은 쪽, 같으면 전철이 느리지 않을 때만 전철.
     walk_cap(P2 걷기 적게): 도보 분이 이보다 크면 도보를 고르지 않는다."""
     walk = walk_minutes(d)
-    t = via_stations(near_a, near_b)
+    t = via_stations(near_a, near_b, direct_m=d)
     if walk_cap is not None and walk > walk_cap:
         m = t.minutes if t else old_transit_minutes(d)
         return LegChoice("transit_est", m, float(m))

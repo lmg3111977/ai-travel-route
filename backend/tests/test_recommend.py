@@ -98,7 +98,8 @@ def test_candidates_split_themes_evenly_when_enough():
 def _rich_pool() -> list:
     """테마 3개 × 덜 알려진 곳 여부마다 15곳씩 합성(칸 부족이 없는 넉넉한 풀)."""
     base = ROWS[0]
-    return [replace(base, id=f"pl_syn_{t}_{lk}_{i}", theme=t, lesser_known=bool(lk))
+    return [replace(base, id=f"pl_syn_{t}_{lk}_{i}", name_ko=f"합성 {t}{lk}{i}", theme=t,
+                    lesser_known=bool(lk))  # 이름이 같으면 같은 브랜드로 묶임
             for t in ("sight", "food", "cafe") for lk in (0, 1) for i in range(15)]
 
 
@@ -217,7 +218,7 @@ def test_search_places_ranks_exact_prefix_inside_area():
 def test_must_places_take_slots_without_breaking_quota_or_theme_split(level):
     """꼭 갈 곳 3곳이 앞 칸을 차지하면 나머지 17칸을 같은 규칙(몫·테마 칸)으로 채운다 — 잘라서 몫이 깨지지 않게."""
     pool = _rich_pool()
-    must = [replace(ROWS[0], id=f"pl_must_{i}", lesser_known=False) for i in range(3)]
+    must = [replace(ROWS[0], id=f"pl_must_{i}", name_ko=f"꼭 {i}", lesser_known=False) for i in range(3)]
     for seed in range(20):
         cands = recommend.select_candidates(pool, req(lesser_known=level), random.Random(seed), must=must)
         rest = cands[3:]
@@ -232,3 +233,84 @@ def test_widen_pool_counts_must_places():
     must = [f"pl_must_{i}" for i in range(recommend.MIN_CANDIDATES)]  # 꼭 갈 곳을 더하면 12곳 이상
     _, radius, with_must = recommend.widen_pool(ROWS, r, START, must)
     assert with_must is False and radius == recommend.radius_of(r)
+
+
+# --- 같은 브랜드 중복·전국 체인(런타임 후보 풀) ---
+
+def _named(pid, name, theme="food", lk=False, local=None):
+    return replace(ROWS[0], id=pid, name_ko=name, name_local=local or name, theme=theme, lesser_known=lk)
+
+
+@pytest.mark.parametrize("a,b", [
+    ("스키야 난바점", "스키야 도톤보리점"), ("카페 타이요노토 (우메다점)", "카페 타이요노토 난바"),
+    ("토리키조쿠 신사이바시 2호점", "토리키조쿠 본점"), ("딘앤델루카 우메다", "딘앤델루카 오사카성")])
+def test_brand_key_groups_branches(a, b):
+    assert recommend.brand_key(_named("x", a)) == recommend.brand_key(_named("y", b))
+
+
+def test_brand_key_keeps_different_places_apart():
+    keys = {recommend.brand_key(_named(str(n), x)) for n, x in enumerate(
+        ("하루카스 전망대", "우메다 스카이 빌딩", "나카자키초 카페 골목", "호리에 카페", "후쿠시마 카페", "도톤보리"))}
+    assert len(keys) == 6
+    assert recommend.brand_key(_named("z", "스키야")) == "스키야"
+
+
+def test_chain_detection_uses_korean_or_local_name():
+    assert recommend.is_chain(_named("a", "스키야 난바점"))
+    assert recommend.is_chain(_named("b", "우메다 소고기덮밥", local="すき家 梅田店"))
+    assert recommend.is_chain(_named("c", "딘앤델루카 우메다", local="DEAN & DELUCA 梅田"))
+    assert not recommend.is_chain(_named("d", "나카자키초 정식집"))
+
+
+def _dup_pool():
+    """넉넉한 합성 풀 + 앞쪽에 같은 브랜드 여러 지점(스키야 6·카페 타이요노토 3)."""
+    dups = [_named(f"pl_suki_{i}", f"스키야 지점{i}점") for i in range(6)] + \
+           [_named(f"pl_taiyo_{i}", f"카페 타이요노토 {i}호점", theme="cafe") for i in range(3)]
+    return dups + _rich_pool()
+
+
+@pytest.mark.parametrize("preordered", [True, False])
+def test_same_brand_enters_candidates_at_most_once(preordered):
+    for seed in range(20):
+        cands = recommend.select_candidates(_dup_pool(), req(), random.Random(seed), preordered=preordered)
+        keys = [recommend.brand_key(r) for r in cands]
+        assert len(keys) == len(set(keys)) and len(cands) == 20
+
+
+def test_chains_go_behind_local_places_but_are_not_dropped():
+    # 넉넉하면 체인은 들어오지 않는다(맨 앞에 있어도)
+    cands = recommend.select_candidates(_dup_pool(), req(), random.Random(1), preordered=True)
+    assert not any(recommend.is_chain(r) for r in cands)
+    # 체인을 빼면 모자란 풀(12곳)은 체인으로 채운다 — 후보 부족 오류를 새로 만들지 않음
+    small = [_named("pl_chain", "스키야 난바점"), *[_named(f"pl_l{i}", f"로컬 식당 {i}") for i in range(11)]]
+    cands = recommend.select_candidates(small, req(themes=["food"]), random.Random(1), preordered=True)
+    assert len(cands) == 12 and "pl_chain" in {r.id for r in cands}
+
+
+def test_dedupe_revives_branches_only_when_pool_would_be_too_small():
+    pool = [_named(f"pl_s{i}", f"스키야 {i}호점") for i in range(4)] + [_named(f"pl_l{i}", f"로컬 식당 {i}") for i in range(8)]
+    assert len(recommend.dedupe_brands(pool)) == 9
+    cands = recommend.select_candidates(pool, req(themes=["food"]), random.Random(1), preordered=True)
+    assert len(cands) == recommend.MIN_CANDIDATES  # 중복 제거로 12곳 아래가 되면 필요한 만큼만 되살림
+
+
+def test_must_visit_brand_keeps_only_the_must_branch():
+    must = [_named("pl_must_suki", "스키야 난바점")]
+    cands = recommend.select_candidates(_dup_pool(), req(), random.Random(2), preordered=True, must=must)
+    assert cands[0].id == "pl_must_suki"
+    assert sum(recommend.brand_key(r) == "스키야" for r in cands) == 1
+
+
+def test_generic_first_word_is_not_a_brand_and_prefix_is_not_a_chain():
+    """리뷰 반영: "카페 난바"·"카페 우메다"·"오사카 가이유칸"은 서로 다른 곳, "스키야키 …"·"마쓰야마치 …"는 체인 아님."""
+    rows = [_named(str(n), x) for n, x in enumerate(("오사카 가이유칸", "오사카 우메다", "카페 난바", "카페 우메다"))]
+    assert len({recommend.brand_key(r) for r in rows}) == 4 and len(recommend.dedupe_brands(rows)) == 4
+    assert not recommend.is_chain(_named("a", "스키야키 기타무라"))
+    assert not recommend.is_chain(_named("b", "마쓰야마치 카페"))
+    assert recommend.is_chain(_named("c", "스타벅스 커피 난바점"))
+
+
+@pytest.mark.parametrize("name,local", [("스타벅스커피 난바점", None), ("우메다 덮밥", "松屋難波店"),
+                                        ("난바 커피", "スターバックスコーヒー なんば店"), ("스키야난바점", None)])
+def test_chain_written_without_space_is_detected(name, local):
+    assert recommend.is_chain(_named("x", name, local=local))

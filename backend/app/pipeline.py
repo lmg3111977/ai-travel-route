@@ -54,6 +54,9 @@ log = logging.getLogger(__name__)
 DATA_RELEASE = "overture-2026-11-18.0"
 MUST_SIM_MIN = 0.55  # [제안·조정] 꼭 갈 곳 이름 ↔ 장소 임베딩 유사도 하한(이름이 글자로 안 맞을 때만, 실제 Voyage로는 아직 안 잼)
 WIKIVOYAGE_LICENSE = "CC BY-SA 4.0"
+SAME_THEME_PENALTY = 0.2  # [제안] 같은 테마 연속 한 번 벌점(시내 λ 0.2 기준 이동 1분 상당), 후보 테마가 2개 이상일 때만.
+# fixture 40사례(2026-12-10, 가짜 점수 두 벌): 0 → 연속 54/158·52/165구간, 총 이동 51.05·54.58분 / 0.2 → 48·45구간,
+# 50.95·54.70분 / 0.4 → 40·40구간, 51.93·54.93분 → 이동 차이가 ±0.15분 안인 0.2
 _pending_saves: set[asyncio.Task] = set()  # 저장 작업이 GC되지 않게 참조 보관
 
 
@@ -163,6 +166,18 @@ def _candidate(alias: str, r: PlaceRow) -> llm.Candidate:
                          lesser_known=r.lesser_known, excerpt=r.excerpt)
 
 
+def _best_route(ids: list[str], table: search.Scores, costs: search.Minutes, k: tuple[int, int], lam: float,
+                top_n: int, must_ids: Sequence[str], pen: float) -> tuple[float, list[str]]:
+    """장소 수는 벌점 없이(조정된 α·λ 분포 그대로) 정하고, 그 루트에 같은 테마 연속이 있을 때만 같은 장소 수에서
+    같은 테마 연속 벌점(pen)을 넣어 다시 고른다(연속이 없으면 그 루트가 벌점을 넣어도 최선이라 다시 돌리지 않음)."""
+    value, order = search.best_route(ids, table, costs, k_range=k, lam=lam, top_n=top_n, must_ids=must_ids)
+    if pen and search.feasible(value) and search.same_theme_pairs(order, table):
+        n = len(order)
+        value, order = search.best_route(ids, table, costs, k_range=(n, n), lam=lam, top_n=top_n, must_ids=must_ids,
+                                         same_theme_penalty=pen)
+    return value, order
+
+
 @dataclass(frozen=True)
 class Routed:
     order: list[str]
@@ -176,21 +191,22 @@ def route_for(cands: list[PlaceRow], scores: dict[str, float], choices: routing.
     P2: 한 번 이동 상한 안에서. 상한 안 루트가 없으면 상한 × LEG_CAP_RELAX → 장소 수 하한 MIN_PLACES(축소 목록 →
     후보 전체 3곳) 순으로 푼다. 끝까지 없으면 NotEnoughCandidates(routable로 미리 막는다).
     P4: 묶음은 꼭 갈 곳(must_ids)을 모두 포함한다. 위 완화로도 안 되면 꼭 갈 곳을 둔 채 상한 없이(방문 수 그대로 → 안 되면
-    하한 MIN_PLACES까지) 고르고 relaxed에 leg_cap(줄였으면 count도)을 남긴다(D-065: 이동 상한·방문 수를 넘쳐도 빼지 않음)."""
+    하한 MIN_PLACES까지) 고르고 relaxed에 leg_cap(줄였으면 count도)을 남긴다(D-065: 이동 상한·방문 수를 넘쳐도 빼지 않음).
+    후보 테마가 2개 이상이면 같은 테마 연속에 SAME_THEME_PENALTY(카페→카페·맛집→맛집 몰림 완화, 장소 수는 그대로 — _best_route)."""
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in cands}
+    pen = SAME_THEME_PENALTY if len({r.theme for r in cands}) >= 2 else 0.0
     ids = [r.id for r in cands]
     wide = stage.leg_cap * recommend.LEG_CAP_RELAX
     low = recommend.MIN_PLACES
     for cap, k, top_n in ((stage.leg_cap, k_range, search.TOP_N), (wide, k_range, search.TOP_N),
                           (wide, (low, k_range[1]), search.TOP_N), (wide, (low, low), len(ids))):
-        value, order = search.best_route(ids, table, routing.cost_table(choices, cap), k_range=k, lam=stage.lam,
-                                         top_n=top_n, must_ids=must_ids)
+        value, order = _best_route(ids, table, routing.cost_table(choices, cap), k, stage.lam, top_n, must_ids, pen)
         if search.feasible(value):
             relaxed = (["leg_cap"] if cap != stage.leg_cap else []) + (["count"] if len(order) < k_range[0] else [])
             return Routed(order, cap, relaxed)
     for k in ((k_range, (low, k_range[1])) if must_ids else ()):  # 방문 수 그대로 → 안 되면 하한 MIN_PLACES
-        value, order = search.best_route(ids, table, routing.cost_table(choices, None), k_range=k, lam=stage.lam,
-                                         must_ids=must_ids)
+        value, order = _best_route(ids, table, routing.cost_table(choices, None), k, stage.lam, search.TOP_N, must_ids,
+                                   pen)
         if search.feasible(value):
             return Routed(order, None, ["leg_cap"] + (["count"] if len(order) < k_range[0] else []))
     raise recommend.NotEnoughCandidates(len(ids))

@@ -60,14 +60,17 @@ MUST_MAX = 3
 _ALIASES = [(a.casefold(), code) for code, names in AREAS.items() for a in names]
 
 # 지명 바로 뒤(after)·앞(before) 말로 역할을 정한다
-_LODGING_AFTER = re.compile(r"\s?역?\s?(?:쪽|근처|부근|주변)?\s?(?:에|에서)?\s?(?:숙소|호텔|숙박|묵|머물|게스트)")
-_LODGING_BEFORE = re.compile(r"(?:숙소|호텔|숙박)(?:는|은|가|이)?\s?(?:는|가)?\s?$")
-_START_AFTER = re.compile(r"\s?역?\s?(?:(?:에서|부터|에서부터)\s?(?:출발|시작)|출발|(?:에서\s?)?부터)")
+# 숙소 낱말: 구어체·영문("에어비앤비가 신사이바시쪽"·"난바역앞 비지니스호텔"·"namba hotel")
+_LODGING_WORD = r"(?:숙소|(?:비즈니스|비지니스)?\s?호텔|hotel|호스텔|료칸|민박|에어비앤비|airbnb|숙박)"
+_LODGING_AFTER = re.compile(r"\s?역?\s?(?:앞|쪽|근처|부근|주변)?\s?(?:에|에서)?\s?(?:" + _LODGING_WORD + r"|묵|머물|게스트)")
+_LODGING_BEFORE = re.compile(_LODGING_WORD + r"(?:는|은|가|이)?\s?(?:는|가)?\s?$")
+_START_AFTER = re.compile(r"\s?역?\s?(?:(?:에서|부터|에서부터)\s?(?:출발|시작)|출발|(?:에서\s?)?부터"
+                          r"|도착(?:하자마자)?\s?(?:시작|출발))")
 _START_BEFORE = re.compile(r"출발(?:지|점)?(?:는|은|이|가)?\s?$")
 _AREA_NEAR_AFTER = re.compile(r"\s?역?\s?(?:근처|주변|일대)?\s?(?:위주|중심)")
 
 _NEAR = re.compile(
-    r"(?:근처|주변|부근)(?:에서)?\s?만|도보권|걸어서\s?(?:갈|다닐)\s?수\s?있는|한\s?동네|동네\s?위주"
+    r"(?:근처|주변|부근)(?:에서)?\s?만|도보권|걸어서\s?(?:갈|다닐)\s?수\s?있는|(?<![가-힣])한\s?동네|동네\s?위주"
     r"|가까운\s?(?:곳|데)\s?(?:만|위주)|(?:근처|주변|일대)\s?(?:위주|중심)"
     r"|멀리\s?(?:는\s?)?(?:안|못|가기\s?싫|가고\s?싶지\s?않|나가기\s?싫)|이동(?:은|을)?\s?(?:적게|최소|짧게)")
 _FAR = re.compile(
@@ -101,16 +104,30 @@ _WALK_NEG = re.compile(
     r"|(?:덜|적게|조금만|최소한(?:으로)?|많이\s?안|많이\s?못|오래\s?못|오래\s?안)\s?(?:걷|걸)"
     r"|걷기(?:는|를)?\s?(?:적게|최소|조금)|걷지\s?않|도보\s?(?:최소|적게)"
     r"|(?:무릎|(?:(?<![가-힣])|(?<=[왼른양손두]))(?:다리|발(?:목|바닥)?|허리))(?:가|이|도)?\s?(?:아프|아파|아픈|안\s?좋|불편)"
+    r"|(?:오래|많이|\d+\s?분\s?(?:이상|넘게|초과))\s?걸으면\s?(?:힘들|아프|아파|무리|지쳐|싫)"
+    r"|오래\s?걷는\s?(?:거|건|게|것)(?:은|는|이)?\s?(?:무리|힘들|싫)|저질\s?체력|체력(?:이)?\s?(?:약|부족|없)"
     r"|유모차|휠체어|거동")  # '발'은 낱말 첫 글자(또는 왼·오른·양·손·두)일 때만: "출발이 불편"·"개발이 불편"은 아님
 
 _PARTICLE = r"(?:은|는|을|를|에서는|에서|에는|에|도|만|이랑|랑|하고)?"
-_MUST_VERB = r"(?:가|들르|들러|넣|보|방문|먹|타)"
+# 동사 뒤에 '~만한'이 오면("꼭 가볼만한 곳"·"방문할만한"·"먹을만한") 특정 장소가 아니라 일반 표현이라 뺀다
+# ("가야만한다" = 꼭 가야 한다는 막지 않음)
+_MUST_VERB = r"(?:가|들르|들러|들리|넣|보|방문|먹|타)(?![가-힣]{0,2}\s?만한(?<!야만한))"
 _MUST_BEFORE = re.compile(r"(?<!\S)(\S+?)" + _PARTICLE + r"\s?(?:꼭|반드시|무조건)\s?" + _MUST_VERB)
 _MUST_AFTER = re.compile(r"(?:꼭|반드시|무조건)\s(?!" + _MUST_VERB + r")(\S+?)" + _PARTICLE + r"\s" + _MUST_VERB)
+# 연결어미·부사격으로 끝나는 말은 장소 이름이 아니다("처음이라 꼭"·"피곤해서 꼭")
+_MUST_BAD_END = re.compile(r"(?:이라|라서|해서|인데|지만|니까|이면|으면|하고|처럼|보다)$")
 _MUST_REQUIRED = re.compile(r"(?<!\S)(\S+?)" + _PARTICLE + r"\s?필수")
 _MUST_STOP = {"카페", "맛집", "관광지", "관광", "쇼핑", "술집", "야경", "밥", "점심", "저녁", "디저트", "거기", "여기",
               "그곳", "이곳", "여긴", "거긴", "이건", "그건", "근교", "같이", "함께", "다", "가족", "아이", "엄마", "아빠",
-              "부모님", "친구", "애인", "혼자", "한번", "한 번", "라멘", "백화점", "시장", "온천"}
+              "부모님", "친구", "애인", "혼자", "한번", "한 번", "라멘", "백화점", "시장", "온천",
+              "맛집골목", "골목", "거리", "동네", "곳", "가게", "식당", "노포", "현지", "로컬"}
+# 지명 역할 제외(부정 구절): 지명 바로 뒤 짧은 범위에 걸린 제외 표현("난바 말고"·"도톤보리는 … 패스"·"오사카성은 … 빼고")
+# '패스'는 승차권("주유패스"·"주유 패스"·"1일 패스로")이 아닐 때만(낱말 첫머리 또는 조사 바로 뒤 — "도톤보리는패스"),
+# '안 가'는 "안 가본·가 본 곳"(가 보지 않은 곳)이 아닐 때만
+_PLACE_NEG = re.compile(r"말고|빼고|제외|(?:(?<![가-힣])|(?<=[는은도만]))(?<!일 )(?<!데이 )(?<!주유 )(?<!간사이 )"
+                        r"(?<!어메이징 )패스(?![로를권가이은는도])|(?<![가-힣])안\s?가(?!\s?(?:본|봤|보))|싫")
+_PLACE_NEG_SPLIT = re.compile(r"[.,!?~;\n]|[는은건인던]데|지만|면서|(?<=말고)|(?<=빼고)|(?<=요)\s")
+PLACE_NEG_WINDOW = 14  # [제안] 지명 끝에서 이 글자 수 안의 제외 표현만 그 지명에 걸린 것으로 본다
 
 
 @dataclass(frozen=True)
@@ -193,13 +210,25 @@ def _less_walking(text: str) -> bool | None:
 
 
 def _must_visit(note: str) -> tuple[str, ...]:
+    """문장에 나온 순서대로(패턴 순서가 아니라) 최대 MUST_MAX개 — 뒤 이름이 앞 이름을 밀어내지 않게."""
+    found = sorted((m.start(1), m.group(1).strip(",.!?~·"))
+                   for pat in (_MUST_BEFORE, _MUST_AFTER, _MUST_REQUIRED) for m in pat.finditer(note))
     names: list[str] = []
-    for pat in (_MUST_BEFORE, _MUST_AFTER, _MUST_REQUIRED):
-        for m in pat.finditer(note):
-            name = m.group(1).strip(",.!?~·")
-            if len(name) >= 2 and name not in _MUST_STOP and name not in names:
-                names.append(name)
+    for _, name in found:
+        if len(name) >= 2 and name not in _MUST_STOP and not _MUST_BAD_END.search(name) and name not in names:
+            names.append(name)
     return tuple(names[:MUST_MAX])
+
+
+def _place_negated(text: str, e: int, nxt: int) -> bool:
+    """지명(끝 e) 뒤, 다음 지명(nxt)·구절 끝·PLACE_NEG_WINDOW 안에 제외 표현이 있는지(걷기 표현 속 '싫'은 빼고)."""
+    end = min(nxt, e + PLACE_NEG_WINDOW, len(text))
+    if m := _PLACE_NEG_SPLIT.search(text, e, end):
+        end = m.end() if m.start() == m.end() else m.start()
+    seg = text[e:end]
+    for p in (_WALK_POS_NOT, _WALK_NEG_NOT, _WALK_POS, _WALK_NEG):
+        seg = _blank(seg, p)[0]
+    return bool(_PLACE_NEG.search(seg))
 
 
 def parse(note: str | None) -> NoteHints:
@@ -209,8 +238,11 @@ def parse(note: str | None) -> NoteHints:
     text = note.casefold()  # 영문 별칭 비교용(한글·일본어는 그대로)
     areas = _areas(text)
     roles: dict[str, str] = {}
-    for s, e, code in areas:
-        before = text[max(0, s - 8):s]
+    for n, (s, e, code) in enumerate(areas):
+        # 제외한 지명("난바 말고 텐노지")은 역할로 쓰지 않는다(areas에는 남김 — effective_range는 보수적으로 컨트롤)
+        if _place_negated(text, e, areas[n + 1][0] if n + 1 < len(areas) else len(text)):
+            continue
+        before = text[max(0, s - 12):s]
         if _LODGING_AFTER.match(text, e) or _LODGING_BEFORE.search(before):
             role = "lodging"
         elif _START_AFTER.match(text, e) or _START_BEFORE.search(before):

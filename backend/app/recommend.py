@@ -256,6 +256,62 @@ def search_places(rows: Sequence[PlaceRow], q: str, limit: int) -> list[PlaceRow
     return [r for _, r in hits[:limit]]
 
 
+# ---------- 같은 브랜드 중복·전국 체인(런타임 후보 풀, DB 쓰기 없음) ----------
+
+# 이름 끝의 지점 표기("난바점"·"本店"·"2호점")·괄호 속 지점·지명 낱말을 떼어 브랜드 키를 만든다
+_BRANCH_TOKEN = re.compile(r"(?:점|店|지점|본관|별관)$")
+_PAREN = re.compile(r"[(（][^)）]*[)）]")
+_AREA_WORDS = {a.casefold() for names in note_parser.AREAS.values() for a in names}
+# 떼고 남은 한 낱말이 이런 일반어·지명이면 브랜드가 아니라 이름의 일부("카페 난바"·"오사카 가이유칸")라 이름 전체를 쓴다
+_GENERIC_WORDS = {"카페", "cafe", "오사카", "osaka", "맛집", "식당", "커피", "라멘", "스시", "이자카야", "베이커리", "레스토랑",
+                  "カフェ", "大阪", "ラーメン", "食堂", "寿司", "居酒屋"}
+# [제안] 대중 전국 체인·패스트푸드(이름 앞 낱말 비교). 빼지 않고 후보 우선순위만 독립·로컬 가게 뒤로
+CHAIN_BRANDS = tuple(norm_name(c) for c in (
+    "스키야", "すき家", "마쓰야", "마츠야", "松屋", "요시노야", "吉野家", "나카우", "なか卯", "페퍼런치", "ペッパーランチ",
+    "코코스", "ココス", "졸리파스타", "ジョリーパスタ", "하마스시", "はま寿司", "스타벅스", "スターバックス", "starbucks",
+    "프론토", "プロント", "토리키조쿠", "鳥貴族", "딘앤델루카", "dean&deluca", "스타벅스커피", "スターバックスコーヒー"))
+_CHAIN_SET = frozenset(CHAIN_BRANDS)
+
+
+def brand_key(row: PlaceRow) -> str:
+    """같은 가게 여러 지점을 한 브랜드로 묶는 키(한글 이름 기준, 없으면 현지어 이름)."""
+    name = _PAREN.sub(" ", row.name_ko or row.name_local or "")
+    tokens = name.split()
+    while len(tokens) > 1 and (_BRANCH_TOKEN.search(tokens[-1]) or tokens[-1].casefold() in _AREA_WORDS):
+        tokens.pop()
+    if len(tokens) == 1 and (tokens[0].casefold() in _GENERIC_WORDS or tokens[0].casefold() in _AREA_WORDS):
+        tokens = name.split()
+    return norm_name(" ".join(tokens)) or row.id
+
+
+def is_chain(row: PlaceRow) -> bool:
+    """이름 앞 낱말(들)이 체인 이름과 같으면("스타벅스 커피 …"·"すき家 梅田店"). 낱말 중간은 보지 않는다("스키야키 …"는 아님)."""
+    for name in (row.name_ko, row.name_local):
+        tokens = _PAREN.sub(" ", name or "").split()
+        if any(norm_name(" ".join(tokens[:i])) in _CHAIN_SET for i in range(1, len(tokens) + 1)):
+            return True
+        # 붙여 쓴 지점 이름("松屋難波店"·"스키야난바점"): 첫 낱말이 체인 이름 + 지점 표기
+        first = norm_name(tokens[0]) if tokens else ""
+        if _BRANCH_TOKEN.search(first) and any(first.startswith(c) for c in CHAIN_BRANDS):
+            return True
+    return False
+
+
+def dedupe_brands(rows: Sequence[PlaceRow], must: Sequence[PlaceRow] = (), min_keep: int = 0) -> list[PlaceRow]:
+    """같은 브랜드는 앞의 한 곳만(꼭 갈 곳의 브랜드는 꼭 갈 곳만). 그러면 min_keep곳보다 적어질 때만 빠진 곳을 앞에서부터
+    되살린다(중복 제거가 후보 부족 오류를 새로 만들지 않게). 순서는 받은 순서."""
+    seen = {brand_key(m) for m in must}
+    keep, dup = [], []
+    for r in rows:
+        k = brand_key(r)
+        (dup if k in seen else keep).append(r)
+        seen.add(k)
+    if len(keep) < min_keep:
+        back = {r.id for r in dup[:min_keep - len(keep)]}
+        keep = [r for r in rows if r in keep or r.id in back]
+    return keep
+
+
 def _split(total: int, k: int) -> list[int]:
     """total을 k칸으로 나누고 나머지는 앞 칸부터."""
     return [total // k + (1 if i < total % k else 0) for i in range(k)]
@@ -270,7 +326,8 @@ def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.R
     돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체(P1)는 이 순서로 점수를 매긴다(앞일수록 높음, pipeline.rank_scores).
     테마 안 순서는 덜 알려진 곳/아닌 곳을 몫 비율(몫/20)대로 섞음(AI 없는 대체 앞쪽도 몫을 따르게).
     P4 must(꼭 갈 곳, D-065): 필터와 상관없이 맨 앞에 넣고, 나머지 칸(20 − 꼭 갈 곳 수)을 위 규칙으로 채운다.
-    P5 여러 날: 하루 후보 수 count·하한 min_count로 부른다(덜 알려진 곳 몫은 count/20 비율로 줄임, 20이면 그대로)."""
+    P5 여러 날: 하루 후보 수 count·하한 min_count로 부른다(덜 알려진 곳 몫은 count/20 비율로 줄임, 20이면 그대로).
+    같은 브랜드 여러 지점은 우선순위 앞 한 곳만(dedupe_brands), 전국 체인(CHAIN_BRANDS)은 칸 안 우선순위 맨 뒤."""
     must_ids = {m.id for m in must}
     pool = [r for r in pool if r.id not in must_ids]
     if len(pool) + len(must) < min_count:
@@ -278,6 +335,9 @@ def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.R
     shuffled = list(pool)
     if not preordered:
         rng.shuffle(shuffled)
+    # 같은 브랜드는 우선순위가 가장 앞인 한 곳만, 전국 체인은 독립·로컬 가게 뒤로(모자라면 채워짐 — 빼지는 않음)
+    shuffled = dedupe_brands(shuffled, must, min_count - len(must))
+    shuffled = [r for r in shuffled if not is_chain(r)] + [r for r in shuffled if is_chain(r)]
     themes = list(req.themes)
     total = count - len(must)
     quota = min(round(LESSER_KNOWN_QUOTA[req.lesser_known] * count / CANDIDATE_COUNT), total)
