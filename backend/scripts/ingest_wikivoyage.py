@@ -1,7 +1,8 @@
-"""영어 위키보이지 오사카(본 문서 + Osaka/ 구별 문서) wikitext → place + place_text.
+"""영어 위키보이지 도시(본 문서 + 구별 하위 문서, 예: Osaka/…·Tokyo/…) wikitext → place + place_text.
 
   python scripts/ingest_wikivoyage.py --dry-run   → MediaWiki API에서 받아 파싱, DB 없이 행 수만
   python scripts/ingest_wikivoyage.py             → DATABASE_URL로 upsert
+  python scripts/ingest_wikivoyage.py --city tokyo --dry-run   → 도쿄(Tokyo + Tokyo/ 하위 문서)
 
 see/eat/drink 목록(틀 {{see}}·{{eat}}·{{drink}}·{{listing|type=…}})만 읽는다. 좌표가 있으면 오픈 좌표로 geom에 넣는다.
 본문은 CC BY-SA 4.0(A-13). upsert 키는 wikidata QID, 없으면 "문서 URL#정규화 이름"(4_설계 다각도 5번).
@@ -12,11 +13,11 @@ import re
 import urllib.parse
 import urllib.request
 
-from ingest_common import CITY, has_japanese, in_bbox, name_norm, place_id, print_stats, run_db
+from ingest_common import (CITY, add_city_arg, get_city, has_japanese, in_bbox, name_norm, place_id,
+                           print_stats, run_db)
 
 API = "https://en.wikivoyage.org/w/api.php"
 WIKI = "https://en.wikivoyage.org/wiki/"
-MAIN_PAGE = "Osaka"
 USER_AGENT = "ai-travel-route-ingest/0.1 (open-data import script; python-urllib)"
 LICENSE = "CC BY-SA 4.0"
 TYPES = ("see", "eat", "drink")
@@ -161,8 +162,9 @@ def parse_listings(wikitext: str) -> list[dict]:
 
 # ---------- 행 만들기 ----------
 
-def build_rows(pages):
+def build_rows(pages, city: str = CITY):
     """pages = [(page{title,timestamp}, listings)]. 반환 [{place, text|None}], 통계."""
+    bbox = get_city(city).bbox
     rows, seen = [], set()
     stats = {"pages": len(pages), "listings": 0, "no_theme": 0, "out_of_bbox": 0,
              "duplicates": 0, "rows": 0, "with_coords": 0, "with_text": 0}
@@ -177,8 +179,8 @@ def build_rows(pages):
                 stats["no_theme"] += 1
                 continue
             lat, lng = x["lat"], x["lng"]
-            if lat is not None and lng is not None and not in_bbox(lat, lng):
-                stats["out_of_bbox"] += 1  # 당일치기 등 오사카 밖 목록
+            if lat is not None and lng is not None and not in_bbox(lat, lng, bbox):
+                stats["out_of_bbox"] += 1  # 당일치기 등 도시 bbox 밖 목록
                 continue
             if lat is None or lng is None:
                 lat = lng = None
@@ -189,7 +191,7 @@ def build_rows(pages):
             seen.add(key)
             pid = place_id("wv", key)
             place = {
-                "id": pid, "city": CITY, "name_en": x["name"],
+                "id": pid, "city": city, "name_en": x["name"],
                 "name_ja": x["alt"] if has_japanese(x["alt"]) else None,
                 "lat": lat, "lng": lng, "coord_source": "wikivoyage" if lat is not None else None,
                 "theme": theme, "area": area, "origin": "wikivoyage", "in_wikivoyage": True,
@@ -253,11 +255,12 @@ def _api(params: dict) -> dict:
     return data
 
 
-def fetch_pages() -> list[dict]:
-    """본 문서 + 'Osaka/' 하위 문서의 최신 wikitext와 수정 시각."""
-    sub = _api({"action": "query", "list": "allpages", "apprefix": MAIN_PAGE + "/",
+def fetch_pages(city: str = CITY) -> list[dict]:
+    """본 문서 + '<본 문서>/' 하위 문서(예: Osaka/·Tokyo/)의 최신 wikitext와 수정 시각."""
+    main_page = get_city(city).wikivoyage_main
+    sub = _api({"action": "query", "list": "allpages", "apprefix": main_page + "/",
                 "apnamespace": "0", "apfilterredir": "nonredirects", "aplimit": "50"})
-    titles = [MAIN_PAGE] + [p["title"] for p in sub["query"]["allpages"]]
+    titles = [main_page] + [p["title"] for p in sub["query"]["allpages"]]
     data = _api({"action": "query", "prop": "revisions", "titles": "|".join(titles),
                  "rvprop": "content|timestamp", "rvslots": "main"})
     pages = []
@@ -274,13 +277,14 @@ def fetch_pages() -> list[dict]:
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="DB 접속 없이 가져온·걸러진 행 수만 출력")
+    add_city_arg(ap)
     return ap.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
-    pages = fetch_pages()
-    rows, stats = build_rows([(p, parse_listings(p["wikitext"])) for p in pages])
+    pages = fetch_pages(args.city)
+    rows, stats = build_rows([(p, parse_listings(p["wikitext"])) for p in pages], args.city)
     print_stats("wikivoyage", stats)
     themes = {}
     for r in rows:
@@ -295,8 +299,9 @@ def main(argv=None):
                 pid = cur.execute(UPSERT_PLACE_SQL, r["place"]).fetchone()[0]
                 if r["text"]:
                     cur.execute(UPSERT_TEXT_SQL, {**r["text"], "place_id": pid})
-            n = cur.execute("SELECT count(*) FROM place WHERE origin = 'wikivoyage'").fetchone()[0]
-        print(f"[wikivoyage] DB place(origin=wikivoyage) = {n}")
+            n = cur.execute("SELECT count(*) FROM place WHERE origin = 'wikivoyage' AND city = %s",
+                            [args.city]).fetchone()[0]
+        print(f"[wikivoyage] DB place(origin=wikivoyage, city={args.city}) = {n}")
 
     run_db(work)
 

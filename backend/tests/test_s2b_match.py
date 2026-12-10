@@ -169,3 +169,54 @@ def test_same_decision_overrides_id_conflict():
     pairs = [{"a": "a", "b": "b", "dist": 20, "score": 70, "cls": "manual"}]
     groups, manual = mp.cluster(pairs, places, {("a", "b"): "same"})
     assert [sorted(g) for g in groups] == [["a", "b"]] and manual == []
+
+
+# ---------- 다도시(--city) ----------
+
+class _Cur:
+    def __init__(self, log, kind):
+        self.log, self.kind = log, kind
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def execute(self, sql, params=None):
+        self.log.append((sql, params))
+        return self
+
+    def fetchall(self):
+        return []
+
+    def fetchone(self):
+        return {"count": 0}
+
+
+class _Conn:
+    def __init__(self):
+        self.log = []
+
+    def cursor(self, row_factory=None):
+        return _Cur(self.log, row_factory)
+
+
+def test_db_input_filters_by_city():
+    for city in ("tokyo", None):
+        conn = _Conn()
+        places, pairs = mp.db_input(conn, city) if city else mp.db_input(conn)
+        assert places == {} and pairs == []
+        want = city or "osaka"
+        assert conn.log[0] == (mp.PLACE_COLS_SQL + " WHERE city = %s", [want])
+        assert conn.log[1] == (mp.NO_COORD_SQL, [want])
+        assert conn.log[2] == (mp.PAIRS_SQL, {"city": want, "radius": mp.FAR_M})
+
+
+def test_decisions_csv_is_per_city():
+    import pytest
+    assert mp.parse_args([]).decisions == mp.DECISIONS_CSV == BACKEND / "seed" / "match_decisions.csv"
+    assert mp.parse_args(["--city", "tokyo"]).decisions == BACKEND / "seed" / "tokyo_match_decisions.csv"
+    assert mp.parse_args(["--city", "tokyo", "--decisions", "x.csv"]).decisions == Path("x.csv")
+    with pytest.raises(SystemExit):
+        mp.parse_args(["--city", "nagoya"])

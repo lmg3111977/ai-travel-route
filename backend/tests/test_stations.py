@@ -58,8 +58,8 @@ def test_fixture_rows_keep_all_stations_with_route_fields():
 
 def test_main_refuses_to_write_when_nothing_parsed(monkeypatch, tmp_path):
     out = tmp_path / "stations.json"
-    monkeypatch.setattr(bs, "fetch_rows", lambda release: [])
-    monkeypatch.setattr(bs, "FIXTURE_PATH", out)
+    monkeypatch.setattr(bs, "fetch_rows", lambda release, city: [])
+    monkeypatch.setattr(bs, "fixture_path", lambda city: out)
     with pytest.raises(SystemExit, match="중단"):
         bs.main(["--fixture"])
     assert not out.exists()
@@ -143,3 +143,41 @@ def test_db_stations_are_read_once_and_cached(monkeypatch):
 ])
 def test_same_line(a, b, expected):
     assert routing.same_line(a, b) is expected
+
+
+# ---------- 다도시(--city) ----------
+
+def test_fixture_path_is_per_city():
+    assert bs.fixture_path() == STATION_FIXTURE_PATH == BACKEND / "app" / "fixtures" / "osaka_stations.json"
+    assert bs.fixture_path("tokyo") == BACKEND / "app" / "fixtures" / "tokyo_stations.json"
+    assert bs.parse_args([]).city == "osaka"
+    with pytest.raises(SystemExit):
+        bs.parse_args(["--city", "nagoya"])
+
+
+def test_filter_tokyo_bbox_sets_tokyo_city():
+    rows = [raw("g-asakusa", "浅草", lat=35.7111, lng=139.7976), raw("g-namba", "難波")]
+    stations, stats = bs.filter_rows(rows, "tokyo")
+    assert [s["name_ja"] for s in stations] == ["浅草"] and stats["in_bbox"] == 1
+    assert stations[0]["city"] == "tokyo"
+    assert [s["city"] for s in bs.filter_rows(rows)[0]] == ["osaka"]  # 기본은 오사카
+
+
+def test_main_tokyo_fixture_writes_tokyo_file(monkeypatch, tmp_path):
+    out, seen = tmp_path / "tokyo_stations.json", {}
+
+    def fetch(release, city):
+        seen["fetch"] = city
+        return [raw("g-asakusa", "浅草", lat=35.7111, lng=139.7976, tags={"network": "東京メトロ銀座線"})]
+
+    def path(city):
+        seen["path"] = city
+        return out
+
+    monkeypatch.setattr(bs, "fetch_rows", fetch)
+    monkeypatch.setattr(bs, "fixture_path", path)
+    monkeypatch.setattr(bs, "BACKEND", tmp_path)  # 출력 줄의 상대 경로 계산용
+    bs.main(["--fixture", "--city", "tokyo"])
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert seen == {"fetch": "tokyo", "path": "tokyo"}
+    assert data["city"] == "tokyo" and [s["name_ja"] for s in data["stations"]] == ["浅草"]

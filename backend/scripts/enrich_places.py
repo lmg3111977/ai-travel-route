@@ -2,8 +2,9 @@
 
   python -X utf8 scripts/enrich_places.py --dry-run   → DB 없이 CSV 검증 + 필드별 채운 수·근거 분포
   python -X utf8 scripts/enrich_places.py             → place에 반영(한 트랜잭션, DB 변경이라 민규 승인 후)
+  python -X utf8 scripts/enrich_places.py --city tokyo --dry-run   → seed/tokyo_enrich_places.csv, 도쿄 장소만 검사
 
-CSV(seed/enrich_places.csv)는 Claude Code 구독 세션이 위키보이지 본문·일반 지식으로 채운다. 이 스크립트는 반영만 한다.
+CSV(seed/enrich_places.csv, 도쿄는 seed/tokyo_enrich_places.csv)는 Claude Code 구독 세션이 위키보이지 본문·일반 지식으로 채운다. 이 스크립트는 반영만 한다.
   열: id, theme, price_band, stay_min, closed_days, name_ko, area, basis, note
   빈 칸 = 그 필드는 건드리지 않음. closed_days는 "6;7"(ISO 1=월~7=일), "none" = 휴무 없음(빈 배열).
   basis = 채운 필드마다 근거 JSON: source(위키보이지 본문·내 지도 이름·Overture 이름) | knowledge(널리 알려진 일반 지식)
@@ -18,9 +19,9 @@ import json
 import re
 from collections import Counter
 
-from ingest_common import BACKEND, CITY, print_stats
+from ingest_common import CITY, add_city_arg, get_city, print_stats
 
-CSV_PATH = BACKEND / "seed" / "enrich_places.csv"
+CSV_PATH = get_city(CITY).seed_path("enrich_places.csv")
 FIELDS = ("theme", "price_band", "stay_min", "closed_days", "name_ko", "area")
 THEMES = ("sight", "food", "cafe")
 BASIS_VALUES = ("source", "knowledge", "default")
@@ -122,7 +123,7 @@ def build_update(pid, values, basis):
     return sql, params
 
 
-def apply_updates(cur, parsed):
+def apply_updates(cur, parsed, city=CITY):
     missing = []
     for p in parsed:
         cur.execute(*build_update(p["id"], p["values"], p["basis"]))
@@ -130,7 +131,7 @@ def apply_updates(cur, parsed):
             missing.append(p["id"])
     if missing:
         raise EnrichError(f"활성 장소에 없는 id {len(missing)}개(전부 되돌림): {', '.join(missing)}")
-    cur.execute(NO_THEME_SQL, (CITY,))
+    cur.execute(NO_THEME_SQL, (city,))
     if no_theme := [r[0] for r in cur.fetchall()]:  # CSV에 빠진 활성 장소가 있으면 끝 기준(테마 미정 0) 실패
         raise EnrichError(f"테마 없는 활성 장소 {len(no_theme)}개(전부 되돌림): {', '.join(no_theme)}")
     return len(parsed)
@@ -153,8 +154,11 @@ def print_summary(s):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="DB 없이 CSV 검증과 집계만")
-    ap.add_argument("--csv", default=str(CSV_PATH))
+    ap.add_argument("--csv", default=None, help="보강 CSV(기본 seed/<도시 접두어>enrich_places.csv, 오사카는 접두어 없음)")
+    add_city_arg(ap)
     args = ap.parse_args(argv)
+    if args.csv is None:
+        args.csv = str(get_city(args.city).seed_path("enrich_places.csv"))
 
     parsed, errors = validate_rows(read_csv(args.csv))
     if not parsed and not errors:
@@ -174,7 +178,7 @@ def main(argv=None):
 
     def work(conn):
         with conn.cursor() as cur:
-            done.append(apply_updates(cur, parsed))
+            done.append(apply_updates(cur, parsed, args.city))
 
     run_db(work)
     print_stats("enrich 결과", {"갱신_행": done[0]})  # 커밋된 뒤에만 출력

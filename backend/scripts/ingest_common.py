@@ -1,9 +1,10 @@
-"""S2a 적재 스크립트 공통: 오사카 bbox, 이름 정규화, 장소 ID, DB 실행."""
+"""S2a 적재 스크립트 공통: 도시 설정(오사카·도쿄), 이름 정규화, 장소 ID, DB 실행."""
 import hashlib
 import math
 import re
 import sys
 import unicodedata
+from dataclasses import dataclass
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -15,6 +16,43 @@ CITY = "osaka"
 OSAKA_BBOX = {"min_lat": 34.55, "max_lat": 34.78, "min_lng": 135.35, "max_lng": 135.62}
 # 출발 지점(migrations/0001_baseline.sql city 시드와 같아야 한다, 시험이 검사).
 START_POINTS = {"namba": {"lat": 34.6664, "lng": 135.5010}, "umeda": {"lat": 34.7025, "lng": 135.4959}}
+
+
+
+@dataclass(frozen=True)
+class City:
+    """적재 스크립트가 도시마다 다르게 쓰는 값. seed 파일은 seed_prefix로 도시별로 나눈다(오사카는 접두어 없음)."""
+    code: str
+    bbox: dict
+    start_points: dict
+    wikivoyage_main: str
+    stations_fixture: str
+    seed_prefix: str
+
+    def seed_path(self, name: str) -> Path:
+        return BACKEND / "seed" / f"{self.seed_prefix}{name}"
+
+
+CITIES = {
+    "osaka": City("osaka", OSAKA_BBOX, START_POINTS, "Osaka", "osaka_stations.json", ""),
+    # [제안] 3차 T1 도쿄 23구 중심. 출발 지점은 신주쿠·시부야·도쿄역·아사쿠사.
+    "tokyo": City("tokyo", {"min_lat": 35.53, "max_lat": 35.82, "min_lng": 139.56, "max_lng": 139.92},
+                  {"shinjuku": {"lat": 35.6896, "lng": 139.7006}, "shibuya": {"lat": 35.6580, "lng": 139.7016},
+                   "tokyo": {"lat": 35.6812, "lng": 139.7671}, "asakusa": {"lat": 35.7148, "lng": 139.7967}},
+                  "Tokyo", "tokyo_stations.json", "tokyo_"),
+}
+
+
+def get_city(code: str) -> City:
+    if code not in CITIES:
+        raise ValueError(f"지원하지 않는 도시 코드: {code!r} (가능: {', '.join(sorted(CITIES))})")
+    return CITIES[code]
+
+
+def add_city_arg(ap) -> None:
+    """모든 적재 스크립트의 --city(기본 osaka — 예전 명령 그대로 동작)."""
+    ap.add_argument("--city", default=CITY, choices=sorted(CITIES), help=f"도시 코드(기본 {CITY})")
+
 
 _JA = re.compile(r"[぀-ヿ一-鿿]")
 

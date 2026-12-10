@@ -5,13 +5,18 @@
   python -X utf8 scripts/match_places.py                                               → 짝짓기·병합
   python -X utf8 scripts/resolve_google_ids.py --phase others [--limit 140]           → 그 밖의 장소
   python -X utf8 scripts/resolve_google_ids.py --phase gallery --review                → 수동 확인(1시간 상자)
+  python -X utf8 scripts/resolve_google_ids.py --city tokyo --phase gallery --dry-run   → 도쿄(기본 --city osaka)
+
+도시(--city): place는 city 열, 갤러리 핀(mymaps_row, city 열 없음)은 그 도시 bbox 안 pending 핀만 고른다.
+  seed CSV는 도시별 파일(오사카 seed/mymaps_*.csv, 도쿄 seed/tokyo_mymaps_*.csv)이라 수동 결정이 섞이지 않는다.
+  manual 행은 핀 좌표가 이미 NULL이라 bbox로 못 가르므로, 그 도시 names CSV에 있는 키만 그 도시 것으로 본다.
 
 갤러리 장소: Text Search Pro(id·displayName·location), 핀은 locationBias 힌트. 핀과 구글 위치가 100m 안이고
   이름이 맞으면 place(origin=mymaps, geom NULL, coord_source=google_cache) + place_geo_cache.
   100m 초과·이름 다름·결과 없음·애매하면 match_status='manual'로 두고 후보를 seed/mymaps_manual.csv에 적는다.
   검색이 끝난 행(짝·수동 모두)의 핀 lat·lng는 NULL. displayName은 짝 확인에만 쓰고 저장하지 않는다.
   수동 결정(decision 열: accept | reject | 다른 place_id)은 다음 --phase gallery 실행 때 반영한다(Place Details Essentials).
-그 밖의 장소: geom 없음 → Text Search Pro(id·displayName·location, 오사카 bbox 안) → place_id + 캐시.
+그 밖의 장소: geom 없음 → Text Search Pro(id·displayName·location, 도시 bbox 안) → place_id + 캐시.
   geom 있음 → Text Search IDs Only(id만, geom 둘레 150m 사각형 안) → place_id만.
   받은 place_id를 이미 다른 장소가 갖고 있으면 같은 구글 장소 → 이름이 비슷하면 병합(match_places 규칙), 아니면 목록 출력.
 쿼터: SearchText 하루 150(SKU 무관). --limit(기본 140, 최대 150)만큼만 부르고, 이미 끝난 행은 건너뛰어 나눠 돌린다.
@@ -27,8 +32,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from ingest_common import (BACKEND, CITY, OSAKA_BBOX, distance_m, env_value, in_bbox, place_id,
-                           print_stats)
+from ingest_common import (CITY, OSAKA_BBOX, add_city_arg, distance_m, env_value, get_city, in_bbox,
+                           place_id, print_stats)
 from name_match import name_score
 
 SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
@@ -46,9 +51,8 @@ IDS_BOX_M = 150        # IDs Only 검색을 geom 둘레 이 사각형 안으로 
 NAME_OK = 60           # [조정] 이름 점수 이상이면 같은 이름으로 본다
 GALLERY_PAGE = 5
 
-SEED = BACKEND / "seed"
-NAMES_CSV = SEED / "mymaps_names.csv"
-MANUAL_CSV = SEED / "mymaps_manual.csv"
+NAMES_CSV = get_city(CITY).seed_path("mymaps_names.csv")
+MANUAL_CSV = get_city(CITY).seed_path("mymaps_manual.csv")
 MANUAL_FIELDS = ["map_id", "layer", "name_norm", "candidate_place_id", "reason", "distance_m", "decision"]
 REVIEW_SECONDS = 3600  # 수동 확인 1시간 상자
 PLACE_ID_RE = re.compile(r"[A-Za-z0-9_-]{10,}")
@@ -170,20 +174,20 @@ def judge_gallery(pin, our_names, results):
     return out
 
 
-def judge_other(our_names, results):
-    """geom 없는 장소: 첫 결과가 오사카 bbox 안이고 이름이 맞을 때만."""
+def judge_other(our_names, results, bbox=OSAKA_BBOX):
+    """geom 없는 장소: 첫 결과가 도시 bbox 안이고 이름이 맞을 때만."""
     out = {"google_place_id": None, "lat": None, "lng": None}
     if results:
         top = results[0]
         lat, lng = _loc(top)
-        if in_bbox(lat, lng) and name_score(our_names, [_display(top)]) >= NAME_OK:
+        if in_bbox(lat, lng, bbox) and name_score(our_names, [_display(top)]) >= NAME_OK:
             out.update(google_place_id=top["id"], lat=lat, lng=lng)
     return out
 
 
-def gallery_place_row(names, decision):
+def gallery_place_row(names, decision, city=CITY):
     gid = decision["google_place_id"]
-    return {"id": place_id("mm", gid), "city": CITY, "name_ja": names.get("name_ja") or None,
+    return {"id": place_id("mm", gid), "city": city, "name_ja": names.get("name_ja") or None,
             "name_en": names.get("name_en") or None, "coord_source": "google_cache", "origin": "mymaps",
             "is_community_pick": True, "lesser_known": False, "google_place_id": gid}
 
@@ -263,9 +267,12 @@ def upsert_manual(path, cand):
 
 # ---------- DB ----------
 
+# mymaps_row에는 city 열이 없다 → 그 도시 bbox 안 핀만(import_mymaps_kml이 bbox 안 핀만 넣고, pending 핀은 좌표가 있다).
 GALLERY_SQL = """
 SELECT map_id, layer, name_norm, name, lat, lng FROM mymaps_row
-WHERE match_status = 'pending' ORDER BY map_id, layer, name_norm
+WHERE match_status = 'pending'
+  AND lat BETWEEN %(min_lat)s AND %(max_lat)s AND lng BETWEEN %(min_lng)s AND %(max_lng)s
+ORDER BY map_id, layer, name_norm
 """
 OTHERS_SQL = """
 SELECT id, name_ja, name_en, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lng FROM place
@@ -305,9 +312,9 @@ WHERE id = %(id)s
 """
 
 
-def save_gallery_place(cur, names, decision):
+def save_gallery_place(cur, names, decision, city=CITY):
     """갤러리 장소를 만들거나(같은 구글 장소가 이미 있으면 그 장소를 갤러리 장소로) 캐시를 넣는다. 반환 place id."""
-    p = gallery_place_row(names, decision)
+    p = gallery_place_row(names, decision, city)
     holder = cur.execute(HOLDER_SQL, {"gid": p["google_place_id"], "id": p["id"]}).fetchone()
     if holder:
         cur.execute(MARK_COMMUNITY_SQL, {**p, "id": holder[0]})
@@ -319,28 +326,31 @@ def save_gallery_place(cur, names, decision):
     return pid
 
 
-def run_gallery(conn, client, names, todo, manual_path, stats):
+def run_gallery(conn, client, names, todo, manual_path, stats, city=CITY):
+    bbox = get_city(city).bbox
     for row in todo:
         our = names.get(_key(row), {})
         query = our.get("name_ja") or row["name"]
         pin = (row["lat"], row["lng"])
-        bias = circle(row["lat"], row["lng"], BIAS_RADIUS_M) if row["lat"] is not None else bbox_rect()
+        bias = circle(row["lat"], row["lng"], BIAS_RADIUS_M) if row["lat"] is not None else bbox_rect(bbox)
         results = client.search(query, MASK_PRO, bias=bias, page_size=GALLERY_PAGE)
         d = judge_gallery(pin, [our.get("name_ja"), our.get("name_en"), row["name"]], results)
         del results  # displayName은 여기서 버린다
         if d["status"] == "manual":  # CSV를 먼저(쓰기 실패 시 DB는 pending으로 남아 다음에 다시)
             upsert_manual(manual_path, manual_candidate(row, d))
         with conn.transaction(), conn.cursor() as cur:
-            pid = save_gallery_place(cur, our, d) if d["status"] == "matched" else None
+            pid = save_gallery_place(cur, our, d, city) if d["status"] == "matched" else None
             cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, d, pid))
         stats[d["status"]] = stats.get(d["status"], 0) + 1
 
 
-def apply_manual(conn, client, names, manual_path):
-    """수동 결정 반영. accept·다른 place_id → Place Details Essentials로 위치 → 갤러리 장소."""
+def apply_manual(conn, client, names, manual_path, city=CITY):
+    """수동 결정 반영. accept·다른 place_id → Place Details Essentials로 위치 → 갤러리 장소.
+    manual 행은 핀 좌표가 없어 도시를 모른다 → 이 도시 names CSV에 있는 키만 이 도시 것으로 본다."""
     stats = {"accepted": 0, "rejected": 0, "undecided": 0}
     with conn.cursor() as cur:
-        waiting = {(r[0], r[1], r[2]): r[3] for r in cur.execute(MANUAL_ROWS_SQL).fetchall()}
+        waiting = {(r[0], r[1], r[2]): r[3] for r in cur.execute(MANUAL_ROWS_SQL).fetchall()
+                   if (r[0], r[1], r[2]) in names}
     manual = load_manual(manual_path)
     missing = len(set(waiting) - {_key(c) for c in manual})
     if missing:
@@ -368,7 +378,7 @@ def apply_manual(conn, client, names, manual_path):
             continue
         d = {"status": "matched", "google_place_id": gid, "lat": lat, "lng": lng}
         with conn.transaction(), conn.cursor() as cur:
-            pid = save_gallery_place(cur, names.get(_key(c), {}), d)
+            pid = save_gallery_place(cur, names.get(_key(c), {}), d, city)
             cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, d, pid))
         stats["accepted"] += 1
     return stats
@@ -391,12 +401,13 @@ def handle_same_google_place(cur, place, holder_id):
     return "conflict"
 
 
-def run_others(conn, client, todo_nogeom, todo_geom, stats):
+def run_others(conn, client, todo_nogeom, todo_geom, stats, city=CITY):
+    bbox = get_city(city).bbox
     for place, mask in [(p, MASK_PRO) for p in todo_nogeom] + [(p, MASK_IDS) for p in todo_geom]:
         query = place["name_ja"] or place["name_en"]
         if mask == MASK_PRO:
             d = judge_other([place["name_ja"], place["name_en"]],
-                            client.search(query, MASK_PRO, restriction=bbox_rect()))
+                            client.search(query, MASK_PRO, restriction=bbox_rect(bbox)), bbox)
         else:
             res = client.search(query, MASK_IDS, restriction=rect_around(place["lat"], place["lng"], IDS_BOX_M))
             d = {"google_place_id": res[0]["id"] if res else None}
@@ -456,8 +467,13 @@ def parse_args(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="구글 호출·DB 쓰기 없이 할 일·예상 호출 수")
     ap.add_argument("--offline", action="store_true", help="--dry-run에서 DB도 읽지 않음(갤러리=seed CSV 48곳)")
     ap.add_argument("--review", action="store_true", help="갤러리 수동 확인(1시간 상자, 구글·DB 안 씀)")
-    ap.add_argument("--manual-csv", type=Path, default=MANUAL_CSV)
-    return ap.parse_args(argv)
+    ap.add_argument("--manual-csv", type=Path, default=None,
+                    help="수동 확인 CSV(기본 seed/<도시 접두어>mymaps_manual.csv, 오사카는 접두어 없음)")
+    add_city_arg(ap)
+    args = ap.parse_args(argv)
+    if args.manual_csv is None:
+        args.manual_csv = get_city(args.city).seed_path("mymaps_manual.csv")
+    return args
 
 
 def print_plan(p, phase, manual_ready=0):
@@ -470,7 +486,11 @@ def print_plan(p, phase, manual_ready=0):
 
 def main(argv=None):
     args = parse_args(argv)
-    names = load_names()
+    city = get_city(args.city)
+    names_csv = city.seed_path("mymaps_names.csv")
+    if args.phase == "gallery" and not names_csv.exists():
+        raise SystemExit(f"[resolve] {names_csv.name}이 없습니다 — {args.city} 갤러리 이름표를 먼저 만드세요.")
+    names = load_names(names_csv) if names_csv.exists() else {}
     if args.review:
         review(names, args.manual_csv)
         return
@@ -480,7 +500,7 @@ def main(argv=None):
             return
         gallery = [{"map_id": k[0], "layer": k[1], "name_norm": k[2]} for k in names]
         ready = sum(decision_place_id(c) not in (None, "reject") for c in load_manual(args.manual_csv))
-        print("[resolve] --offline: 갤러리 = seed/mymaps_names.csv 48곳을 모두 pending으로 가정")
+        print(f"[resolve] --offline: 갤러리 = seed/{names_csv.name} {len(names)}곳을 모두 pending으로 가정")
         print_plan(plan(gallery, [], [], "gallery", args.limit), "gallery", ready)
         return
 
@@ -491,9 +511,9 @@ def main(argv=None):
     with connect() as conn:
         conn.row_factory = dict_row
         with conn.cursor() as cur:
-            gallery = cur.execute(GALLERY_SQL).fetchall() if args.phase == "gallery" else []
-            others = cur.execute(OTHERS_SQL, [CITY]).fetchall() if args.phase == "others" else []
-            waiting = {(r["map_id"], r["layer"], r["name_norm"]) for r in cur.execute(MANUAL_ROWS_SQL)}
+            gallery = cur.execute(GALLERY_SQL, city.bbox).fetchall() if args.phase == "gallery" else []
+            others = cur.execute(OTHERS_SQL, [args.city]).fetchall() if args.phase == "others" else []
+            waiting = {k for r in cur.execute(MANUAL_ROWS_SQL) if (k := (r["map_id"], r["layer"], r["name_norm"])) in names}
         nogeom = [o for o in others if o["lat"] is None]
         geom = [o for o in others if o["lat"] is not None]
         p = plan(gallery, nogeom, geom, args.phase, args.limit)
@@ -510,10 +530,10 @@ def main(argv=None):
         stats = {}
         try:
             if args.phase == "gallery":
-                print_stats("resolve 수동 반영", apply_manual(conn, client, names, args.manual_csv))
-                run_gallery(conn, client, names, p["gallery"], args.manual_csv, stats)
+                print_stats("resolve 수동 반영", apply_manual(conn, client, names, args.manual_csv, args.city))
+                run_gallery(conn, client, names, p["gallery"], args.manual_csv, stats, args.city)
             else:
-                run_others(conn, client, p["nogeom"], p["geom"], stats)
+                run_others(conn, client, p["nogeom"], p["geom"], stats, args.city)
         except PlacesError as e:
             hint = "쿼터 소진 — 한국 17시 이후 같은 명령으로 이어서" if e.code == 429 else "키·API 설정·네트워크 확인"
             print(f"[resolve] 중단: {e} — 끝난 행은 저장됨. {hint}.")

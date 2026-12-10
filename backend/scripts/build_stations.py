@@ -1,8 +1,9 @@
-"""Overture base 테마 infrastructure(transit 역) → station. 오사카 bbox의 철도·지하철역(R5 전철 추정).
+"""Overture base 테마 infrastructure(transit 역) → station. 도시(--city, 기본 osaka) bbox의 철도·지하철역(R5 전철 추정).
 
   python scripts/build_stations.py --dry-run         → S3에서 DuckDB로 읽어 DB 없이 행 수·표본만
   python scripts/build_stations.py --fixture         → 같은 역 전체를 app/fixtures/osaka_stations.json에 씀(DB 없을 때 서버가 씀)
   python scripts/build_stations.py [--release ...]   → DATABASE_URL로 upsert(DB 쓰기 — 민규 승인 후)
+  python scripts/build_stations.py --city tokyo --fixture   → 도쿄 bbox 역 → app/fixtures/tokyo_stations.json
 
 출처: Overture base 테마는 OpenStreetMap에서 나온 데이터라 ODbL 1.0이다 → /attributions에 "© OpenStreetMap contributors".
 역 표는 서버 내부 계산(이동시간 추정)에만 쓴다. 추정 시간을 공개 화면에 보여 주므로 ODbL 4.6(파생 DB·만든 방법 제공)이
@@ -19,15 +20,18 @@ import json
 import re
 import time
 
-from ingest_common import BACKEND, CITY, OSAKA_BBOX, distance_m, in_bbox, print_stats, run_db
+from ingest_common import BACKEND, CITY, add_city_arg, distance_m, get_city, in_bbox, print_stats, run_db
 
 RELEASE = "2026-11-18.0"  # ingest_overture와 같은 릴리스로 고정(ID가 릴리스마다 바뀔 수 있음)
 S3 = "s3://overturemaps-us-west-2/release/{release}/theme=base/type=infrastructure/*"
 CLASSES = ("railway_station", "subway_station", "railway_halt")
 DEDUP_M = 150
-FIXTURE_PATH = BACKEND / "app" / "fixtures" / "osaka_stations.json"
 _PAREN = re.compile(r"[(（]([^)）]+)[)）]")
 _REF = re.compile(r"^\s*([A-Za-z]+(?:-[A-Za-z]+)?)")
+
+
+def fixture_path(city: str = CITY):
+    return BACKEND / "app" / "fixtures" / get_city(city).stations_fixture
 
 
 def station_id(gers_id: str) -> str:
@@ -51,20 +55,21 @@ def parse_lines(tags: dict | None) -> list[str]:
     return out
 
 
-def to_station(r: dict) -> dict:
-    return {"id": station_id(r["id"]), "gers_id": r["id"], "city": CITY, "name_ja": r["name"],
+def to_station(r: dict, city: str = CITY) -> dict:
+    return {"id": station_id(r["id"]), "gers_id": r["id"], "city": city, "name_ja": r["name"],
             "name_ko": (r.get("common") or {}).get("ko"), "lat": r["lat"], "lng": r["lng"],
             "lines": parse_lines(r.get("source_tags"))}
 
 
-def filter_rows(rows: list[dict]):
+def filter_rows(rows: list[dict], city: str = CITY):
+    bbox = get_city(city).bbox
     stats = {"fetched": len(rows), "in_bbox": 0, "no_name": 0, "duplicate": 0, "rows": 0}
-    in_box = [r for r in rows if r["class"] in CLASSES and in_bbox(r["lat"], r["lng"])]
+    in_box = [r for r in rows if r["class"] in CLASSES and in_bbox(r["lat"], r["lng"], bbox)]
     stats["in_bbox"] = len(in_box)
     named = [r for r in in_box if (r["name"] or "").strip()]
     stats["no_name"] = len(in_box) - len(named)
     kept: list[dict] = []
-    for s in sorted((to_station(r) for r in named), key=lambda s: s["gers_id"]):
+    for s in sorted((to_station(r, city) for r in named), key=lambda s: s["gers_id"]):
         if any(k["name_ja"] == s["name_ja"] and k["lines"] == s["lines"]
                and distance_m(k["lat"], k["lng"], s["lat"], s["lng"]) <= DEDUP_M for k in kept):
             stats["duplicate"] += 1
@@ -91,12 +96,12 @@ ON CONFLICT (id) DO UPDATE SET
 """
 
 
-def fetch_rows(release: str):
+def fetch_rows(release: str, city: str = CITY):
     import duckdb
 
     con = duckdb.connect()
     con.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2';")
-    b = OSAKA_BBOX
+    b = get_city(city).bbox
     classes = ", ".join(f"'{c}'" for c in CLASSES)
     sql = f"""
         SELECT id, class, names.primary AS name, names.common AS common, source_tags,
@@ -116,16 +121,17 @@ def parse_args(argv=None):
     ap.add_argument("--release", default=RELEASE, help=f"Overture 릴리스(기본 {RELEASE})")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="DB 접속 없이 행 수·표본만 출력")
-    mode.add_argument("--fixture", action="store_true", help=f"DB 대신 {FIXTURE_PATH.name}에 씀")
+    mode.add_argument("--fixture", action="store_true", help="DB 대신 app/fixtures/<도시>_stations.json에 씀")
+    add_city_arg(ap)
     return ap.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
     t0 = time.monotonic()
-    raw = fetch_rows(args.release)
-    stations, stats = filter_rows(raw)
-    print(f"[stations] release={args.release} 읽기 {time.monotonic() - t0:.0f}초")
+    raw = fetch_rows(args.release, args.city)
+    stations, stats = filter_rows(raw, args.city)
+    print(f"[stations] city={args.city} release={args.release} 읽기 {time.monotonic() - t0:.0f}초")
     print_stats("stations", stats)
     print_stats("stations 정보", {"노선 있음": sum(1 for s in stations if s["lines"]),
                                   "한국어 이름 있음": sum(1 for s in stations if s["name_ko"])})
@@ -137,17 +143,18 @@ def main(argv=None):
         raise SystemExit("[stations] 역 0곳이거나 노선 정보가 하나도 없음 — 쓰지 않고 중단")
     if args.fixture:
         rows = fixture_rows(stations)
-        FIXTURE_PATH.write_text(json.dumps({"city": CITY, "source": f"Overture base {args.release} (ODbL, © OpenStreetMap contributors)",
+        out = fixture_path(args.city)
+        out.write_text(json.dumps({"city": args.city, "source": f"Overture base {args.release} (ODbL, © OpenStreetMap contributors)",
                                             "stations": rows}, ensure_ascii=False, indent=1) + "\n",
                                 encoding="utf-8", newline="\n")
-        print(f"[stations] fixture {len(rows)}곳 → {FIXTURE_PATH.relative_to(BACKEND)}")
+        print(f"[stations] fixture {len(rows)}곳 → {out.relative_to(BACKEND)}")
         return
 
     def work(conn):
         with conn.cursor() as cur:
             cur.executemany(UPSERT_SQL, stations)
-            n = cur.execute("SELECT count(*) FROM station WHERE city = %s", (CITY,)).fetchone()[0]
-        print(f"[stations] DB station({CITY}) = {n}  (release {args.release} — INDEX에 기록)")
+            n = cur.execute("SELECT count(*) FROM station WHERE city = %s", (args.city,)).fetchone()[0]
+        print(f"[stations] DB station({args.city}) = {n}  (release {args.release} — INDEX에 기록)")
 
     run_db(work)
 

@@ -141,3 +141,28 @@ def test_main_rejects_empty_csv(tmp_path):
     p.write_text("id,theme,basis\n", encoding="utf-8")
     with pytest.raises(SystemExit):
         ep.main(["--dry-run", "--csv", str(p)])
+
+
+# ---------- 다도시(--city) ----------
+
+def test_apply_checks_no_theme_for_given_city():
+    parsed, _ = ep.validate_rows([row(theme="sight", basis='{"theme": "default"}')])
+    cur = FakeCursor()
+    ep.apply_updates(cur, parsed, "tokyo")
+    assert cur.calls[-1] == (ep.NO_THEME_SQL, ("tokyo",))
+
+
+def test_main_default_csv_is_per_city(monkeypatch):
+    seen = []
+
+    def fake_read(path):
+        seen.append(path)
+        return [row(theme="sight", basis='{"theme": "default"}')]
+
+    monkeypatch.setattr(ep, "read_csv", fake_read)
+    ep.main(["--dry-run"])
+    ep.main(["--dry-run", "--city", "tokyo"])
+    assert seen == [str(ep.CSV_PATH), str(BACKEND / "seed" / "tokyo_enrich_places.csv")]
+    assert ep.CSV_PATH == BACKEND / "seed" / "enrich_places.csv"
+    with pytest.raises(SystemExit):
+        ep.main(["--dry-run", "--city", "nagoya"])
