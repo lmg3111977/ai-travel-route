@@ -7,7 +7,7 @@
 - 꼭 갈 곳(P4)은 무리를 나눈 뒤 중심이 가장 가까운 날 하루에만 넣는다(그날 탐색이 반드시 포함). 휴무 안내는 그날 요일로.
 - 출발점: 입력 문장의 출발지·숙소(D-079 A안, 따로 입력 칸 없음)가 있으면 그 도시의 모든 날에 같은 출발점, 없으면 날마다
   무리 중심에서 가장 가까운 지명(recommend.start_point 코드). 3차 T1-2: 문장은 도시마다 그 도시 지명 사전으로 읽는다
-  (간사이+간토면 "신주쿠 숙소"는 도쿄 날에만, "난바 숙소"는 오사카 날에만). 문장 출발점에서 상한 안 루트가 없는 날(숙소에서 먼 무리)은
+  (간사이+간토면 "신주쿠 숙소"는 도쿄 날에만, "난바 숙소"는 오사카 날에만, 두 도시에 다 있는 "니혼바시"는 어느 날에도 쓰지 않음). 문장 출발점에서 상한 안 루트가 없는 날(숙소에서 먼 무리)은
   그날만 자동 출발점.
 - 하루 = 단일 루트의 하루(full)와 같은 규칙: 그날 출발점 반경(이동 범위)·휴무(그날 요일)·한 번 이동 상한·완화(반경 → 상한 →
   장소 수)·P1b 정확 탐색(pipeline.route_for). 날마다 5~7곳, 완화하면 3곳까지.
@@ -179,7 +179,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     # 3차 T1-2: 문장은 도시마다 그 도시 지명 사전으로 읽는다(걷기·범위·꼭 갈 곳 단서는 도시와 무관). 문장 출발지·숙소·near
     # 지역은 그 지명이 있는 도시의 날에만(noted_by). st.kw_hints(rec_log 요약·반영 태그)는 출발점이 나온 도시, 없으면 지명이
     # 나온 첫 도시, 그것도 없으면 첫 도시의 것
-    kw = {c: note_parser.parse(req.note, c) for c in cities}
+    kw = {c: note_parser.parse(req.note, c, cities) for c in cities}
     noted_by = {c: n for c in cities if (n := recommend.note_start(kw[c], control.range))}
     note_city = next((c for c in cities if c in noted_by), next((c for c in cities if kw[c].areas), cities[0]))
     st.kw_hints = kw[note_city]

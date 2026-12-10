@@ -13,6 +13,7 @@
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from functools import lru_cache
 
 # 오사카 주요 지명·역(D-072 ④). 코드 → 별칭(한국어·일본어·영문, 영문은 소문자로 비교). 같은 글자가 겹치면 긴 별칭이 이긴다
 # ("신오사카역" ⊃ "오사카역").
@@ -59,8 +60,7 @@ AREA_COORDS: dict[str, tuple[float, float]] = {
 }
 # 3차 T1-2(D-060 ⑤) [제안] 도쿄 주요 거점(23구 중심 + 기치조지). 코드는 도시 사이에 겹치지 않는다(채점 hints.start가 코드만 받음).
 # "도쿄" 한 단어는 넣지 않는다("도쿄 여행"이 도쿄역이 되지 않게). 도시 출발 지점(ingest_common.CITIES["tokyo"]) 4곳 포함.
-# 다른 도시 사전과 겹치거나 서로 포함되는 별칭은 넣지 않는다(여러 날 간사이+간토에서 한 지명이 두 도시 출발점이 되지 않게 —
-# 니혼바시·日本橋는 오사카 닛폰바시 별칭이라 도쿄는 영문만)
+# 다른 도시와 겹치는 별칭(니혼바시·日本橋 = 오사카 닛폰바시)은 여러 도시를 함께 읽을 때만 무시한다(parse의 trip_cities)
 TOKYO_AREAS: dict[str, tuple[str, ...]] = {
     "shinjuku": ("신주쿠", "新宿", "shinjuku"),
     "shibuya": ("시부야", "渋谷", "shibuya"),
@@ -78,7 +78,7 @@ TOKYO_AREAS: dict[str, tuple[str, ...]] = {
     "tsukiji": ("츠키지", "쓰키지", "築地", "tsukiji"),
     "ryogoku": ("료고쿠", "両国", "ryogoku"),
     "oshiage": ("오시아게", "押上", "스카이트리", "スカイツリー"),
-    "nihonbashi": ("nihonbashi",),
+    "nihonbashi": ("니혼바시", "日本橋", "nihonbashi"),
     "kichijoji": ("기치조지", "吉祥寺", "kichijoji"),
 }
 TOKYO_AREA_COORDS: dict[str, tuple[float, float]] = {  # 대표 역·광장(공개 지도 기준 대략값, 구글 값 아님)
@@ -124,6 +124,14 @@ def _alias_list(areas: dict[str, tuple[str, ...]]) -> list[tuple[str, str]]:
 
 
 _CITY_ALIASES = {city: _alias_list(areas) for city, areas in CITY_AREAS.items()}
+
+
+@lru_cache(maxsize=32)
+def _trip_aliases(city: str, trip_cities: tuple[str, ...]) -> list[tuple[str, str]]:
+    """그 도시 별칭 중 같은 여행의 다른 도시 별칭과 같거나 서로 포함되는 것을 뺀다(어느 도시 지명인지 모름 → 지명 단서 없음).
+    다른 도시가 없으면 그 도시 별칭 그대로."""
+    others = [a for o in trip_cities if o != city for a, _ in _CITY_ALIASES.get(o, ())]
+    return [(a, code) for a, code in _CITY_ALIASES.get(city, ()) if not any(a in b or b in a for b in others)]
 
 # 지명 바로 뒤(after)·앞(before) 말로 역할을 정한다
 # 숙소 낱말: 구어체·영문("에어비앤비가 신사이바시쪽"·"난바역앞 비지니스호텔"·"namba hotel")
@@ -222,9 +230,9 @@ class NoteHints:
                 "less_walking": self.less_walking_hint}
 
 
-def _areas(text: str, city: str = "osaka") -> list[tuple[int, int, str]]:
+def _areas(text: str, city: str = "osaka", trip_cities: tuple[str, ...] = ()) -> list[tuple[int, int, str]]:
     """겹치지 않는 지명 (시작, 끝, 코드), 앞에서부터. 겹치면 앞에서 시작한 것, 같은 자리면 긴 것("신오사카역" ⊃ "오사카역")."""
-    found = sorted(((m.start(), -len(alias), code) for alias, code in _CITY_ALIASES.get(city, ())
+    found = sorted(((m.start(), -len(alias), code) for alias, code in _trip_aliases(city, trip_cities)
                     for m in re.finditer(re.escape(alias), text)))
     taken: list[tuple[int, int, str]] = []
     for s, neg_len, code in found:
@@ -435,12 +443,13 @@ def _place_negated(text: str, e: int, nxt: int) -> bool:
     return bool(_PLACE_NEG.search(seg))
 
 
-def parse(note: str | None, city: str = "osaka") -> NoteHints:
-    """정리된 note → 단서. note가 없으면 모두 비어 있음(PS 전과 같은 동작). city: 지명 사전을 고를 도시(3차 T1-2, 기본 오사카)."""
+def parse(note: str | None, city: str = "osaka", trip_cities: Iterable[str] = ()) -> NoteHints:
+    """정리된 note → 단서. note가 없으면 모두 비어 있음(PS 전과 같은 동작). city: 지명 사전을 고를 도시(3차 T1-2, 기본 오사카).
+    trip_cities: 같은 여행의 도시들(여러 날 여러 묶음) — 다른 도시와 겹치는 별칭은 어느 도시인지 몰라 읽지 않는다."""
     if not note:
         return NoteHints()
     text = note.casefold()  # 영문 별칭 비교용(한글·일본어는 그대로)
-    areas = _areas(text, city)
+    areas = _areas(text, city, tuple(trip_cities))
     roles: dict[str, str] = {}
     for n, (s, e, code) in enumerate(areas):
         # 제외한 지명("난바 말고 텐노지")은 역할로 쓰지 않는다(areas에는 남김 — effective_range는 보수적으로 컨트롤)

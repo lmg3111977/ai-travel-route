@@ -109,10 +109,6 @@ def test_osaka_note_parsing_is_unchanged_by_city_default():
 def test_tokyo_area_dictionary_is_consistent():
     tokyo = note_parser.TOKYO_AREAS
     assert not set(tokyo) & set(note_parser.AREAS)  # 코드가 도시 사이에 겹치지 않음(hints.start가 코드만 받음)
-    osaka_aliases = [a.casefold() for names in note_parser.AREAS.values() for a in names]
-    for code, names in tokyo.items():  # 별칭도 겹치거나 포함되지 않음(한 지명이 두 도시 출발점이 되지 않게)
-        for t in names:
-            assert not any(t.casefold() in o or o in t.casefold() for o in osaka_aliases), (code, t)
     assert set(tokyo) == set(note_parser.TOKYO_AREA_COORDS)
     assert set(TOKYO.start_points) <= set(tokyo)  # 도시 출발 지점은 지명 사전에도 있다(이름 표시)
     b = TOKYO.bbox
@@ -297,10 +293,22 @@ def test_tokyo_single_route_and_replace(use):
     assert body["route"]["start"]["code"] == "shinjuku" and body["place"]["id"].startswith("pl_tk_")
 
 
-def test_osaka_lodging_is_not_read_as_tokyo_in_multi_region():
+def test_shared_alias_is_ignored_only_when_both_cities_are_in_the_trip(use):
+    """니혼바시·日本橋는 오사카(닛폰바시)·도쿄(니혼바시) 둘 다의 별칭: 한 도시 여행이면 그 도시 것, 간사이+간토 여러 날이면
+    어느 도시인지 몰라 두 도시 모두 문장 출발점으로 쓰지 않는다."""
+    both = ("osaka", "tokyo")
     for note in ("니혼바시 숙소에 묵어요", "日本橋 숙소"):
         assert note_parser.parse(note, "osaka").lodging_hint == "nipponbashi"
-        assert note_parser.parse(note, "tokyo").lodging_hint is None
+        assert note_parser.parse(note, "tokyo").lodging_hint == "nihonbashi"
+        assert note_parser.parse(note, "osaka", both).lodging_hint is None
+        assert note_parser.parse(note, "tokyo", both).lodging_hint is None
+    assert note_parser.parse("난바 숙소", "osaka", both).lodging_hint == "namba"  # 겹치지 않는 별칭은 그대로
+    assert note_parser.parse("니혼바시 숙소", "osaka", ("osaka",)) == note_parser.parse("니혼바시 숙소")
+    svc = services(tokyo_repo())
+    events = run_sse(use(svc), {**BODY, "duration": "multi", "days": 2, "regions": ["kansai", "kanto"],
+                                "themes": ["sight", "food", "cafe"], "budget": "high", "note": "니혼바시 숙소에 묵어요"})
+    assert svc.repo.rec_logs[-1]["meta"]["multi"]["start_sources"] == ["auto", "auto"]
+    assert [e for k, e in events if k == "route"][1]["start"]["code"] != "nihonbashi"
 
 
 def test_active_city_without_region_is_422_not_500(use, monkeypatch):
@@ -310,6 +318,7 @@ def test_active_city_without_region_is_422_not_500(use, monkeypatch):
     r = c.post("/api/routes", json={**BODY, "city": "kyoto"})
     assert r.status_code == 422 and "도시" in r.json()["hint"]
     assert c.get("/api/places/search", params={"q": "x", "city": "kyoto"}).status_code == 422
+    assert [x["code"] for x in c.get("/api/cities").json()] == ["osaka"]  # 목록도 같은 기준
 
 
 def test_tokyo_and_osaka_multi_day(use):

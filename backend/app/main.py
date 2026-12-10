@@ -226,7 +226,7 @@ async def health_deep(h: DbHealth | None = Depends(get_db_health)) -> JSONRespon
 
 @app.get("/api/cities")
 async def cities(svc: pipeline.Services = Depends(get_services)) -> list[City]:
-    rows = await asyncio.to_thread(svc.repo.cities)
+    rows = _selectable(await asyncio.to_thread(svc.repo.cities))
     return [City(code=c.code, name_ko=c.name_ko, bbox=c.bbox, start_points=c.start_points, country_code=c.country_code,
                  timezone=c.timezone, currency=c.currency, local_lang=c.local_lang) for c in rows]
 
@@ -243,14 +243,17 @@ async def refused(request: Request, exc: Refused) -> JSONResponse:
     return error_response(exc.status, exc.code, exc.hint, exc.cap)
 
 
-REGION_CITIES = {c for cities in REGIONS.values() for c in cities}
+def _selectable(rows) -> list:
+    """서비스 중인(활성, repo.cities) 도시 중 여행 지역 묶음(REGIONS)에 있는 것(3차 T1-2). 묶음이 없으면 파이프라인이 돌 수
+    없어 DB에서 켜져 있어도 고를 수 없다. 도시 목록·요청 검사가 같은 기준을 쓴다."""
+    region_cities = {c for cities in REGIONS.values() for c in cities}
+    return [c for c in rows if c.code in region_cities]
 
 
 async def _active_cities(svc: pipeline.Services) -> set[str]:
-    """서비스 중인(활성) 도시 코드(3차 T1-2, repo.cities는 활성 도시만). 여행 지역 묶음(REGIONS)에 없는 도시는 DB에서 켜져
-    있어도 고를 수 없다(묶음이 없으면 파이프라인이 돌 수 없음). 읽지 못하면 503(닫힌 쪽)."""
+    """고를 수 있는 도시 코드(_selectable). 읽지 못하면 503(닫힌 쪽)."""
     try:
-        return {c.code for c in await asyncio.to_thread(svc.repo.cities)} & REGION_CITIES
+        return {c.code for c in _selectable(await asyncio.to_thread(svc.repo.cities))}
     except Exception:
         log.exception("도시 목록 읽기 실패")
         raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
