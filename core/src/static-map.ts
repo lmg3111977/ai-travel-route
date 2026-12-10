@@ -1,4 +1,4 @@
-import type { LatLng } from "./contract";
+import type { LatLng, Leg } from "./contract";
 import { dayView, dayCount, type RouteState } from "./route-state";
 import { color, dayColor } from "./design-tokens";
 import { legPaths } from "./timeline";
@@ -83,12 +83,13 @@ export function staticMapUrl(s: RouteState, start: LatLng | null, opts: { key: s
 }
 
 /** 바탕 이미지(0~W·0~H 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발, 방문 순서 1~n). start가 null이면 출발 핀 없음. */
-export function staticOverlay(s: RouteState, start: LatLng | null, box?: MapBox): StaticOverlay {
+export function staticOverlay(s: RouteState, start: LatLng | null, box?: MapBox, corrected?: (leg: Leg) => boolean): StaticOverlay {
   const img = staticImageSize(box);
   const f = frameOf(allPoints(s, start), img);
   return {
     zoom: f.zoom, width: img.w, height: img.h,
-    lines: legPaths(s.legs, s.places, start).map((l) => ({ to: l.to, dashed: l.dashed, points: l.path.map((p) => project(p, f, img)) })),
+    // 보정한 구간은 점선 그대로 색만 파랑(결과.md 5-1-7)
+    lines: legPaths(s.legs, s.places, start, corrected).map((l) => ({ to: l.to, dashed: l.dashed, ...(l.corrected ? { color: WALK_COLOR } : {}), points: l.path.map((p) => project(p, f, img)) })),
     pins: [
       ...(start ? [{ id: "start", label: START_LABEL, start: true, ...project(start, f, img) }] : []),
       ...s.places.map((p, i) => ({ id: p.id, label: String(i + 1), start: false, ...project(p, f, img) })),
@@ -132,13 +133,13 @@ export function staticMapUrlAll(s: RouteState, opts: { key: string; box?: MapBox
 }
 
 /** P5 [전체] 지도 덧그림: 모든 날의 선(도보 실선·추정 점선)과 핀(날마다 ①부터, 출발 핀은 날마다)을 날짜별 색으로. 핀 id = 장소 id(날짜 사이 중복 없음), 출발 핀 id = "start-{d}". */
-export function staticOverlayAll(s: RouteState, box?: MapBox): StaticOverlay {
+export function staticOverlayAll(s: RouteState, box?: MapBox, corrected?: (leg: Leg, day: number) => boolean): StaticOverlay {
   const img = staticImageSize(box);
   const f = frameOf(allDayPoints(s), img);
   const lines: OverlayLine[] = [], pins: OverlayPin[] = [];
   for (let day = 1; day <= dayCount(s); day++) {
     const v = dayView(s, day), c = dayColor(day), start = startOf(v);
-    legPaths(v.legs, v.places, start).forEach((l) =>
+    legPaths(v.legs, v.places, start, corrected && ((l) => corrected(l, day))).forEach((l) =>
       lines.push({ to: l.to, dashed: l.dashed, day, color: c, points: l.path.map((p) => project(p, f, img)) }));
     if (start) pins.push({ id: `start-${day}`, label: START_LABEL, start: true, day, color: c, ...project(start, f, img) });
     v.places.forEach((p, i) => pins.push({ id: p.id, label: String(i + 1), start: false, day, color: c, ...project(p, f, img) }));

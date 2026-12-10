@@ -37,11 +37,16 @@ describe("design tokens", () => {
     expect(contrastRatio(color.lineInput, color.surface)).toBeGreaterThanOrEqual(3);
   });
 
-  it("P5 날짜별 색: 토큰은 모두 64개, day2~day7은 --color-day-N 이름이고 tokens.css와 같다", () => {
+  it("P5 날짜별 색: 토큰은 모두 67개, day2~day7은 --color-day-N 이름이고 tokens.css와 같다", () => {
     const v = cssVars();
-    expect(Object.keys(v)).toHaveLength(64);
+    expect(Object.keys(v)).toHaveLength(67);
     for (const n of [2, 3, 4, 5, 6, 7]) expect(v[`--color-day-${n}`]).toBe(color[`day${n}` as "day2"]);
     expect(Object.keys(v).filter((k) => k.startsWith("--color-day-"))).toHaveLength(6);
+  });
+
+  it("M8·M9 모션 토큰 3개: fly 600ms·settle 240ms·fly-easing", () => {
+    const v = cssVars();
+    expect([v["--motion-fly"], v["--motion-settle"], v["--motion-fly-easing"]]).toEqual(["600ms", "240ms", "cubic-bezier(0.2, 0, 0, 1)"]);
   });
 
   it("P5 날짜별 색: 2~7일차는 흰 바탕 4.5:1·지도 바탕 3:1 이상이고 route·est·pick 및 서로 다르다", () => {

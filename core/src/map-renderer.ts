@@ -25,6 +25,8 @@ export interface MapRenderer {
   showAll(days: DayDraw[]): void;
   /** 카드 강조: 구간이면 다른 선을 연하게 하고 그 선에 맞춰 확대, 장소면 그 위치로 이동, null이면 원래 색·전체 보기. */
   focus(f: MapFocus | null): void;
+  /** 보정 패널이 지도 오른쪽을 가린 폭(px). 구간 확대가 가려지지 않은 왼쪽에 맞춰진다. 0이면 가림 없음. */
+  setInsetRight?(px: number): void;
   /** 루트 전체 보기(showRoute가 맞춘 시점)로 돌아간다. 강조는 그대로. */
   resetView(): void;
   clear(): void;
@@ -132,6 +134,7 @@ export async function createMapRenderer(
     opts.onMoved?.(!!homeCam && (Math.abs(zoom - homeCam.zoom) > 1e-6
       || Math.abs(c.lat() - homeCam.lat) > 1e-7 || Math.abs(c.lng() - homeCam.lng) > 1e-7));
   });
+  let insetRight = 0; // 보정 패널이 오른쪽을 가린 폭(px)
   let routeMarkers: google.maps.marker.AdvancedMarkerElement[] = []; // 출발 핀·"추정" 표시
   let added = 0; // route 전 핀 번호는 도착 순서
 
@@ -152,7 +155,7 @@ export async function createMapRenderer(
     if (leg) {
       const b = new LatLngBounds();
       leg.path.forEach((pt) => b.extend(pt));
-      if (!fly(fitCamera(leg.path, el.clientWidth, el.clientHeight, 80, maxZoom()))) map.fitBounds(b, 80);
+      if (!fly(fitCamera(leg.path, el.clientWidth, el.clientHeight, 80, maxZoom(), insetRight))) map.fitBounds(b, insetRight > 0 ? { top: 80, bottom: 80, left: 80, right: 80 + insetRight } : 80);
     } else if (f?.kind === "place") {
       const pos = markers.get(f.id)?.marker.position;
       if (pos && !fly({ lat: lat(pos), lng: lng(pos), zoom: Math.max(map.getZoom() ?? 0, 16) })) { map.panTo(pos); map.setZoom(Math.max(map.getZoom() ?? 0, 16)); }
@@ -190,8 +193,10 @@ export async function createMapRenderer(
       }
       for (const p of paths) {
         p.path.forEach((pt) => ext(pt));
-        lines.push({ to: p.to, dashed: p.dashed, path: p.path, line: p.dashed
-          ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1) })
+        // 보정한 구간(결과.md 5-1-7)은 점선 그대로 색만 파랑
+        const tone = p.corrected ? WALK_COLOR : undefined;
+        lines.push({ to: p.to, dashed: p.dashed, path: p.path, tone, line: p.dashed
+          ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1, tone) })
           : new Polyline({ map, path: p.path, strokeColor: WALK_COLOR, strokeOpacity: 0.85, strokeWeight: LINE }) });
         if (p.estimated) {
           const mid = p.path[Math.floor((p.path.length - 1) / 2)];
@@ -242,6 +247,7 @@ export async function createMapRenderer(
       queued = capture && f ? f : undefined;
       if (!queued) applyFocus(f);
     },
+    setInsetRight(px) { insetRight = Math.max(0, px || 0); },
     resetView: () => goHome(true),
     clear() {
       stopFly();

@@ -64,4 +64,7 @@
   --size-ad-banner: 90px;
   --motion-focus: 800ms;
   --motion-easing: linear;
+  --motion-fly: 600ms;
+  --motion-settle: 240ms;
+  --motion-fly-easing: cubic-bezier(0.2, 0, 0, 1);
 }

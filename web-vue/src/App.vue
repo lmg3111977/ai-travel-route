@@ -4,7 +4,7 @@ import {
   addSeen, applyReplace, buildReplaceRequest, dayCount, dayDate, dayPlaces, dayView, drawAll, errorNotice, formatTripDate, isMultiDay, loadSeen, replaceErrorText, replaceRoute, saveSeen, shortDate, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticMapUrlAll, staticOverlay, staticOverlayAll, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type MustPick, type RouteState, splitPicks, LEGAL_DOCS, type LegalPath, legalChangeTag, minScrollDelta,
-  COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
+  fixText, size as sizeToken, space as spaceToken, COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -17,6 +17,8 @@ import ExampleDialog from "./ExampleDialog.vue";
 import ReplaceDialog from "./ReplaceDialog.vue";
 import ReportDialog from "./ReportDialog.vue";
 import DocDialog from "./DocDialog.vue";
+import TransitFixPanel from "./TransitFixPanel.vue";
+import { useTransitFix } from "./useTransitFix";
 import { DOC_TITLE, docLinkPath, isDocPath } from "./docs";
 
 const OSAKA_CENTER = { lat: 34.6662, lng: 135.5013 }; // 상세 지도를 처음 열 때의 가운데(루트를 그리면 전체 보기로 옮겨 감)
@@ -134,9 +136,9 @@ function paneSrc(k: string): string {
 }
 function paneOverlay(k: string) {
   if (!paneSrc(k)) return { lines: [], pins: [] };
-  if (k === "all") return staticOverlayAll(state.value, mapBox.value ?? undefined);
-  const v = viewOf(k);
-  return staticOverlay(v, llOf(v), mapBox.value ?? undefined);
+  if (k === "all") return staticOverlayAll(state.value, mapBox.value ?? undefined, (l, d) => fxCorrected(l, d));
+  const v = viewOf(k), day = k === "one" ? null : Number(k);
+  return staticOverlay(v, llOf(v), mapBox.value ?? undefined, (l) => fxCorrected(l, day)); // 보정한 구간은 파랑 점선(5-1-7)
 }
 const startTitleOf = (k: string) => (k === "all" ? undefined : viewOf(k).start ? `${viewOf(k).start!.name_ko} 출발` : undefined);
 const staticFailed = computed(() => !!failedKeys.value[curKey.value]);
@@ -156,24 +158,46 @@ function dropMaps(day: number) {
 }
 const placeNames = computed(() => Object.fromEntries(state.value.places.map((p) => [p.id, p.name_ko])));
 // 상세 지도에 마지막으로 그린 결과·지도 이름·강조(메모리에만). 기본↔상세를 오가도 같은 결과면 다시 그리지 않는다(구글 재요청 없음)
-let drawn: { s: RouteState; key: string } | undefined;
+let drawn: { s: RouteState; key: string; fixed: string } | undefined;
 let liveFocus: MapFocus | null = null;
 const same = (a: MapFocus | null, b: MapFocus | null) => a === b || sameFocus(a, b);
 // 결과 카드를 누르면 지도에서 강조(이동 카드 = 그 선만 진하게·확대, 장소 카드 = 그 위치로). 같은 카드·지도 밖을 누르면 해제
 const focus = ref<MapFocus | null>(null);
 const liveMoved = ref(false); // 라이브 지도가 전체 보기에서 벗어났는지(위치 초기화 버튼)
 function pick(f: MapFocus) { focus.value = sameFocus(focus.value, f) ? null : f; }
+// 대중교통 [추정] 구간 보정(결과.md 5-1): 값은 이 화면 메모리에만(저장소·서버 0). 보정 중인 구간은 지도·시간표에서 고른 구간으로 보인다
+const {
+  say: fxSay, fix, msg: fxMsg, drop: fxDrop, hiding: fxHiding, flash: fxFlash, chips: fxChips, open: fxOpen, info: fxInfo, banner: fxBanner, remaining: fxRemaining, desktop: fxDesktop,
+  corrected: fxCorrected, correctionOf: fxCorrectionOf, openPanel: fxOpenPanel, move: fxMove, closePanel: fxClosePanel, confirm: fxConfirm, dismissTouch: fxDismissTouch,
+} = useTransitFix({ state, tab, selectTab: (t) => selectTab(t), focusLeg: (to) => { focus.value = to ? { kind: "leg", to } : null; } });
+watch(replaceMsg, (m) => { if (!m) fxDrop.value = ""; }, { flush: "sync" }); // 바꾸기 알림이 지워지면 이어 읽던 알림도 지운다
+watch(() => Object.keys(fix.value.items).join("~"), () => redrawLive()); // 보정한 구간 선 색(파랑 점선)이 상세 지도에도 반영
+/** 보정 패널이 지도 오른쪽을 가린 폭(px). 실제로 재서(지도 틀 오른쪽 − 패널 왼쪽), 못 재면 토큰(패널 폭 + 여백)으로, 지도 틀 폭보다는 작게(결과.md 5-1-5). */
+const fixPad = ref(0);
+function measureFixPad() {
+  const tok = parseFloat(sizeToken.panel) + parseFloat(spaceToken.xxl);
+  const panel = document.querySelector<HTMLElement>(".fix-panel");
+  const frame = [...document.querySelectorAll<HTMLElement>('[data-testid="static-map-frame"]')].find((f) => f.offsetWidth > 0) ?? document.querySelector<HTMLElement>('[data-testid="static-map-frame"]');
+  const fw = frame?.clientWidth || Infinity;
+  const measured = panel && frame ? frame.getBoundingClientRect().right - panel.getBoundingClientRect().left : 0;
+  const p = measured > 0 ? measured : tok;
+  fixPad.value = Math.max(0, Math.min(p, fw - 1));
+}
+watch(fxOpen, (o) => { if (o) { measureFixPad(); void nextTick(measureFixPad); } });
+onMounted(() => window.addEventListener("resize", measureFixPad));
+onBeforeUnmount(() => window.removeEventListener("resize", measureFixPad));
 function onLayoutClick(e: MouseEvent) {
   const t = e.target as Element;
   // 문서 팝업 링크·팝업 안 클릭은 고른 카드를 그대로 둔다(팝업을 닫으면 보던 그대로)
-  if (focus.value && !t.closest(".map-wrap, [data-focus], .doc-links, dialog.doc")) focus.value = null;
+  if (focus.value && !t.closest(".map-wrap, [data-focus], .doc-links, dialog.doc, .fix-panel, .fix-banner-wrap")) focus.value = null;
 }
 const docDlg = ref<InstanceType<typeof DocDialog>>();
 function openDoc(e: MouseEvent) {
   const p = docLinkPath(e);
   if (p && docDlg.value) { e.preventDefault(); void docDlg.value.open(p, (e.target as Element).closest("a")); }
 }
-watch(focus, (f) => { if (liveMap.value && renderer) { renderer.focus(f); liveFocus = f; } });
+watch(fxOpen, () => { if (liveMap.value && renderer && focus.value) { renderer.setInsetRight?.(fxOpen.value ? fixPad.value : 0); renderer.focus(focus.value); } }, { flush: "post" }); // 패널을 열고 닫을 때 같은 구간도 다시 맞춘다
+watch(focus, (f) => { if (liveMap.value && renderer) { renderer.setInsetRight?.(fxOpen.value ? fixPad.value : 0); renderer.focus(f); liveFocus = f; } });
 /** 지도(기본·상세)의 번호를 누름 = 카드를 누른 것과 같음. 고른 카드가 시간표 칸에서 잘려 있으면 잘린 만큼만 스크롤한다. */
 /** 날짜 탭 바꾸기: 고른 카드를 풀고(번호는 날마다 ①부터) 지도를 그 탭 것으로. 상세 지도는 다시 불러오지 않고 핀·선만 바꾼다. */
 function selectTab(t: "all" | number) {
@@ -326,11 +350,11 @@ async function loadMap() {
 function redrawLive() {
   if (!liveMap.value || !renderer) return;
   try {
-    const s = toRaw(state.value), key = curKey.value;
-    if (drawn?.s !== s || drawn.key !== key) {
-      if (key === "all") drawAll(renderer, s);
-      else { const v = key === "one" ? s : dayView(s, Number(key)); drawState(renderer, v, llOf(v), v.start?.name_ko); }
-      drawn = { s, key };
+    const s = toRaw(state.value), key = curKey.value, fixed = Object.keys(fix.value.items).join("~");
+    if (drawn?.s !== s || drawn.key !== key || drawn.fixed !== fixed) {
+      if (key === "all") drawAll(renderer, s, (l, d) => fxCorrected(l, d));
+      else { const v = key === "one" ? s : dayView(s, Number(key)); drawState(renderer, v, llOf(v), v.start?.name_ko, (l) => fxCorrected(l, key === "one" ? null : Number(key))); }
+      drawn = { s, key, fixed };
       liveFocus = null; // 다시 그리면 전체 보기·강조 없음
     }
     if (!same(liveFocus, focus.value)) { renderer.focus(focus.value); liveFocus = focus.value; } // 기본 지도에서 바꾼 강조
@@ -555,7 +579,7 @@ async function run(excludeIds: string[] = []) {
 </script>
 
 <template>
-  <main class="layout" :class="{ result: showMap, doc: !showMap && !isTextPage }" @click="onLayoutClick">
+  <main class="layout" :class="{ result: showMap, doc: !showMap && !isTextPage, 'fix-open': showMap && fxOpen }" @click="onLayoutClick">
     <!-- 글만 있는 화면(출처·방침·약관) -->
     <section v-if="isTextPage" class="panel wide">
       <h1><a href="/" class="home">AI 여행 루트</a></h1>
@@ -591,9 +615,11 @@ async function run(excludeIds: string[] = []) {
     <section v-else class="panel">
       <ResultPanel :state="state" :conditions="condSummary" :range="form.range" :tab="tab" :req-city="form.city" :city-names="cityNames" :custom-sent="sentCustom" @tab="selectTab"
                    :start-label="curView.start?.name_ko ?? null" :trip-date="form.trip_date" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
-                   :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
+                   :replace-error-id="replaceErrorId" :replace-msg="replaceMsg && fxDrop ? `${replaceMsg} ${fxDrop}` : replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
-                   :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt"
+                   :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt && !fxOpen"
+                   :banner="fxBanner" :hiding="fxHiding" :desktop="fxDesktop" :fix-msg="fxMsg" :flash="fxFlash" :fix-of="fxCorrectionOf"
+                   @fix-open="fxOpenPanel" @fix-dismiss="fxDismissTouch"
                    :comment="comment" :comment-text="commentText" :comment-msg="commentMsg"
                    @comment-text="(v) => (commentText = v)" @send-comment="sendComment" @close-comment="closeComment"
                    @stars="(v) => (stars = v)" @rate="rate" @report="(p) => report?.open(p)" @close-prompt="closePrompt"
@@ -608,6 +634,9 @@ async function run(excludeIds: string[] = []) {
         </template>
       </ResultPanel>
     </section>
+    <!-- 대중교통 구간 보정 패널(결과.md 5-1-5, 비모달): 시간표 바로 뒤에 두고(Tab 순서) CSS로 지도 무대 오른쪽에 얹는다. 막·초점 가두기·바깥 클릭 닫기 없음 -->
+    <TransitFixPanel v-if="showMap && fxOpen && fxInfo" :leg-key="fxInfo.key" :from="fxInfo.from" :to="fxInfo.to" :url="fxInfo.url" :remaining="fxRemaining.length"
+                     @close="fxClosePanel()" @move="fxMove" @read="(a: number, b: number) => fxSay(fixText.read(a, b))" @confirm="fxConfirm" />
     <!-- 지도 무대(D-078): 머리 줄(오른쪽 위 브랜드) · 둥근 지도 · 오른쪽 세로 칸과 아래 띠는 광고·기능용으로 비워 둔 자리 -->
     <div v-show="showMap" class="stage">
      <header class="stage-top"><a href="/" class="home" data-testid="brand-link">AI 여행 루트</a></header>
@@ -617,7 +646,7 @@ async function run(excludeIds: string[] = []) {
         <!-- 지도 한 장마다 한 번만 받고 숨겨 둔다(v-show): 탭을 오가도 이미지를 다시 받지 않는다 -->
         <div v-for="(ver, k) in loaded" v-show="k === curKey" :key="`${k}:${ver}`" class="static-wrap" :data-testid="`static-pane-${k}`">
           <StaticMap v-if="paneSrc(k) && !failedKeys[k]" :src="paneSrc(k)" :overlay="paneOverlay(k)" :focus="k === curKey ? focus : null" :active="k === curKey"
-                     :alt="paneAlt(k)" :names="placeNames" :start-title="startTitleOf(k)"
+                     :alt="paneAlt(k)" :names="placeNames" :start-title="startTitleOf(k)" :pad-right="fxOpen ? fixPad : 0"
                      @error="failedKeys = { ...failedKeys, [k]: true }" @pick="pickFromMap" />
         </div>
         <p v-if="staticFailed && !mapNote" class="map-note" data-testid="static-fail">
@@ -636,6 +665,11 @@ async function run(excludeIds: string[] = []) {
       <p v-if="mapNote" class="map-note" data-testid="map-note">{{ mapNote }}</p>
      </div>
     </div>
+    <!-- 확정 때 숫자 칩이 패널에서 구간 줄로 날아간다(M8). 움직임 줄이기이면 칩 DOM을 아예 만들지 않는다 -->
+    <div v-if="fxChips.length" class="fly-layer" aria-hidden="true">
+      <span v-for="c in fxChips" :key="c.id" class="fix-chip fly" data-testid="fly-chip"
+            :style="{ left: `${c.left}px`, top: `${c.top}px`, transform: c.go ? `translate(${c.dx}px, ${c.dy}px)` : 'none', transitionDelay: `${c.delay}ms` }">{{ c.text }}</span>
+    </div>
     <ExampleDialog v-if="!isTextPage" ref="example" @fill="fillExample" />
     <ReportDialog v-if="!isTextPage" ref="report" :api-base="apiBase" :rec-id="state.recId" />
     <ReplaceDialog v-if="!isTextPage" ref="replaceAsk" @choose="onReplaceChoice" />
@@ -651,6 +685,7 @@ a { color: var(--color-route); }
 :focus-visible { outline: 3px solid var(--color-ink); outline-offset: 2px; } /* 선택 표시(파랑)와 구분되는 검정 포커스 고리 */
 .num { font-variant-numeric: tabular-nums; }
 .layout { display: flex; height: 100%; }
+.layout.result { position: relative; } /* 보정 패널(비모달)이 지도 무대 위에 얹히는 기준 */
 .panel { width: var(--size-panel); flex: none; padding: var(--space-lg) var(--space-xl) var(--space-xxl); box-sizing: border-box; overflow-y: auto; border-right: 1px solid var(--color-line); }
 .panel h1 { font-size: var(--font-size-xl); margin: 0 0 var(--space-md); }
 .home { color: inherit; text-decoration: none; display: inline-flex; align-items: center; min-height: var(--size-touch); font-weight: 700; font-size: var(--font-size-xl); }
@@ -990,6 +1025,15 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .live-btn.alone { right: 50%; bottom: 50%; transform: translate(50%, 50%); }
 .map-note { position: absolute; top: var(--space-md); left: var(--space-md); margin: 0; padding: var(--space-xs) var(--space-md); background: var(--color-scrim); border-radius: var(--radius-sm); font-size: var(--font-size-sm); }
 
+/* 보정 패널이 열려 있는 동안 지도 오른쪽 버튼은 패널 왼쪽 가장자리 안으로(가려지지 않게, 결과.md 5-1-5). 폭은 패널과 같은 계산 */
+.layout.fix-open { --fix-w: min(var(--size-panel), calc(100vw - var(--size-panel) - var(--space-xxl) * 3 - var(--size-ad-side))); }
+@media (max-width: 1100px) { .layout.fix-open { --fix-w: min(var(--size-panel), calc(100vw - var(--size-panel) - var(--space-xxl) * 2)); } }
+.layout.fix-open .live-btn:not(.alone) { right: calc(var(--fix-w) + var(--space-md)); }
+.layout.fix-open .zoom-reset:not(.live) { right: calc(var(--fix-w) + var(--space-md)); }
+/* 날아가는 숫자 칩(M8): 패널에서 구간 줄 값 칸까지 곧게(motion.fly · flyEasing, 칩 둘은 80ms 간격) */
+.fly-layer { position: fixed; inset: 0; z-index: 10; pointer-events: none; }
+.fix-chip.fly { position: fixed; padding: 0 var(--space-sm); border-radius: var(--radius-pill); background: var(--color-route); color: var(--color-on-dark); font-size: var(--font-size-sm); font-weight: 700; white-space: nowrap;
+  transition: transform var(--motion-fly) var(--motion-fly-easing); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

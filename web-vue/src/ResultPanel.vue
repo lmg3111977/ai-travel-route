@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { COMMENT_NOTE_MAX, DISCLAIMER, RELAXED_CARD_HINT, THANKS_TEXT, buildTimeline, dayCount, dayDate, dayPlaces, dayView, isCustomId, isMultiDay, japaneseLang, mustVisitClosedNotice, mustVisitUnmatchedNotice, placeMapsUrl, relaxedNotice, sameFocus, shortDate, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
+import { COMMENT_NOTE_MAX, DISCLAIMER, RELAXED_CARD_HINT, THANKS_TEXT, buildTimeline, correctionTitle, fixText, dayCount, dayDate, dayPlaces, dayView, isCustomId, isMultiDay, japaneseLang, mustVisitClosedNotice, mustVisitUnmatchedNotice, placeMapsUrl, relaxedNotice, sameFocus, shortDate, type Banner, type Correction, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
 import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
@@ -16,6 +16,10 @@ const props = defineProps<{
   tab?: "all" | number; reqCity?: string; cityNames?: Record<string, string>;
   // D-081: 방금 보낸 지도에서 고른 곳의 이름(찾지 못함 띠에서 그 줄을 알아봄)
   customSent?: string[];
+  // 대중교통 [추정] 구간 보정(결과.md 5-1): banner = 배너 모양·수, hiding = 접히는 중(M9), desktop = 보정 가능한 기기, fixMsg = 화면 읽기 알림,
+  // flash = 방금 바뀐 구간 줄(키), fixOf = 구간의 확정 값(없으면 null). 값은 App의 useTransitFix가 메모리에 둔다
+  banner?: Banner; hiding?: boolean; desktop?: boolean; fixMsg?: string; flash?: string | null;
+  fixOf?: (day: number | null, leg: Leg) => Correction | null;
 }>();
 type FbPhase = "idle" | "sending" | "thanks" | "leaving" | "done";
 type CommentPhase = "off" | "idle" | "sending" | "thanks" | "leaving";
@@ -24,6 +28,7 @@ const emit = defineEmits<{
   stars: [v: number]; rate: []; report: [p: { id: string; name_ko: string }]; closePrompt: [];
   commentText: [v: string]; sendComment: []; closeComment: [];
   tab: [t: "all" | number];
+  fixOpen: [opener: HTMLElement, target?: { day: number | null; leg: Leg }]; fixDismiss: [];
 }>();
 const asking = computed(() => props.fb === "idle" || props.fb === "sending");
 /** 카드 아무 곳이나 누르면 지도 강조(마우스·터치). 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다.
@@ -120,6 +125,23 @@ function railAfter(i: number) {
   return rows.value[i + 1]?.kind === "leg" ? "" : "end";
 }
 
+// ───── 대중교통 보정(결과.md 5-1) ─────
+const keyOf = (l: Leg) => `${curDay.value ?? 0}|${l.from}|${l.to}`;
+const fixedOf = (l: Leg) => (l.mode === "transit_est" ? props.fixOf?.(curDay.value, l) ?? null : null);
+const canFix = (l: Leg) => !!props.desktop && l.mode === "transit_est" && l.estimated && !fixedOf(l) && props.state.phase === "done";
+const nameOf = (id: string) => (id === "start" ? props.startLabel ?? "출발지" : view.value.places.find((p) => p.id === id)?.name_ko ?? id);
+const detailOpen = ref<Record<string, boolean>>({});
+watch(() => props.state.recId, () => { detailOpen.value = {}; });
+/** 터치·모바일 안내 배너를 닫으면 배너가 사라져 초점이 BODY로 떨어진다 → DOM 순서상 다음 눌릴 곳(선택한 날짜 탭 → 시간표 첫 버튼 → 결과 머리)으로 */
+watch(() => props.banner?.kind, async (now, old) => {
+  if (old !== "touch" || now !== "none") return;
+  await nextTick();
+  if (!lost()) return;
+  const el = root.value?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? root.value?.querySelector<HTMLElement>(".tl button") ?? head.value;
+  el?.focus();
+});
+const root = ref<HTMLElement>();
+
 function distance(m: number) {
   return m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`;
 }
@@ -130,7 +152,7 @@ function legText(l: Leg) {
 </script>
 
 <template>
-  <section class="result" data-testid="result">
+  <section ref="root" class="result" data-testid="result">
    <div class="panel-scroll">
     <a href="/" class="home">AI 여행 루트</a>
     <h2 ref="head" class="route-head" tabindex="-1" data-testid="status">
@@ -179,6 +201,19 @@ function legText(l: Leg) {
         <div class="relax"><button type="button" class="relax-btn" data-testid="relaxed-back" @click="$emit('back')">조건 바꾸기</button></div></div>
     </div>
     <p class="sr" role="status" data-testid="replace-status">{{ replaceMsg }}</p>
+    <p class="sr" role="status" data-testid="fix-status">{{ fixMsg }}</p>
+    <!-- 대중교통 [추정] 구간 보정 배너(결과.md 5-1-4): 평범한 영역(role 없음), 안내 띠 아래·날짜 탭 위. 데스크톱 모양에는 닫기가 없고, 터치·모바일 안내 모양에만 [✕ 안내 닫기] -->
+    <div v-if="banner && banner.kind !== 'none'" class="fix-banner-wrap" :class="{ hiding }" data-testid="fix-banner-wrap">
+      <div class="fix-banner-clip"><div class="fix-banner" :class="banner.kind" data-testid="fix-banner">
+        <p class="fix-banner-text">
+          <template v-if="banner.kind === 'done'">{{ fixText.bannerDone(banner.c) }}</template>
+          <template v-else>대중교통 <b>{{ banner.n }}</b>구간이 추정값이에요<template v-if="banner.kind === 'touch'"> · {{ fixText.bannerTouch }}</template></template>
+        </p>
+        <button v-if="banner.kind === 'pending'" type="button" class="fix-banner-btn" data-testid="fix-banner-btn"
+                @click="emit('fixOpen', $event.currentTarget as HTMLElement)">{{ fixText.bannerButton }}</button>
+        <button v-if="banner.kind === 'touch'" type="button" class="fix-banner-x" aria-label="안내 닫기" data-testid="fix-banner-x" @click="emit('fixDismiss')"><span aria-hidden="true">✕</span></button>
+      </div></div>
+    </div>
 
     <!-- P5 여러 날: 날짜 탭 바(맨 앞 [전체], 처음 열림) + 탭 패널. 단일 루트에는 없다 -->
     <template v-if="multi">
@@ -227,16 +262,33 @@ function legText(l: Leg) {
             <span class="body"><span class="pname">{{ startLabel }}</span></span>
           </li>
         </template>
-        <li v-else-if="r.kind === 'leg'" class="leg" data-testid="leg" data-focus
-            :class="{ est: r.leg.mode === 'transit_est', selected: sameFocus(focus, { kind: 'leg', to: r.leg.to }) }"
+        <li v-else-if="r.kind === 'leg'" class="leg" data-testid="leg" data-focus :data-fix-key="keyOf(r.leg)"
+            :class="{ est: r.leg.mode === 'transit_est' && !fixedOf(r.leg), fixed: !!fixedOf(r.leg), flash: flash === keyOf(r.leg), selected: sameFocus(focus, { kind: 'leg', to: r.leg.to }) }"
             @click="pick($event, { kind: 'leg', to: r.leg.to })">
           <span class="line" />
           <span class="what">
-            <button type="button" class="pick" data-testid="pick" :aria-pressed="sameFocus(focus, { kind: 'leg', to: r.leg.to })"
-                    @click="emit('focus', { kind: 'leg', to: r.leg.to })">{{ legText(r.leg) }}<span class="sr"> 구간 지도에서 보기</span></button>
-            <span v-if="r.leg.estimated" class="tag t-est" data-testid="estimate-badge">추정</span>
+            <!-- 보정한 구간: 첫 줄 = 대중교통 {M}분 · 환승 {k}회, [추정] 자리에 [보정함], 둘째 줄 = 타는 역 → 내리는 역, [자세히]로 펼침(결과.md 5-1-7) -->
+            <button type="button" class="pick" data-testid="pick" :data-fix-pick="keyOf(r.leg)" :data-fix-target="keyOf(r.leg)" :aria-pressed="sameFocus(focus, { kind: 'leg', to: r.leg.to })"
+                    @click="emit('focus', { kind: 'leg', to: r.leg.to })">{{ fixedOf(r.leg) ? correctionTitle(fixedOf(r.leg)!) : legText(r.leg) }}<span class="sr"> 구간 지도에서 보기</span></button>
+            <span v-if="fixedOf(r.leg)" class="tag t-fixed" data-testid="fixed-badge">보정함</span>
+            <span v-else-if="r.leg.estimated" class="tag t-est" data-testid="estimate-badge">추정</span>
             <a v-if="r.leg.maps_url" :href="r.leg.maps_url" target="_blank" rel="noopener" data-testid="leg-link">
               {{ r.leg.mode === "transit_est" ? "대중교통 길찾기" : "길찾기" }}<span class="sr">(새 창)</span></a>
+            <button v-if="canFix(r.leg)" type="button" class="act fix-leg-btn" data-testid="fix-leg-btn"
+                    @click="emit('fixOpen', $event.currentTarget as HTMLElement, { day: curDay, leg: r.leg })">이 구간 보정하기</button>
+            <template v-if="fixedOf(r.leg)">
+              <span v-if="fixedOf(r.leg)!.route" class="fix-route-wrap"><span class="fix-route" data-testid="fixed-route">{{ fixedOf(r.leg)!.route }}</span></span>
+              <button type="button" class="act" data-testid="fix-detail-btn" :aria-expanded="!!detailOpen[keyOf(r.leg)]" :aria-controls="`fixd-${keyOf(r.leg)}`"
+                      :aria-label="`${nameOf(r.leg.from)} → ${nameOf(r.leg.to)} 구간 자세히`"
+                      @click="detailOpen[keyOf(r.leg)] = !detailOpen[keyOf(r.leg)]">{{ detailOpen[keyOf(r.leg)] ? "접기" : "자세히" }}</button>
+              <div v-if="detailOpen[keyOf(r.leg)]" :id="`fixd-${keyOf(r.leg)}`" class="fix-detail" data-testid="fix-detail">
+                <ul>
+                  <li v-for="(d, k) in fixedOf(r.leg)!.rows" :key="k"><span class="fd-lab">{{ d.label }}</span> {{ d.value }}</li>
+                </ul>
+                <p v-if="fixedOf(r.leg)!.fareText">{{ fixedOf(r.leg)!.fareText }}</p>
+                <p v-if="fixedOf(r.leg)!.attribution">출처: {{ fixedOf(r.leg)!.attribution }}</p>
+              </div>
+            </template>
           </span>
         </li>
         <li v-else class="stop" data-testid="place-card" data-focus :data-place="r.place.id"
@@ -368,5 +420,29 @@ function legText(l: Leg) {
 .mv-notice { overflow-wrap: anywhere; }
 .g-src { font-size: var(--font-size-xs); color: var(--color-muted); white-space: nowrap; }
 .custom-mark { margin: var(--space-xxs) 0 0; font-size: var(--font-size-sm); color: var(--color-muted); }
+/* 대중교통 보정 배너(결과.md 5-1-4): 바탕 bg·테두리 line·왼쪽 막대 est(추정 이야기)·글자 ink. 완료/닫기 때 높이가 0으로 접힌다(M9 motion.settle, reduced-motion은 전역 규칙이 전환을 끔) */
+.fix-banner-wrap { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--motion-settle) var(--motion-fly-easing); margin: 0 0 var(--space-md); }
+.fix-banner-wrap.hiding { grid-template-rows: 0fr; margin-bottom: 0; }
+.fix-banner-clip { min-height: 0; overflow: hidden; }
+.fix-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-sm); box-sizing: border-box; padding: 0 var(--space-xs) 0 var(--space-md); border: 1px solid var(--color-line); border-left: var(--space-xs) solid var(--color-est); background: var(--color-bg); color: var(--color-ink); }
+.fix-banner-text { flex: 1 1 14em; margin: 0; padding: var(--space-xs) 0; font-size: var(--font-size-md); overflow-wrap: anywhere; }
+.fix-banner-btn { min-height: var(--size-touch); padding: 0 var(--space-sm); border: 0; background: none; color: var(--color-route); font: inherit; font-size: var(--font-size-md); font-weight: 700; cursor: pointer; }
+.fix-banner-btn:hover { background: var(--color-surface); }
+.fix-banner-x { flex: none; width: var(--size-touch); height: var(--size-touch); border: 0; background: none; color: var(--color-muted); font-size: var(--font-size-lg); cursor: pointer; }
+.fix-banner-x:hover { color: var(--color-ink); }
+/* 확정한 구간 줄: [보정함] 태그·둘째 줄·[자세히]·펼침(5-1-7). 바뀐 줄은 옅은 파랑으로 켜졌다 꺼진다(M8) */
+.t-fixed { display: inline-block; font-size: var(--font-size-xs); font-weight: 700; padding: 0 var(--space-sm); border-radius: var(--radius-sm); line-height: 1.6; background: var(--color-route-soft); color: var(--color-route-ink); }
+.fix-route-wrap { flex-basis: 100%; display: grid; grid-template-rows: 1fr; }
+.fix-route { min-height: 0; overflow: hidden; font-size: var(--font-size-sm); color: var(--color-muted); }
+.fix-detail { flex-basis: 100%; font-size: var(--font-size-sm); color: var(--color-ink); }
+.fix-detail ul { margin: 0; padding: 0; list-style: none; }
+.fix-detail p { margin: var(--space-xxs) 0 0; color: var(--color-muted); }
+.fd-lab { display: inline-block; min-width: 4.5em; color: var(--color-muted); }
+.leg.flash .what { animation: fix-flash var(--motion-settle) ease-out both; }
+.leg.flash .fix-route-wrap { animation: fix-grow var(--motion-settle) var(--motion-fly-easing) both; } /* M8: 한 줄 → 접힌 두 줄로 바뀔 때 높이가 자란다(움직임 줄이기는 전역 규칙이 끈다) */
+.leg.flash .pick { animation: fix-fade var(--motion-settle) ease-out both; }
+@keyframes fix-flash { from { background: var(--color-route-soft); } to { background: transparent; } }
+@keyframes fix-grow { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
+@keyframes fix-fade { from { opacity: 0; } to { opacity: 1; } }
 .mv-notice .notice-detail + .notice-detail, .mv-notice .notice-list + .notice-detail { margin-top: var(--space-xs); }
 </style>

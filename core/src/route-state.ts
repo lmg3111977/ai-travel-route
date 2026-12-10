@@ -119,19 +119,19 @@ export function dayView(s: RouteState, day: number): RouteState {
 }
 
 /** P5 [전체] 탭: 모든 날을 날짜별 색으로 한 지도에 다시 그린다. */
-export function drawAll(r: MapRenderer, s: RouteState): void {
+export function drawAll(r: MapRenderer, s: RouteState, corrected?: (leg: Leg, day: number) => boolean): void {
   r.clear();
   const days: DayDraw[] = Array.from({ length: dayCount(s) }, (_, i) => {
     const v = dayView(s, i + 1);
     const start = v.start ? { lat: v.start.lat, lng: v.start.lng } : null;
-    return { day: i + 1, color: dayColor(i + 1), places: v.places, paths: legPaths(v.legs, v.places, start), start, startName: v.start?.name_ko };
+    return { day: i + 1, color: dayColor(i + 1), places: v.places, paths: legPaths(v.legs, v.places, start, corrected && ((l) => corrected(l, i + 1))), start, startName: v.start?.name_ko };
   });
   r.showAll(days);
 }
 
 /** 지금까지 받은 상태를 지도에 처음부터 다시 그린다(지도가 place 이벤트보다 늦게 준비된 경우). */
-export function drawState(r: MapRenderer, s: RouteState, start: LatLng | null, startName?: string): void {
+export function drawState(r: MapRenderer, s: RouteState, start: LatLng | null, startName?: string, corrected?: (leg: Leg) => boolean): void {
   r.clear();
   s.places.forEach((p) => r.addPlace(p));
-  if (s.legs.length) r.showRoute(legPaths(s.legs, s.places, start), s.places.map((p) => p.id), start, startName);
+  if (s.legs.length) r.showRoute(legPaths(s.legs, s.places, start, corrected), s.places.map((p) => p.id), start, startName);
 }
