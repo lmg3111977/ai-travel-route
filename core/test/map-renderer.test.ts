@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // 구글 지도 JS를 흉내 내 만든 객체를 기록한다(키 없이 showRoute가 무엇을 그리는지 확인)
 const made: { kind: string; opts: Record<string, any> }[] = [];
@@ -48,6 +48,7 @@ vi.stubGlobal("window", {});
 vi.stubGlobal("document", { createElement: () => ({ style: {}, textContent: "" }) });
 
 const { createMapRenderer } = await import("../src/map-renderer");
+const { fitCamera } = await import("../src/map-zoom");
 const { color } = await import("../src/design-tokens");
 
 const place = (id: string, lat: number) => ({
@@ -226,12 +227,14 @@ describe("map renderer showRoute", () => {
 });
 
 describe("상세 지도 카드 이동 애니메이션(M4)", () => {
-  const FRAME = { clientWidth: 400, clientHeight: 300 } as HTMLElement;
+  const handlersOf: Record<string, () => void> = {};
+  const FRAME = { clientWidth: 400, clientHeight: 300, addEventListener: (e: string, f: () => void) => { handlersOf[e] = f; } } as unknown as HTMLElement & { clientWidth: number };
   let t = 0;
   let pending: ((now: number) => void)[] = [];
   const tick = (ms: number) => { t += ms; const run = pending; pending = []; run.forEach((f) => f(t)); };
   async function setup(reduced = false) {
     moves.length = 0; pending = []; t = 0;
+    (FRAME as any).clientWidth = 400; (FRAME as any).clientHeight = 300;
     vi.stubGlobal("requestAnimationFrame", (f: (n: number) => void) => pending.push(f));
     vi.stubGlobal("cancelAnimationFrame", () => { pending = []; });
     vi.stubGlobal("window", { matchMedia: () => ({ matches: reduced }) });
@@ -247,7 +250,7 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     idle();
     return { r, moved };
   }
-  const restore = () => { vi.unstubAllGlobals(); vi.stubGlobal("window", {}); vi.stubGlobal("document", { createElement: () => ({ style: {}, textContent: "" }) }); };
+  afterEach(() => { vi.unstubAllGlobals(); vi.stubGlobal("window", {}); vi.stubGlobal("document", { createElement: () => ({ style: {}, textContent: "" }) }); });
 
   it("장소 카드: 순간이동 대신 800ms 동안 프레임마다 조금씩 옮기고, 끝에서 핀·줌 16에 닿는다", async () => {
     const { r } = await setup();
@@ -260,7 +263,6 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     expect(mid.zoom).toBeGreaterThan(14); expect(mid.zoom).toBeLessThan(16);
     tick(400);
     expect(cam).toMatchObject({ lat: 34.7, lng: 135.5, zoom: 16 });
-    restore();
   });
   it("구간 카드·강조 해제도 같은 방식으로 움직이고, 움직이는 동안의 멈춤(idle)은 위치 초기화 버튼 상태를 바꾸지 않는다", async () => {
     const { r, moved } = await setup();
@@ -271,15 +273,17 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     idle(); // 움직이는 중 멈춤 알림
     expect(moved).toHaveLength(n);
     tick(600);
-    expect(cam.zoom).not.toBe(homeZoom);
+    const legCam = fitCamera([{ lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.5 }], 400, 300, 80)!;
+    expect(cam.lat).toBeCloseTo(legCam.lat, 9); expect(cam.lng).toBeCloseTo(legCam.lng, 9); expect(cam.zoom).toBeCloseTo(legCam.zoom, 9);
     idle();
     expect(moved.at(-1)).toBe(true);
     r.focus(null);
     tick(1); tick(900);
-    expect(cam.zoom).toBe(homeZoom);
+    const home = fitCamera([{ lat: 34.66, lng: 135.5 }, { lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.5 }], 400, 300, 48)!;
+    expect(cam.zoom).toBeCloseTo(home.zoom, 9); // 지금 틀 크기로 다시 계산한 전체 보기
+    expect(homeZoom).not.toBeCloseTo(home.zoom, 3);
     idle();
     expect(moved.at(-1)).toBe(false);
-    restore();
   });
   it("손으로 끌기 시작하면 움직임을 멈추고, 움직이는 중 다시 누르면 지금 위치에서 새 목표로 이어 간다", async () => {
     const { r } = await setup();
@@ -295,7 +299,6 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     expect(moves.at(-1)!.center.lat).toBeCloseTo(here.lat, 3); // 첫 프레임은 지금 위치에서 시작
     tick(800);
     expect(cam.lat).toBeCloseTo(34.67, 5);
-    restore();
   });
   it("움직이는 중 새 루트를 그리면 옛 움직임은 멈추고, 새 전체 보기가 확정되기 전 [위치 초기화]는 옛 시점으로 날아가지 않는다", async () => {
     const { r } = await setup();
@@ -309,7 +312,6 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     r.resetView(); // 새 전체 보기가 아직 멈추기 전(capture 대기)
     tick(1); tick(800);
     expect(moves).toHaveLength(0); // 옛 homeCam으로 날아가지 않는다
-    restore();
   });
   it("전체 보기로 돌아간 뒤 지도가 줌을 부동소수 오차만큼 달리 보고해도 [위치 초기화]가 다시 숨는다", async () => {
     const { r, moved } = await setup();
@@ -321,7 +323,28 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     cam.zoom += 1e-9;
     idle();
     expect(moved.at(-1)).toBe(false);
-    restore();
+  });
+  it("휠·키보드·터치로 만지면 움직임이 멈춘다", async () => {
+    for (const ev of ["wheel", "keydown", "pointerdown", "dblclick", "touchstart"]) {
+      const { r } = await setup();
+      Object.assign(cam, { lat: 34.66, lng: 135.5, zoom: 14 });
+      r.focus({ kind: "place", id: "b" });
+      tick(1); tick(200);
+      const here = { ...cam };
+      handlersOf[ev]();
+      tick(800);
+      expect(cam).toMatchObject(here);
+    }
+  });
+  it("창 크기가 바뀐 뒤 전체 보기·[위치 초기화]는 옛 시점이 아니라 지금 틀 크기로 다시 계산한 시점으로 간다", async () => {
+    const { r } = await setup();
+    r.focus({ kind: "place", id: "b" });
+    tick(1); tick(900); idle();
+    (FRAME as any).clientWidth = 200; (FRAME as any).clientHeight = 500;
+    r.resetView();
+    tick(1); tick(900);
+    const want = fitCamera([{ lat: 34.66, lng: 135.5 }, { lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.5 }], 200, 500, 48)!;
+    expect(cam.zoom).toBeCloseTo(want.zoom, 9);
   });
   it("prefers-reduced-motion이면 움직임 없이 바로 그 위치", async () => {
     const { r } = await setup(true);
@@ -329,6 +352,5 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     expect(cam).toMatchObject({ lat: 34.7, lng: 135.5 });
     expect(cam.zoom).toBeGreaterThanOrEqual(16);
     expect(pending).toHaveLength(0);
-    restore();
   });
 });
