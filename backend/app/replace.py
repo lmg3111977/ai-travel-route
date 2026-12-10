@@ -14,6 +14,9 @@
 - P5 여러 날: 요청 day(필수)의 그날 조건(rec result.days[day-1]: 기준 도시·반경·상한·출발점, 그날 요일)으로, 그날 후보
   (result.days[day-1].candidates) 안에서만 고른다. 날짜마다 후보가 겹치지 않아 몇 번을 바꿔도 날짜 사이 중복 0.
   단일 rec에 day를 보내거나 여러 날 rec에 day가 없거나 범위 밖이면 422(BadDay). 단일 루트(day 없음)는 P5 전과 같다.
+- D-081 지도 선택 꼭 갈 곳(pl_custom_N): rec_log에 없으므로 kept_ids에 남은 것은 요청 custom_places(이름·좌표)로 되살려
+  순서·구간을 계산한다(테마 = 요청 첫 테마). 없거나 그 rec(그날) 루트에 있던 개수(result.custom)보다 많거나 도시 범위 밖이면
+  422(BadCustom). 그 장소 자체를 바꾸면 같은 테마의 rec 후보로 바꾼다.
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
@@ -21,7 +24,7 @@ import asyncio
 from datetime import date, timedelta
 
 from app import recommend, routing, search
-from app.contract import ReplaceRequest, ReplaceResponse, RouteEvent, RouteRequest
+from app.contract import CUSTOM_ID_PREFIX, ReplaceRequest, ReplaceResponse, RouteEvent, RouteRequest
 from app.pipeline import Pick, Services, _intro, _place_event, start_event
 
 
@@ -35,6 +38,11 @@ class BadRoute(Exception):
 
 class BadDay(BadRoute):
     """P5: day가 그 rec과 맞지 않음(단일 rec에 day, 여러 날 rec에 day 없음·범위 밖) — 422."""
+
+
+class BadCustom(BadRoute):
+    """D-081: kept_ids의 지도 선택 장소(pl_custom_*)를 custom_places로 보내지 않았거나, 그 rec(그날) 루트에 있던 개수보다
+    많거나, 좌표가 도시 범위 밖 — 422."""
 
 
 class StaleRec(Exception):
@@ -51,16 +59,24 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     cond = _conditions(rec["conditions"])
     result = rec.get("result") or {}
     day = _day_of(req, result)
+    # D-081: 지도에서 고른 임시 장소는 rec_log에 없다 → 화면이 보낸 custom_places로 되살린다(그 rec 루트에 있던 개수까지)
+    custom = [i for i in req.kept_ids if i.startswith(CUSTOM_ID_PREFIX)]
+    refs = {c.id: c for c in req.custom_places}
+    if len(custom) > (day or result).get("custom", 0) or any(i not in refs for i in custom):
+        raise BadCustom("custom places in kept_ids need custom_places and must have been in the route")
     candidate_ids = set(day["candidates"] if day else rec["candidate_ids"] or [])
-    if not set(req.kept_ids) <= candidate_ids:
+    if not set(req.kept_ids) - set(custom) <= candidate_ids:
         raise BadRoute("kept_ids must be candidates of the rec (of that day)")
     city_code = day["base_city"] if day else cond.city
     if day:  # 그날 요일로 휴무를 거른다
         cond = cond.model_copy(update={"trip_date": cond.trip_date + timedelta(days=day["day"] - 1)})
     city = next((c for c in await asyncio.to_thread(svc.repo.cities) if c.code == city_code), None)
     rows = {r.id: r for r in await asyncio.to_thread(svc.repo.places, city_code)}
-    if city is None or not set(req.kept_ids) <= rows.keys():
+    if city is None or not set(req.kept_ids) - set(custom) <= rows.keys():
         raise StaleRec("route places are no longer available")
+    if any(not recommend.near_city(city, refs[i].lat, refs[i].lng) for i in custom):
+        raise BadCustom("custom place is outside the city")
+    rows |= {i: recommend.custom_row(i, refs[i], cond.themes[0]) for i in custom}  # 추천 때와 같은 테마(요청 첫 테마)
     stations = await asyncio.to_thread(svc.repo.stations, city_code)
 
     scores = result.get("scores") or {}
