@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import guard, llm, main, pipeline, routing, search
+from app import recommend as recommend_mod
 from app.repo import FIXTURE_PATH, FixtureRepository
 from tests.test_routes import BODY, parse_sse
 
@@ -79,6 +80,8 @@ def test_replace_respects_exclude_ids(client, svc):
     old = rec["result"]["order"][0]
     spares = same_theme_spares(rec, themes, old, svc.repo)
     assert len(spares) >= 2
+    # 상한(P2)은 test_replace_keeps_the_recs_leg_cap이 본다. 남긴 한 후보가 상한을 넘으면 사양대로 409라 여기선 끈다
+    rec["result"]["limits"]["leg_cap"] = None
     r = client.post("/api/routes/replace", json=body(rec, old, exclude_ids=spares[:-1]))
     assert r.status_code == 200 and r.json()["place"]["id"] == spares[-1]
 
@@ -99,8 +102,8 @@ def test_replace_uses_stored_scores_same_objective_as_recommend(client, svc):
 def test_replace_old_rec_without_scores_picks_least_travel(client, svc):
     rec, themes = recommend(client, svc)
     old = rec["result"]["order"][0]
-    del rec["result"]["scores"]  # P1 전 rec: 모두 기본 점수 → 이동이 가장 적은 후보
-    del rec["result"]["limits"]  # P2 전 rec: 상한 없음
+    del rec["result"]["scores"]  # P1 전 rec: 모두 기본 점수 → 이동(+ 같은 테마 연속 벌점)이 가장 적은 후보
+    del rec["result"]["limits"]  # P2 전 rec: 상한 없음, 범위는 요청 조건 그대로
     out = client.post("/api/routes/replace", json=body(rec, old)).json()
     kept = [i for i in rec["result"]["order"] if i != old]
     rows = {r.id: r for r in svc.repo.places("osaka")}
@@ -109,8 +112,11 @@ def test_replace_old_rec_without_scores_picks_least_travel(client, svc):
     spares = same_theme_spares(rec, themes, old, svc.repo)
     pts = {"start": (start["lat"], start["lng"])} | {i: (rows[i].lat, rows[i].lng) for i in [*kept, *spares]}
     m = routing.minutes_table(pts, svc.repo.stations("osaka"))
-    flat = {i: {"x": 5.0} for i in pts}
-    best = max(spares, key=lambda c: search.best_route([*kept, c], flat, m, k_range=(len(kept) + 1,) * 2)[0])
+    flat = {i: {rows[i].theme: search.DEFAULT_SCORE} for i in pts if i != "start"}
+    assert len({rows[i].theme for i in rec["candidate_ids"]}) >= 2  # 후보 테마 2개 이상 → 바꾸기도 테마 벌점(추천과 같게)
+    lam = recommend_mod.RANGES[rec["conditions"]["range"]].lam
+    best = max(spares, key=lambda c: search.best_route([*kept, c], flat, m, k_range=(len(kept) + 1,) * 2, lam=lam,
+                                                       same_theme_penalty=pipeline.SAME_THEME_PENALTY)[0])
     assert out["place"]["id"] == best
 
 
