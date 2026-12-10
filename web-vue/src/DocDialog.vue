@@ -11,6 +11,7 @@ const body = ref<HTMLElement>();
 const path = ref<DocPath | null>(null);
 let opener: HTMLElement | null = null;
 let downOnBackdrop = false;
+const openCount = ref(0); // 팝업을 열 때마다 +1: LegalPage의 판 선택(이전판·새 판)이 다음에 열 때 남지 않게 key에 넣음
 
 async function show(p: DocPath) {
   path.value = p;
@@ -20,6 +21,7 @@ async function show(p: DocPath) {
 // 이름·본문을 먼저 그린 뒤 연다(화면 읽기가 창 이름을 바로 읽게). opener: Safari는 클릭한 링크에 초점을 주지 않아 직접 받는다
 async function open(p: DocPath, from?: HTMLElement | null) {
   opener = from ?? (document.activeElement as HTMLElement | null);
+  openCount.value++;
   await show(p);
   const d = dlg.value!;
   if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
@@ -51,7 +53,7 @@ defineExpose({ open });
       <div ref="body" class="doc-body" tabindex="0" role="region" :aria-label="path ? `${DOC_TITLE[path]} 본문` : undefined">
         <template v-if="path">
           <AttributionsPage v-if="path === '/attributions'" :in-dialog="true" />
-          <LegalPage v-else :key="path" :path="path" :in-dialog="true" />
+          <LegalPage v-else :key="`${path}-${openCount}`" :path="path" :in-dialog="true" />
         </template>
       </div>
     </div>

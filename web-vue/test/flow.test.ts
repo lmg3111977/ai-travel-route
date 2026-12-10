@@ -2098,3 +2098,19 @@ it("P4 결과: 안내가 없으면 꼭 갈 곳 띠도 없다", async () => {
   expect(w.find('[data-testid="mv-unmatched"]').exists()).toBe(false);
   expect(w.find('[data-testid="mv-closed"]').exists()).toBe(false);
 });
+
+it("문서 팝업: 새 판으로 바꿔 보고 닫았다가 다시 열면 지금 유효한 판으로 돌아온다(개정 고지 기간)", async () => {
+  vi.setSystemTime(new Date("2026-12-10T10:00:00+09:00"));
+  const w = await ready();
+  await submitAndWait(w);
+  const link = w.get('[data-testid="result-footer"] [data-testid="terms-link"]');
+  await link.trigger("click");
+  const dlg = w.get('[data-testid="doc-dialog"]');
+  await dlg.get('[data-testid="legal-to-new"]').trigger("click");
+  expect(dlg.find('[data-testid="legal-to-current"]').exists()).toBe(true);
+  await dlg.get('[data-testid="doc-close"]').trigger("click");
+  await link.trigger("click");
+  await flushPromises();
+  expect(dlg.find('[data-testid="legal-to-new"]').exists()).toBe(true); // 다시 12월 9일판 + [바뀐 약관 보기]
+  vi.useRealTimers();
+});
