@@ -45,7 +45,8 @@ export const radius = { sm: "4px", md: "8px", lg: "12px", pill: "999px" } as con
  * 결과 지도 무대의 비워 둔 자리 — 오른쪽 세로 칸 300px(광고 300×600·300×250)·아래 띠 90px(728×90)(D-078). */
 export const size = { touch: "44px", panel: "400px", rail: "32px", line: "4px", col: "640px", adSide: "300px", adBanner: "90px" } as const;
 /** 움직임(M4): 카드·지도 번호·위치 초기화로 정적 지도 시점이 바뀔 때. 손으로 끌기·휠·핀치는 즉시. 800ms linear(상세 지도와 같은 일정 속도, 민규 2026-12-10)는 [제안]. */
-export const motion = { focus: "800ms", easing: "linear" } as const;
+/** 보정 값 날아가기(M8)·배너 접힘(M9): fly = 패널→구간 줄 칩 이동, settle = 값 교차·높이 접힘, flyEasing = 이동 곡선(튕김 없음). 값은 [제안]. */
+export const motion = { focus: "800ms", easing: "linear", fly: "600ms", settle: "240ms", flyEasing: "cubic-bezier(0.2, 0, 0, 1)" } as const;
 
 const GROUPS = { color, font, "font-size": fontSize, space, radius, size, motion } as const;
 const kebab = (s: string) => s.replace(/([a-z])(\d)/g, "$1-$2").replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);

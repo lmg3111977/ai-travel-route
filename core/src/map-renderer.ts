@@ -190,8 +190,10 @@ export async function createMapRenderer(
       }
       for (const p of paths) {
         p.path.forEach((pt) => ext(pt));
-        lines.push({ to: p.to, dashed: p.dashed, path: p.path, line: p.dashed
-          ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1) })
+        // 보정한 구간(결과.md 5-1-7)은 점선 그대로 색만 파랑
+        const tone = p.corrected ? WALK_COLOR : undefined;
+        lines.push({ to: p.to, dashed: p.dashed, path: p.path, tone, line: p.dashed
+          ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1, tone) })
           : new Polyline({ map, path: p.path, strokeColor: WALK_COLOR, strokeOpacity: 0.85, strokeWeight: LINE }) });
         if (p.estimated) {
           const mid = p.path[Math.floor((p.path.length - 1) / 2)];

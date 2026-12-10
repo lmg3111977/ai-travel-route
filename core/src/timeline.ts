@@ -52,10 +52,12 @@ export interface LegPath {
   path: LatLng[];
   dashed: boolean;    // 전철 추정 = 점선(4_설계 결과 화면)
   estimated: boolean; // "추정" 배지
+  corrected?: boolean; // 사용자가 실제 정보로 보정한 구간(결과.md 5-1-7): 점선 모양은 그대로, 색만 추정 주황 → 파랑
 }
 
-/** 구간 → 지도 선. 도보 폴리라인은 그대로 실선, 도보 실패(폴리라인 없음)는 직선 실선, 전철 추정은 직선 점선. */
-export function legPaths(legs: Leg[], places: Place[], start: LatLng | null): LegPath[] {
+/** 구간 → 지도 선. 도보 폴리라인은 그대로 실선, 도보 실패(폴리라인 없음)는 직선 실선, 전철 추정은 직선 점선.
+ * corrected(선택): 보정한 구간이면 true — 그 구간은 estimated를 끄고 corrected를 켠다(글에서 좌표를 못 얻어 선 모양은 직선 점선 그대로). */
+export function legPaths(legs: Leg[], places: Place[], start: LatLng | null, corrected?: (leg: Leg) => boolean): LegPath[] {
   const pos = new Map<string, LatLng>(places.map((p) => [p.id, { lat: p.lat, lng: p.lng }]));
   if (start) pos.set("start", start);
   const out: LegPath[] = [];
@@ -63,7 +65,8 @@ export function legPaths(legs: Leg[], places: Place[], start: LatLng | null): Le
     const a = pos.get(leg.from), b = pos.get(leg.to);
     if (!a || !b) continue;
     const path = leg.mode === "walk" && leg.polyline ? decodePolyline(leg.polyline) : [a, b];
-    out.push({ to: leg.to, path, dashed: leg.mode === "transit_est", estimated: leg.estimated });
+    const fixed = !!corrected?.(leg);
+    out.push({ to: leg.to, path, dashed: leg.mode === "transit_est", estimated: leg.estimated && !fixed, ...(fixed ? { corrected: true } : {}) });
   }
   return out;
 }
