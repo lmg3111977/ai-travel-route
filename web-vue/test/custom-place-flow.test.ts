@@ -209,3 +209,13 @@ it("범위 밖 알림: 보낸 이름과 같은 글자의 줄은 지도에서 고
   expect(un.get('[data-testid="mv-unmatched-line"]').text()).toBe("'카페 쿠로' — 고른 도시에서 너무 멀어 넣지 못했어요 Google Maps");
   expect(un.findAll(".notice-detail").map((x) => x.text()).slice(1)).toEqual(["꼭 갈 곳 줄의 [지도에서 고르기]로 다른 곳을 고를 수 있어요."]);
 });
+
+it("대기 화면에서 임시 장소의 빈 일본어 칸을 그리지 않는다", async () => {
+  const w = await ready();
+  await openMust(w);
+  await pickOnMap(w);
+  await w.get('[data-testid="submit"]').trigger("click");
+  await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
+  // 결과 화면과 같은 가드가 대기 화면에도 있어야 한다: 빈 small이 어디에도 없다
+  expect(w.findAll("small[lang='ja']").filter((s) => !s.text())).toHaveLength(0);
+});

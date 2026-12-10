@@ -1,5 +1,5 @@
 import { importLibrary } from "@googlemaps/js-api-loader";
-import { configureGoogleMaps } from "./google-loader";
+import { configureGoogleMaps, onGoogleAuthFailure } from "./google-loader";
 import type { LatLng, Place } from "./contract";
 import type { LegPath } from "./timeline";
 import { color, font } from "./design-tokens";
@@ -64,7 +64,7 @@ export async function createMapRenderer(
     onPick?: (placeId: string, day?: number) => void; // 장소 번호 핀을 누르면(마우스·키보드, gmpClickable) — 카드를 누른 것과 같게. [전체] 지도 핀은 일차(day)도 넘긴다
   },
 ): Promise<MapRenderer> {
-  if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
+  if (opts.onAuthFailure) onGoogleAuthFailure(opts.onAuthFailure);
   configureGoogleMaps(opts.apiKey);
   const [{ Map: GoogleMap, Polyline }, { AdvancedMarkerElement }, { LatLngBounds }] = await Promise.all([
     importLibrary("maps"),

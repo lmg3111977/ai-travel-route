@@ -226,6 +226,8 @@ async function takePlace(load: () => Promise<PickedPlace>) {
   }
 }
 async function takeSuggestion(s: PlaceSuggestion) {
+  cancelSearch(); // 고른 뒤에 늦게 온 옛 검색 응답이 목록을 다시 열지 않게
+  searchMsg.value = "";
   closeList();
   query.value = s.main;
   await takePlace(s.pick);

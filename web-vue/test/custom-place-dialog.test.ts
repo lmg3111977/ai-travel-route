@@ -227,3 +227,16 @@ it("키보드만으로: ↓로 제안을 고르고 Enter로 확정하면 선택�
   expect(text("pick-bar")).toContain("도톤보리");
   expect(select().attributes("aria-disabled")).toBeUndefined();
 });
+
+it("제안을 고른 뒤에는 늦게 도착한 옛 검색 응답이 목록을 다시 열지 않는다", async () => {
+  await openIt();
+  await type("도톤");
+  let late!: (l: PlaceSuggestion[]) => void;
+  searchImpl = () => new Promise((r) => { late = r; });
+  const input = wrapper!.find('[data-testid="pick-input"]');
+  await input.setValue("도톤보");
+  await vi.advanceTimersByTimeAsync(300); // 새 검색이 나갔지만 아직 응답 없음
+  await wrapper!.find('[role="option"]').trigger("click"); await flushPromises();
+  late([sug("옛 결과")]); await flushPromises();
+  expect(wrapper!.find('[role="listbox"]').exists()).toBe(false);
+});

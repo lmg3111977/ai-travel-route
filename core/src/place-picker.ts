@@ -1,6 +1,6 @@
 import { importLibrary } from "@googlemaps/js-api-loader";
 import type { LatLng } from "./contract";
-import { configureGoogleMaps } from "./google-loader";
+import { configureGoogleMaps, onGoogleAuthFailure } from "./google-loader";
 
 /** 지도 창에서 고른 장소(구글 이름 그대로 — 화면 메모리에만 두고 어디에도 보관하지 않는다, D-083). */
 export interface PickedPlace { name: string; lat: number; lng: number; google_place_id: string | null }
@@ -30,7 +30,7 @@ export async function createPlacePicker(
     onPlaceClick?: (load: () => Promise<PickedPlace>) => void;
   },
 ): Promise<PlacePicker> {
-  if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
+  if (opts.onAuthFailure) onGoogleAuthFailure(opts.onAuthFailure);
   configureGoogleMaps(opts.apiKey);
   const [{ Map: GoogleMap }, { AdvancedMarkerElement }, { Place, AutocompleteSuggestion, AutocompleteSessionToken }] = await Promise.all([
     importLibrary("maps"), importLibrary("marker"), importLibrary("places"),

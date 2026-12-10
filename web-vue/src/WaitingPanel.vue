@@ -66,7 +66,7 @@ function stepClass(i: number): keyof typeof STEP_SR {
       <li v-for="(p, i) in visible" :key="p.id">
         <span class="stopno">{{ i + 1 }}</span>
         <div class="grow">
-          <div class="pname">{{ p.name_ko }}<small lang="ja">{{ p.name_local }}</small></div>
+          <div class="pname">{{ p.name_ko }}<small v-if="p.name_local" lang="ja">{{ p.name_local }}</small></div>
           <div class="tags">
             <span class="tag" :class="`t-${p.theme}`">{{ THEME_KO[p.theme] }}</span>
             <span v-for="b in p.badges" :key="b" class="tag t-note">{{ BADGE_KO[b] }}</span>

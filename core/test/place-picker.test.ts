@@ -119,3 +119,17 @@ describe("createPlacePicker (구글 가짜)", () => {
     await expect(clicks[0]()).rejects.toThrow();
   });
 });
+
+describe("gm_authFailure 공유(결과 지도와 지도 고르기 창이 서로 덮어쓰지 않음)", () => {
+  it("두 곳이 등록한 처리기가 모두 불린다", async () => {
+    vi.stubGlobal("window", {});
+    const { onGoogleAuthFailure } = await import("../src/google-loader");
+    const a = vi.fn(), b = vi.fn();
+    onGoogleAuthFailure(a);
+    onGoogleAuthFailure(b);
+    (window as unknown as { gm_authFailure: () => void }).gm_authFailure();
+    expect(a).toHaveBeenCalledTimes(1);
+    expect(b).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+});
