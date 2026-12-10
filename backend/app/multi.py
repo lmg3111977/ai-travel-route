@@ -294,6 +294,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
         st.less_walking = lw
         req = req.model_copy(update={"less_walking": lw})
     choices = tables[lw]
+    st.note_start_name = next((d.start.name_ko for d in days if d.start.source.startswith("note_")), None)  # D-080
     st.candidate_ids = [c.id for d in days for c in d.cands]
     st.relaxed = list(dict.fromkeys(x for d in days for x in d.relaxed))
     emit(StageEvent(name="selecting"))

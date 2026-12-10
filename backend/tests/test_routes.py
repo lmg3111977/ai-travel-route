@@ -75,7 +75,8 @@ def test_stream_runs_real_pipeline_in_order(client, svc):
     rec_id = events[0][1]["rec_id"]
     assert events[-1][1] == {"type": "done", "rec_id": rec_id, "fallback": False, "note_unused": False,
                               "relaxed": [], "must_visit_closed": [],
-                              "must_visit_unmatched": []}  # P2: 완화 없으면 빈 목록, P4: 꼭 갈 곳 안내 없음
+                              "must_visit_unmatched": [],
+                              "applied_note_tags": []}  # P2: 완화 없으면 빈 목록, P4: 꼭 갈 곳 안내 없음, D-080: note 없음
     assert svc.repo.rec_logs[-1]["id"] == rec_id
 
 

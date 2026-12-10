@@ -170,6 +170,7 @@ def test_schema_without_note_is_unchanged_and_with_note_puts_hints_first():
     h = s["properties"]["hints"]
     assert h["properties"]["start"]["enum"] == [*note_parser.AREAS, "none"]
     assert h["properties"]["less_walking"]["enum"] == ["yes", "no", "unknown"]
+    assert h["required"] == ["start", "less_walking", "tags"]  # D-080 반영 태그
     assert h["additionalProperties"] is False
 
 
@@ -206,7 +207,8 @@ def test_parser_captures_hints_object_before_scores_close():
 def test_prompt_fake_llm_answers_hints_first_only_with_note():
     user = llm.build_user_prompt([], req(note="난바에서 출발, 걷기 힘들어요"))
     ans = llm.PromptFakeLLM().answer(user)
-    assert list(ans)[0] == "hints" and ans["hints"] == {"start": "namba", "less_walking": "yes"}
+    assert list(ans)[0] == "hints" and ans["hints"] == {"start": "namba", "less_walking": "yes",
+                                                        "tags": ["난바 출발", "걷기 적게"]}
     assert "hints" not in llm.PromptFakeLLM().answer(llm.build_user_prompt([], req()))
 
 

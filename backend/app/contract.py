@@ -294,6 +294,9 @@ class DoneEvent(BaseModel):
     must_visit_closed: list[MustVisitClosed] = []
     must_visit_unmatched: list[str] = []
     days: int | None = Field(**_P5)  # P5: 여러 날 결과의 일수(route 이벤트 수). 단일 루트에서는 빠진다
+    # D-080: 입력 문장(note)이 실제로 반영된 단서의 짧은 표시(서버가 적용한 것 먼저 + 채점 호출 hints.tags, 최대 5개).
+    # note가 없거나 단서가 없으면 빈 목록. 사용자 입력에서 나온 글이라 rec_log에는 개수만 남긴다
+    applied_note_tags: list[str] = Field(default_factory=list)
 
 
 class ErrorEvent(BaseModel):

@@ -19,6 +19,8 @@ filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 
   때만 문장 단서를 쓴다(바뀐 범위로 후보가 모자라거나 방문 수를 줄이지 않는 루트가 없으면 컨트롤 범위). 걷기 싫음은 hints가 오면 그것(루트를 정하기 전이면 구간 수단을 다시 계산), AI 없는 대체는 키워드 규칙.
   컨트롤과 달라진 유효 범위·걷기 적게는 result.limits(range·less_walking)에 남겨 바꾸기가 같은 값을 쓴다.
   meta.note_hints에는 코드·개수만 남긴다.
+- D-080 반영 태그: 끝나면 applied_tags가 서버가 문장으로 실제로 바꾼 것 + hints.tags(app/note_tags.py)를 done.applied_note_tags로
+  보낸다(note가 없으면 빈 목록, rec_log에는 meta.note_hints.tag_count만).
 - P4 출발점(D-071 ④·D-073): 문장의 출발지 → 숙소 → near일 때 지역(recommend.note_start), 없으면 도시 출발 지점 중 조건에
   가장 맞는 곳(recommend.auto_start). 고른 출발점으로 반경·구간·탐색을 하고 route.start로 보내며, 코드를
   result.limits.start_point에 남겨 바꾸기가 같은 출발점을 쓴다(좌표는 남기지 않음).
@@ -37,7 +39,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from app import embed, llm, logs, note_parser, recommend, routing, search
+from app import embed, llm, logs, note_parser, note_tags, recommend, routing, search
 from app.contract import (
     MUST_VISIT_MAX, AcceptedEvent, Attribution, DoneEvent, ErrorCode, ErrorEvent, IntroEvent, MustVisitClosed,
     PlaceEvent, RouteEvent, RouteRequest, StageEvent, StartPoint, new_rec_id,
@@ -115,6 +117,9 @@ class _State:
     must_closed: list[MustVisitClosed] = field(default_factory=list)
     must_unmatched: list[str] = field(default_factory=list)
     must_meta: dict | None = None                     # rec_log.meta.must_visit(개수만)
+    note_must: dict[str, str] = field(default_factory=dict)  # D-080 문장의 이름으로 찾은 꼭 갈 곳(id → name_ko)
+    note_start_name: str | None = None                # D-080 문장 출발지·숙소·near 지역이 출발점이 됐으면 그 이름
+    applied_note_tags: list[str] = field(default_factory=list)  # D-080 done.applied_note_tags(rec_log에는 개수만)
     multi_meta: dict | None = None                    # P5 rec_log.meta.multi(일수·채점 호출 묶음·후보 수·출발점 출처)
 
 
@@ -410,6 +415,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     noted = recommend.note_start(st.kw_hints, control.range)
     if noted:
         st.start = recommend.start_point(noted[0], city, noted[1])
+        st.note_start_name = st.start.name_ko
     else:
         base = req.model_copy(update={"range": note_parser.effective_range(control.range, st.kw_hints),
                                       "less_walking": st.less_walking})
@@ -519,6 +525,18 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         st.community_pick_ratio = sum(by_id[pid].row.is_community_pick for pid in plan.order) / len(plan.order)
 
 
+def applied_tags(req: RouteRequest, st: _State) -> list[str]:
+    """D-080: 서버가 문장 단서로 실제로 바꾼 것(req = 사용자가 보낸 컨트롤) + 채점 hints.tags. note가 없으면 빈 목록."""
+    if not req.note:
+        return []
+    server = note_tags.server_tags(
+        start_name=st.note_start_name,
+        range_code=st.range if st.range != req.range else None,
+        less_walking=st.less_walking and not req.less_walking,
+        must_names=[name for pid, name in st.note_must.items() if pid in st.picked_ids])
+    return note_tags.merge(server, st.llm_hints.tags if st.llm_hints else ())
+
+
 def start_event(s: recommend.Start) -> StartPoint:
     return StartPoint(code=s.code, name_ko=s.name_ko, lat=s.lat, lng=s.lng)
 
@@ -563,6 +581,7 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
     elif len(must) < MUST_VISIT_MAX:  # 이미 3곳이면 남은 이름은 쓰지 않는다(찾지 못한 것이 아님)
         st.must_unmatched += left
     st.must_ids = [r.id for r in must[:MUST_VISIT_MAX]]
+    st.note_must = {r.id: r.name_ko for r in must[:MUST_VISIT_MAX] if r.id not in req.must_visit}
     st.must_meta = {"requested": len(req.must_visit), "note_names": len(names), "matched": len(must),
                     "used": len(st.must_ids), "unmatched": len(st.must_unmatched), "embedded": embedded}
     return must[:MUST_VISIT_MAX]
@@ -584,10 +603,12 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
     async def producer() -> None:
         try:
             await _produce(req, svc, st, queue.put_nowait)
+            st.applied_note_tags = applied_tags(req, st)
             queue.put_nowait(DoneEvent(rec_id=rec_id, fallback=st.fallback_reason is not None,
                                        note_unused=bool(req.note) and st.embed_status != "ok",
                                        relaxed=st.relaxed, must_visit_closed=st.must_closed,
-                                       must_visit_unmatched=st.must_unmatched, days=req.days))
+                                       must_visit_unmatched=st.must_unmatched, days=req.days,
+                                       applied_note_tags=st.applied_note_tags))
         except _Abort as a:
             st.error_code = a.code.value
             if a.code == ErrorCode.INTERNAL:
@@ -657,7 +678,8 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             rec["meta"]["note_hints"] = {**st.kw_hints.summary(),
                                          "llm_start": st.llm_hints.start if st.llm_hints else None,
                                          "llm_less_walking": st.llm_hints.less_walking if st.llm_hints else None,
-                                         "applied": applied}
+                                         "applied": applied,
+                                         "tag_count": len(st.applied_note_tags)}  # D-080 태그 원문은 남기지 않음
         if on_finish:
             on_finish(rec)
         # 저장은 따로 띄운 작업으로: 연결이 끊겨 이 생성기가 취소돼도 끝까지 하고, 실패는 콜백이 로그로 남긴다
