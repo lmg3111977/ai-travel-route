@@ -276,19 +276,21 @@ def fetch_pages(city: str = CITY) -> list[dict]:
     subs = _api_all({"action": "query", "list": "allpages", "apprefix": main_page + "/",
                      "apnamespace": "0", "apfilterredir": "nonredirects", "aplimit": "max"})
     titles = list(dict.fromkeys([main_page] + [p["title"] for d in subs for p in d["query"]["allpages"]]))
-    got, seen = {}, set()
+    got, missing = {}, set()
     for i in range(0, len(titles), REV_BATCH):
         for data in _api_all({"action": "query", "prop": "revisions", "titles": "|".join(titles[i:i + REV_BATCH]),
                               "rvprop": "content|timestamp", "rvslots": "main"}):
             for p in data["query"]["pages"]:
                 if p.get("missing"):
+                    missing.add(p["title"])
                     continue
-                seen.add(p["title"])
                 if p.get("revisions"):  # 응답 크기 상한에 걸린 문서는 continue 뒤 응답에서 본문이 온다
                     rev = p["revisions"][0]
                     got[p["title"]] = {"title": p["title"], "timestamp": rev["timestamp"],
                                        "wikitext": rev["slots"]["main"]["content"]}
-    lost = sorted(seen - got.keys())
+    if main_page in missing:
+        raise RuntimeError(f"위키보이지 본 문서가 없습니다: {main_page}")
+    lost = [t for t in titles if t not in got and t not in missing]  # 응답에 아예 없던 제목도 포함
     if lost:  # 일부만 받은 채 적재하지 않는다
         raise RuntimeError(f"MediaWiki 본문을 받지 못한 문서: {', '.join(lost)}")
     return sorted(got.values(), key=lambda p: titles.index(p["title"]))  # 본 문서를 먼저

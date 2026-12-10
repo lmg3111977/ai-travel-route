@@ -412,6 +412,28 @@ def test_wv_page_without_content_after_continue_is_an_error(monkeypatch):
         wv.fetch_pages("tokyo")
 
 
+def test_wv_title_absent_from_response_is_an_error(monkeypatch):
+    def fake_api(params):
+        if params.get("list") == "allpages":
+            return {"query": {"allpages": [{"title": "Tokyo/A"}]}}
+        return {"query": {"pages": [_rev("Tokyo")]}}  # Tokyo/A가 응답에 아예 없음(잘림·정규화)
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    with pytest.raises(RuntimeError, match="Tokyo/A"):
+        wv.fetch_pages("tokyo")
+
+
+def test_wv_missing_main_page_is_an_error(monkeypatch):
+    def fake_api(params):
+        if params.get("list") == "allpages":
+            return {"query": {"allpages": [{"title": "Tokyo/A"}]}}
+        return {"query": {"pages": [{"title": "Tokyo", "missing": True}, _rev("Tokyo/A")]}}
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    with pytest.raises(RuntimeError, match="본 문서"):
+        wv.fetch_pages("tokyo")
+
+
 def test_wv_endless_continue_stops_with_error(monkeypatch):
     calls = []
 
