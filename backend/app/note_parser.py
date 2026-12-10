@@ -120,7 +120,18 @@ _MUST_REQUIRED = re.compile(r"(?<!\S)(\S+?)" + _PARTICLE + r"\s?필수")
 _MUST_STOP = {"카페", "맛집", "관광지", "관광", "쇼핑", "술집", "야경", "밥", "점심", "저녁", "디저트", "거기", "여기",
               "그곳", "이곳", "여긴", "거긴", "이건", "그건", "근교", "같이", "함께", "다", "가족", "아이", "엄마", "아빠",
               "부모님", "친구", "애인", "혼자", "한번", "한 번", "라멘", "백화점", "시장", "온천",
-              "맛집골목", "골목", "거리", "동네", "곳", "가게", "식당", "노포", "현지", "로컬"}
+              "맛집골목", "골목", "거리", "동네", "곳", "가게", "식당", "노포", "현지", "로컬",
+              "구경", "산책", "식사", "휴식", "체크인"}
+# 여러 이름을 잇는 말("오사카성이랑 구로몬 시장은 꼭"·"A와 B는 꼭"·"A, B, C 필수"). 이은 낱말 앞이 2자 이상일 때만
+_MUST_JOIN = re.compile(r"^(.{2,}?)(?:이랑|랑|하고|와|과)$")
+# 마지막 낱말이 이런 장소 종류면 앞 낱말과 붙여 한 이름으로("구로몬 시장"·"한큐 백화점")
+_MUST_PLACE_TYPE = {"시장", "백화점", "온천", "거리", "골목"}
+# 함께 가는 사람("부모님이랑 오사카성은 꼭")은 이름이 아니다
+_MUST_COMPANION = {"부모님", "가족", "엄마", "아빠", "친구", "남자친구", "여자친구", "남친", "여친", "아내", "남편", "와이프",
+                   "아이", "아이들", "애들", "동생", "언니", "누나", "형", "오빠", "할머니", "할아버지", "부부", "커플", "혼자",
+                   "같이", "함께"}
+_MUST_SEG_END = re.compile(r"[.!?\n。！？]")
+MUST_PHRASE_WORDS = 4  # 소개 옮겨 적기 검사에서 뺄 꼭 갈 곳 이름 부분(표시 앞 낱말 수, recommend.echoes_note)
 # 지명 역할 제외(부정 구절): 지명 바로 뒤 짧은 범위에 걸린 제외 표현("난바 말고"·"도톤보리는 … 패스"·"오사카성은 … 빼고")
 # '패스'는 승차권("주유패스"·"주유 패스"·"1일 패스로")이 아닐 때만(낱말 첫머리 또는 조사 바로 뒤 — "도톤보리는패스"),
 # '안 가'는 "안 가본·가 본 곳"(가 보지 않은 곳)이 아닐 때만
@@ -209,12 +220,52 @@ def _less_walking(text: str) -> bool | None:
     return False if pos else True if neg else None
 
 
+def _names_before(prefix: str, last: str) -> list[str]:
+    """꼭 갈 곳 표시 바로 앞 이름 last와, 그 앞에 '이랑·랑·하고·와·과·쉼표·및·그리고'로 이어진 이름들(문장 안에서만, 앞→뒤 순).
+    장소 종류 낱말(시장 등)은 앞 낱말과 붙이고, 함께 가는 사람은 뺀다."""
+    words = re.sub(r"\s*[,，、·/]\s*", " , ", _MUST_SEG_END.split(prefix)[-1]).split()
+    names, item = [], last
+    while True:
+        if item in _MUST_PLACE_TYPE and words and words[-1] != "," and words[-1] not in _MUST_COMPANION \
+                and not _MUST_JOIN.match(words[-1]):
+            item = f"{words.pop()} {item}"
+        names.append(item)
+        if words and words[-1] in (",", "및", "그리고"):
+            words.pop()
+            if not words or words[-1] in ("필수", "꼭", "반드시", "무조건"):  # "A 필수, B 필수"는 따로 잡힘
+                break
+            m = _MUST_JOIN.match(words[-1])
+            item = m.group(1) if m else words[-1]
+            words.pop()
+        elif words and (m := _MUST_JOIN.match(words[-1])):
+            words.pop()
+            item = m.group(1)
+        else:
+            break
+    return [n for n in reversed(names) if n not in _MUST_COMPANION]
+
+
+def must_phrases(note: str) -> list[str]:
+    """꼭 갈 곳 표시('… 꼭 가'·'… 필수') 앞 최대 MUST_PHRASE_WORDS낱말(조사 뗌). 소개가 메모의 장소 이름을 그대로 써도
+    '메모 옮겨 적기'로 보지 않게 recommend.echoes_note가 뺀다(ps-5 실제 확인: '우메다 스카이 빌딩 공중정원은 꼭')."""
+    out = []
+    for pat in (_MUST_BEFORE, _MUST_REQUIRED):
+        for m in pat.finditer(note):
+            words = _MUST_SEG_END.split(note[:m.start(1)])[-1].split()[-(MUST_PHRASE_WORDS - 1):]
+            out.append(" ".join([*words, m.group(1)]))
+    return out
+
+
 def _must_visit(note: str) -> tuple[str, ...]:
-    """문장에 나온 순서대로(패턴 순서가 아니라) 최대 MUST_MAX개 — 뒤 이름이 앞 이름을 밀어내지 않게."""
-    found = sorted((m.start(1), m.group(1).strip(",.!?~·"))
-                   for pat in (_MUST_BEFORE, _MUST_AFTER, _MUST_REQUIRED) for m in pat.finditer(note))
+    """문장에 나온 순서대로(패턴 순서가 아니라) 최대 MUST_MAX개 — 뒤 이름이 앞 이름을 밀어내지 않게.
+    표시 앞에 여러 이름이 이어지면 모두(_names_before)."""
+    found = sorted((m.start(1), k, n.strip(",.!?~·"))
+                   for pat in (_MUST_BEFORE, _MUST_REQUIRED) for m in pat.finditer(note)
+                   for k, n in enumerate(_names_before(note[:m.start(1)], m.group(1).strip(",.!?~·"))))
+    found += [(m.start(1), 0, m.group(1).strip(",.!?~·")) for m in _MUST_AFTER.finditer(note)]
+    found.sort()
     names: list[str] = []
-    for _, name in found:
+    for _, _, name in found:
         if len(name) >= 2 and name not in _MUST_STOP and not _MUST_BAD_END.search(name) and name not in names:
             names.append(name)
     return tuple(names[:MUST_MAX])

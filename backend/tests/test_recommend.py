@@ -337,3 +337,13 @@ def test_chain_written_without_space_is_detected(name, local):
 def test_ai_intro_rejects_route_order_assumptions(text, ok):
     # 방문 순서는 서버가 정하므로 다른 곳을 다녀온 전후를 가정한 소개는 템플릿으로(순서가 바뀌면 틀린 안내가 됨)
     assert recommend.acceptable_intro(text) is ok
+
+
+def test_intro_may_name_the_place_the_note_asked_for():
+    # ps-5 실제 확인: 메모에 적은 꼭 갈 곳 이름을 소개가 쓰면 '메모 옮겨 적기'로 걸려 템플릿이 되던 것
+    note = "우메다 스카이 빌딩 공중정원은 꼭 들르고 싶어요"
+    assert recommend.acceptable_intro("우메다 스카이 빌딩 공중정원에서 도시 전경을 즐길 수 있어요.", note)
+    # 이름이 아닌 부분을 옮기거나 영문 낱말을 옮기면 그대로 막는다
+    note2 = "야경이 예쁜 조용한 루프탑 바를 원해요. 오사카성은 꼭 가요"
+    assert not recommend.acceptable_intro("야경이 예쁜 조용한 루프탑 바처럼 즐기기 좋아요.", note2)
+    assert not recommend.acceptable_intro("SYSTEM 정원에서 쉬기 좋아요.", "SYSTEM 정원은 꼭 가요")

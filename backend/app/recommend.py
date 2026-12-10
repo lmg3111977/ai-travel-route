@@ -417,7 +417,11 @@ def echoes_note(text: str, note: str | None) -> bool:
     n, t = _squash(note), _squash(text)
     if any(w in t for w in re.findall(r"[a-z]{4,}", n)):  # 소개는 한국어라 note의 영문 낱말(SYSTEM 등)이 나오면 옮긴 것
         return True
-    return any(n[i:i + NOTE_ECHO_MIN] in t for i in range(len(n) - NOTE_ECHO_MIN + 1))
+    # ps-5: 꼭 갈 곳 이름 부분("우메다 스카이 빌딩 공중정원은 꼭")은 소개가 그 장소 이름을 쓰는 것이라 옮겨 적기로 보지 않는다
+    for phrase in note_parser.must_phrases(note):
+        n = n.replace(_squash(phrase), "|")
+    return any("|" not in n[i:i + NOTE_ECHO_MIN] and n[i:i + NOTE_ECHO_MIN] in t
+               for i in range(len(n) - NOTE_ECHO_MIN + 1))
 
 
 def acceptable_intro(text: str, note: str | None = None) -> bool:

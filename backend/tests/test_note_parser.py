@@ -117,7 +117,7 @@ def test_areas_lists_every_place_code_once():
 
 
 @pytest.mark.parametrize("note,names", [
-    ("신세카이에서 꼭 먹고 싶어", ["신세카이"]), ("가족이랑 꼭 가고 싶어", []), ("한큐 백화점에 꼭 들르고 싶어요", []),
+    ("신세카이에서 꼭 먹고 싶어", ["신세카이"]), ("가족이랑 꼭 가고 싶어", []), ("한큐 백화점에 꼭 들르고 싶어요", ["한큐 백화점"]),
     ("海遊館 필수", ["海遊館"])])
 def test_must_visit_strips_particles_and_generic_words(note, names):
     assert list(note_parser.parse(note).must_visit_names) == names
@@ -593,3 +593,25 @@ def test_must_visit_generic_manhan_forms(note, names):
                                        ("우메다 주유 패스 사서 다닐래", "umeda"), ("우메다 간사이 패스 있어요", "umeda")])
 def test_place_negation_spacing_and_ticket_names(note, area):
     assert note_parser.parse(note).area_hint == area
+
+
+@pytest.mark.parametrize("note,names", [
+    ("오사카성이랑 구로몬 시장은 꼭 가고 싶어요. 걷는 건 적게 해 주세요", ("오사카성", "구로몬 시장")),  # ps-5 실제 확인
+    ("오사카성과 가이유칸은 꼭 가고 싶어요", ("오사카성", "가이유칸")),
+    ("오사카성, 구로몬 시장, 가이유칸은 꼭 가요", ("오사카성", "구로몬 시장", "가이유칸")),
+    ("도톤보리하고 츠텐카쿠는 반드시 가요", ("도톤보리", "츠텐카쿠")),
+    ("오사카성 및 가이유칸은 꼭 가요", ("오사카성", "가이유칸")),
+    ("오사카성이랑 구로몬 시장 필수", ("오사카성", "구로몬 시장")),
+    ("부모님이랑 오사카성은 꼭 가고 싶어요", ("오사카성",)),       # 함께 가는 사람은 이름이 아님
+    ("남자친구랑 가이유칸은 꼭 가고 싶어요", ("가이유칸",)),
+    ("도톤보리는 꼭 가고 싶어요. 체인점 말고 로컬 맛집 위주로요", ("도톤보리",)),
+    ("엄마랑 시장은 꼭 가요", ()),
+])
+def test_must_visit_reads_several_names_joined_by_particles(note, names):
+    assert note_parser.parse(note).must_visit_names == names
+
+
+def test_must_phrases_are_the_words_right_before_the_marker():
+    assert note_parser.must_phrases("우메다 스카이 빌딩 공중정원은 꼭 들르고 싶어요") == ["우메다 스카이 빌딩 공중정원"]
+    assert note_parser.must_phrases("이번 여행에서 부모님이랑 같이 오사카성은 꼭 가요") == ["여행에서 부모님이랑 같이 오사카성"]  # 표시 앞 최대 4낱말
+    assert note_parser.must_phrases("야경 예쁜 곳이 좋아요") == []
