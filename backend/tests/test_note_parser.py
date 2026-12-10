@@ -83,6 +83,20 @@ def test_near_survives_negation_inside_its_own_cue_or_walking(note):
     assert note_parser.parse(note).range_hint == "near"
 
 
+@pytest.mark.parametrize(("note", "expected"), [
+    ("혼잡한 곳은 싫고 근교까지 넓게", "far"), ("비싼 곳은 빼고 근처만 돌래요", "near"),
+    ("사람 많은 데는 별로고 멀리 가도 돼요", "far"), ("비싼 데는 싫지만 근처 위주로", "near"),
+    ("시끄러운 곳은 안 가고 근처만 다닐래요", "near"), ("관광지는 빼고 여기저기 둘러보고 싶어요", "far"),
+    ("근교까지 가기 싫어서 근처만 돌래요", "near"), ("줄 서는 건 싫어서 근교로 가고 싶어요", "far"),
+    ("근처만 다니긴 싫고 멀리 가도 돼요", "far"), ("걸어서 갈 수 있는 곳 위주로", "near"),
+    # 부정 서술어 뒤가 아닌 "-고"·"-어서"는 나누지 않는다(보조 용언의 부정이 단서를 부정)
+    ("근교 가고 그러진 않아요", None), ("넓게 다니고 그런 건 싫어요", None), ("근처만 다니고 끝내긴 싫어요", None),
+    ("근교가 최고 근처는 싫어", None), ("근교로 가고  싶지 않아요", None)])
+def test_negation_of_other_target_before_connective_keeps_cue(note, expected):
+    """다른 대상의 부정("…은 싫고"·"…은 빼고"·"…싫어서") 뒤 연결어미에서 구절이 나뉘어 범위 단서가 산다."""
+    assert note_parser.parse(note).range_hint == expected
+
+
 @pytest.mark.parametrize("note", ["근처만 넓게 다니고 싶어요", "근처만 말고", "근처만 돌고 싶진 않아요"])
 def test_near_and_far_together_or_negated_near_is_no_cue(note):
     assert note_parser.parse(note).range_hint is None
