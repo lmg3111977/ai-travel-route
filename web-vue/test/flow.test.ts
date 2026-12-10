@@ -1569,11 +1569,14 @@ it("D-080: 단일 루트 결과 — applied_note_tags가 있으면 route-cond �
 });
 
 it("D-080: applied_note_tags가 빈 목록이거나 없는 옛 응답이면 반영 단서 줄 자체가 없다", async () => {
-  doneExtra = { applied_note_tags: [] };
-  const w = await ready();
-  await submitAndWait(w);
-  expect(w.find('[data-testid="applied-note-tags"]').exists()).toBe(false);
-  expect(w.find(".note-tags-label").exists()).toBe(false);
+  for (const extra of [{ applied_note_tags: [] }, {}]) {
+    doneExtra = extra;
+    const w = await ready();
+    await submitAndWait(w);
+    expect(w.find('[data-testid="applied-note-tags"]').exists()).toBe(false);
+    expect(w.find(".note-tags-label").exists()).toBe(false);
+    w.unmount();
+  }
 });
 
 it("D-080 ②: 결과 카드 링크는 기본 44px, 마우스 기기(pointer: fine)에서만 24px·줄 간격 축소", () => {
