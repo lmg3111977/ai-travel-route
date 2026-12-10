@@ -356,3 +356,113 @@ def test_db_prepare_off_only_for_transaction_pooler():
     from app import db
     assert db.is_transaction_pooler("postgresql://u:p@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres")
     assert not db.is_transaction_pooler("postgresql://u:p@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres")
+
+
+# ---------- 다도시(--city, 3차 T1 준비) ----------
+
+ASAKUSA = (35.7148, 139.7967)      # 센소지
+OSAKA_CASTLE = (34.6873, 135.5262)
+
+
+def test_osaka_city_config_is_the_old_constants():
+    c = common.get_city("osaka")
+    assert c.bbox is common.OSAKA_BBOX and c.start_points is common.START_POINTS
+    assert (c.wikivoyage_main, c.stations_fixture, c.seed_prefix) == ("Osaka", "osaka_stations.json", "")
+    for name in ("mymaps_names.csv", "mymaps_manual.csv", "match_decisions.csv", "enrich_places.csv"):
+        assert c.seed_path(name) == BACKEND / "seed" / name
+
+
+def test_tokyo_city_config_and_separate_seed_paths():
+    t = common.get_city("tokyo")
+    assert t.code == "tokyo" and t.wikivoyage_main == "Tokyo" and t.stations_fixture == "tokyo_stations.json"
+    assert t.bbox == {"min_lat": 35.53, "max_lat": 35.82, "min_lng": 139.56, "max_lng": 139.92}
+    assert set(t.start_points) == {"shinjuku", "shibuya", "tokyo", "asakusa"}
+    assert all(common.in_bbox(p["lat"], p["lng"], t.bbox) for p in t.start_points.values())
+    assert t.seed_path("mymaps_names.csv") == BACKEND / "seed" / "tokyo_mymaps_names.csv"
+    assert t.seed_path("enrich_places.csv") != common.get_city("osaka").seed_path("enrich_places.csv")
+
+
+def test_tokyo_bbox_has_sensoji_not_osaka_castle():
+    t = common.get_city("tokyo").bbox
+    assert common.in_bbox(*ASAKUSA, t) and not common.in_bbox(*OSAKA_CASTLE, t)
+    assert common.in_bbox(*OSAKA_CASTLE) and not common.in_bbox(*ASAKUSA)  # 기본은 그대로 오사카
+
+
+def test_unknown_city_is_rejected():
+    with pytest.raises(ValueError, match="nagoya"):
+        common.get_city("nagoya")
+    tokyo_kml = ["--kml", "a.kml", "--map-id", "m1"]  # 내 지도는 오사카 말고는 KML·map_id 필수
+    for mod, extra in ((kml, tokyo_kml), (wv, []), (ov, [])):
+        assert mod.parse_args([]).city == "osaka"
+        assert mod.parse_args(["--city", "tokyo", *extra]).city == "tokyo"
+        with pytest.raises(SystemExit):
+            mod.parse_args(["--city", "nagoya"])
+
+
+def test_kml_defaults_only_for_osaka():
+    for argv in ([], ["--city", "osaka"]):
+        a = kml.parse_args(argv)
+        assert a.kml == kml.DEFAULT_KML and a.map_id == kml.DEFAULT_MAP_ID
+    for argv in (["--city", "tokyo"], ["--city", "tokyo", "--kml", "a.kml"], ["--city", "tokyo", "--map-id", "m1"]):
+        with pytest.raises(SystemExit):
+            kml.parse_args(argv)
+    a = kml.parse_args(["--city", "tokyo", "--kml", "a.kml", "--map-id", "m1"])
+    assert (a.city, a.kml, a.map_id) == ("tokyo", Path("a.kml"), "m1")
+
+
+def test_kml_parse_tokyo_keeps_only_tokyo_pins(tmp_path):
+    f = tmp_path / "m.kml"
+    f.write_text(KML_SAMPLE, encoding="utf-8")
+    rows, stats = kml.parse_kml(f, map_id="MID", city="tokyo")
+    assert [(r["layer"], r["name_norm"]) for r in rows] == [("간토", "센소지")]
+    assert stats == {"total": 5, "in_bbox": 1, "duplicates": 0, "rows": 1}
+
+
+def test_wv_tokyo_rows_use_tokyo_city_and_bbox():
+    page = {"title": "Tokyo/Asakusa", "timestamp": "t"}
+    base = {"type": "see", "alt": "", "wikidata": None, "content": "", "section": "See"}
+    rows, stats = wv.build_rows([(page, [dict(base, name="Sensoji", lat=ASAKUSA[0], lng=ASAKUSA[1]),
+                                         dict(base, name="Osaka Castle", lat=OSAKA_CASTLE[0], lng=OSAKA_CASTLE[1])])],
+                                city="tokyo")
+    assert [r["place"]["name_en"] for r in rows] == ["Sensoji"] and stats["out_of_bbox"] == 1
+    p = rows[0]["place"]
+    assert p["city"] == "tokyo" and p["area"] == "Asakusa"
+    assert wv.build_rows([(page, [dict(base, name="X", lat=None, lng=None)])])[0][0]["place"]["city"] == "osaka"
+
+
+def test_wv_fetch_pages_uses_city_main_page(monkeypatch):
+    calls = []
+
+    def fake_api(params):
+        calls.append(params)
+        if params.get("list") == "allpages":
+            return {"query": {"allpages": [{"title": "Tokyo/Asakusa"}]}}
+        pages = [{"title": t, "revisions": [{"timestamp": "t", "slots": {"main": {"content": ""}}}]}
+                 for t in params["titles"].split("|")]
+        return {"query": {"pages": pages[::-1]}}
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    pages = wv.fetch_pages("tokyo")
+    assert calls[0]["apprefix"] == "Tokyo/" and calls[1]["titles"] == "Tokyo|Tokyo/Asakusa"
+    assert [p["title"] for p in pages] == ["Tokyo", "Tokyo/Asakusa"]  # 본 문서 먼저
+    calls.clear()
+    wv.fetch_pages()
+    assert calls[0]["apprefix"] == "Osaka/"
+
+
+def test_overture_tokyo_filter_cap_and_city(monkeypatch):
+    monkeypatch.setattr(ov, "CAP_PER_CELL", 1)
+    sp = common.get_city("tokyo").start_points
+    rows = [ovrow(f"c-{k}-{i}", f"C{k}{i}", *CAFE, lat=p["lat"], lng=p["lng"], n_sources=i)
+            for k, p in sp.items() for i in (1, 2)]
+    rows.append(ovrow("osaka", "O", *CAFE, lat=NAMBA["lat"], lng=NAMBA["lng"]))
+    kept, stats = ov.filter_rows(rows, "tokyo")
+    assert stats["in_bbox"] == 8 and "osaka" not in [r["id"] for r in kept]
+    picked, cells = ov.cap_rows(kept, "tokyo")
+    assert set(cells) == {f"{k}/{t}" for k in sp for t in ("cafe", "food")}
+    assert all(n <= 1 for n in cells.values())
+    # 시부야·신주쿠는 3km 안이라 서로의 칸에도 들어가지만 각 칸은 상한 1곳, 고른 행은 한 번씩만
+    assert len({r["id"] for r in picked}) == len(picked)
+    assert {ov.to_place(r, "tokyo")["city"] for r in picked} == {"tokyo"}
+    assert ov.to_place(picked[0])["city"] == "osaka"
+    assert ov.filter_rows(rows)[1]["in_bbox"] == 1  # 기본(오사카)은 난바 1곳만

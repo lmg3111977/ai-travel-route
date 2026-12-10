@@ -70,10 +70,11 @@ def test_update_sql_sets_only_filled_fields_and_merges_basis():
         assert absent not in sql
     assert "enrich_basis = COALESCE(enrich_basis, '{}'::jsonb) || %s::jsonb" in sql
     assert "updated_at = now()" in sql
-    assert sql.rstrip().endswith("WHERE id = %s AND active")
+    assert sql.rstrip().endswith("WHERE city = %s AND active AND id = %s")
     assert params[:2] == ["cafe", [6, 7]]
     assert json.loads(params[2]) == {"theme": "knowledge", "closed_days": "source"}
-    assert params[3] == ID
+    assert params[3:] == ["osaka", ID]
+    assert ep.build_update(ID, {"theme": "cafe"}, {"theme": "default"}, "tokyo")[1][-2:] == ["tokyo", ID]
 
 
 def test_summary_counts_fields_and_basis():
@@ -141,3 +142,29 @@ def test_main_rejects_empty_csv(tmp_path):
     p.write_text("id,theme,basis\n", encoding="utf-8")
     with pytest.raises(SystemExit):
         ep.main(["--dry-run", "--csv", str(p)])
+
+
+# ---------- 다도시(--city) ----------
+
+def test_apply_checks_no_theme_for_given_city():
+    parsed, _ = ep.validate_rows([row(theme="sight", basis='{"theme": "default"}')])
+    cur = FakeCursor()
+    ep.apply_updates(cur, parsed, "tokyo")
+    assert cur.calls[0][1][-2:] == ["tokyo", ID]  # UPDATE도 이 도시 행만
+    assert cur.calls[-1] == (ep.NO_THEME_SQL, ("tokyo",))
+
+
+def test_main_default_csv_is_per_city(monkeypatch):
+    seen = []
+
+    def fake_read(path):
+        seen.append(path)
+        return [row(theme="sight", basis='{"theme": "default"}')]
+
+    monkeypatch.setattr(ep, "read_csv", fake_read)
+    ep.main(["--dry-run"])
+    ep.main(["--dry-run", "--city", "tokyo"])
+    assert seen == [str(ep.CSV_PATH), str(BACKEND / "seed" / "tokyo_enrich_places.csv")]
+    assert ep.CSV_PATH == BACKEND / "seed" / "enrich_places.csv"
+    with pytest.raises(SystemExit):
+        ep.main(["--dry-run", "--city", "nagoya"])

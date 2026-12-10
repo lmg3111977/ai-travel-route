@@ -91,3 +91,34 @@ def test_measure_candidates_db_needs_live_embed():
     mc = load("measure_candidates")
     with pytest.raises(SystemExit):
         mc.main(["--db"])
+
+
+def test_city_is_passed_to_select_and_fixture(capsys):
+    class Conn:
+        def __init__(self):
+            self.calls = []
+
+        def transaction(self):
+            import contextlib
+            return contextlib.nullcontext()
+
+        def execute(self, sql, params):
+            self.calls.append(params)
+
+            class Cur:
+                description = []
+
+                def fetchall(self):
+                    return []
+            return Cur()
+
+    conn = Conn()
+    et.db_rows(conn, "tokyo")
+    et.db_rows(conn)
+    assert conn.calls == [("tokyo",), ("osaka",)]
+    assert len(et.fixture_rows()) > 0 and et.fixture_rows("tokyo") == []  # fixture는 오사카만
+    with pytest.raises(SystemExit):  # fixture에 도쿄 0곳 — '바뀐 장소 없음'으로 보이지 않게 멈춤
+        et.main(["--fixture", "--fake", "--city", "tokyo"])
+    assert et.main(["--fixture", "--fake"]) == 0 and "도시 osaka" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        et.main(["--fixture", "--city", "nagoya"])

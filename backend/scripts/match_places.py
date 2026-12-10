@@ -4,6 +4,7 @@
   python -X utf8 scripts/match_places.py --dry-run            → DB 읽기만, 병합 계획·수동 확인 목록
   python -X utf8 scripts/match_places.py                      → 병합 + lesser_known 재계산
   python -X utf8 scripts/match_places.py --review             → 수동 확인(1시간 상자), 결정은 seed/match_decisions.csv
+  python -X utf8 scripts/match_places.py --city tokyo --dry-run   → 도쿄 장소만, 결정은 seed/tokyo_match_decisions.csv
 
 위치: geom, 없으면 place_geo_cache(구글 캐시, 갤러리 장소). PostGIS로 300m 안 쌍을 찾고(100m 먼저 판정),
 이름 점수(name_match: rapidfuzz + cutlet 로마자)로 판정한다.
@@ -21,7 +22,7 @@ import json
 import time
 from pathlib import Path
 
-from ingest_common import BACKEND, CITY, print_stats
+from ingest_common import BACKEND, CITY, add_city_arg, get_city, print_stats
 from name_match import name_score
 
 NEAR_M, FAR_M = 100, 300
@@ -32,7 +33,7 @@ DUP_M = 50                         # S2b 끝 기준 "중복 의심(50m 안 + 이
 ORIGIN_RANK = {"wikivoyage": 0, "overture": 1, "mymaps": 2}
 EXTERNAL_IDS = ("google_place_id", "gers_id", "wikivoyage_key")
 COALESCE_FIELDS = EXTERNAL_IDS + ("wikidata_qid", "name_ja", "name_en", "name_ko", "theme", "area")
-DECISIONS_CSV = BACKEND / "seed" / "match_decisions.csv"
+DECISIONS_CSV = get_city(CITY).seed_path("match_decisions.csv")
 SAMPLE = BACKEND / "tests" / "fixtures" / "s2b_sample.json"
 REVIEW_SECONDS = 3600
 
@@ -271,16 +272,16 @@ WHERE p.active AND p.city = %s AND p.geom IS NULL AND c.google_place_id IS NULL
 """
 
 
-def db_input(conn):
+def db_input(conn, city=CITY):
     from psycopg.rows import dict_row
 
     with conn.cursor(row_factory=dict_row) as c:
-        rows = c.execute(PLACE_COLS_SQL + " WHERE city = %s", [CITY]).fetchall()
-        no_coord = c.execute(NO_COORD_SQL, [CITY]).fetchone()["count"]
+        rows = c.execute(PLACE_COLS_SQL + " WHERE city = %s", [city]).fetchall()
+        no_coord = c.execute(NO_COORD_SQL, [city]).fetchone()["count"]
     if no_coord:
         print(f"[match] 위치가 없어 비교하지 못한 활성 장소 {no_coord}곳(resolve --phase others 뒤 다시 실행)")
     with conn.cursor() as c:
-        pairs = c.execute(PAIRS_SQL, {"city": CITY, "radius": FAR_M}).fetchall()
+        pairs = c.execute(PAIRS_SQL, {"city": city, "radius": FAR_M}).fetchall()
     return {r["id"]: r for r in rows}, pairs
 
 
@@ -310,8 +311,13 @@ def parse_args(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="DB를 바꾸지 않고 판정·병합 계획만 출력")
     ap.add_argument("--sample", action="store_true", help="DB 대신 tests/fixtures/s2b_sample.json(가짜 입력)")
     ap.add_argument("--review", action="store_true", help="수동 확인 쌍을 하나씩 묻는다(1시간 상자)")
-    ap.add_argument("--decisions", type=Path, default=DECISIONS_CSV)
-    return ap.parse_args(argv)
+    add_city_arg(ap)
+    ap.add_argument("--decisions", type=Path, default=None,
+                    help="수동 결정 CSV(기본 seed/<도시 접두어>match_decisions.csv, 오사카는 접두어 없음)")
+    args = ap.parse_args(argv)
+    if args.decisions is None:
+        args.decisions = get_city(args.city).seed_path("match_decisions.csv")
+    return args
 
 
 def main(argv=None):
@@ -331,7 +337,7 @@ def main(argv=None):
     from app.db import connect
 
     with connect() as conn:
-        places, raw = db_input(conn)
+        places, raw = db_input(conn, args.city)
         scored = score_pairs(raw, places)
         groups, manual = cluster(scored, places, decisions)
         report(places, scored, groups, manual, decisions)
@@ -344,7 +350,7 @@ def main(argv=None):
         with conn.transaction(), conn.cursor() as cur:
             for g in groups:
                 apply_merge(cur, merge_plan([places[x] for x in g]))
-        places, raw = db_input(conn)
+        places, raw = db_input(conn, args.city)
         updates = lesser_known_updates(list(places.values()))
         with conn.transaction(), conn.cursor() as cur:
             cur.executemany(LESSER_SQL, [(v, k) for k, v in updates])

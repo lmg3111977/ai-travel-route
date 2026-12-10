@@ -3,6 +3,7 @@
   python -X utf8 scripts/embed_texts.py --fixture --fake  # DB·네트워크 없음: fixture 36곳 + 가짜 임베딩(흐름 확인)
   python -X utf8 scripts/embed_texts.py --dry-run         # DB 읽기만(SELECT): 대상 수·토큰 추정, Voyage·쓰기 없음
   python -X utf8 scripts/embed_texts.py                   # 실제(민규 승인 후): DB 읽기 → Voyage(document) → DB 쓰기
+  python -X utf8 scripts/embed_texts.py --city tokyo --dry-run   # 도쿄 장소만(기본 --city osaka)
 
 - 해시 = sha256(모델|차원|입력 문장). 모델·차원을 바꾸면 전부 다시 만든다. 배치마다 한 트랜잭션으로 쓴다.
 - 서버는 embedding_model = 지금 모델인 벡터만 읽고, 10분 캐시라 적재 뒤 늦어도 10분이면 반영된다.
@@ -14,11 +15,10 @@ import json
 import sys
 from dataclasses import dataclass
 
-from ingest_common import env_value
+from ingest_common import CITY, add_city_arg, env_value
 
 from app import embed
 
-CITY = "osaka"
 BATCH = 128  # Voyage 한 요청 최대 1,000개·320K 토큰(voyage-4) — 124곳이면 1회
 
 SELECT_SQL = """
@@ -68,20 +68,20 @@ async def run(targets: list[Target], embedder, write, batch_size: int = BATCH) -
     return done, tokens
 
 
-def fixture_rows() -> list[dict]:
+def fixture_rows(city: str = CITY) -> list[dict]:
     from app.repo import FIXTURE_PATH, FixtureRepository
     return [{"id": r.id, "name_ko": r.name_ko, "name_local": r.name_local, "theme": r.theme, "area": r.area,
-             "body": r.excerpt, "embed_hash": None} for r in FixtureRepository(FIXTURE_PATH).places(CITY)]
+             "body": r.excerpt, "embed_hash": None} for r in FixtureRepository(FIXTURE_PATH).places(city)]
 
 
-def db_rows(conn) -> list[dict]:
+def db_rows(conn, city: str = CITY) -> list[dict]:
     import psycopg
     try:
         with conn.transaction():
-            cur = conn.execute(SELECT_SQL.format(hash_col="p.embed_hash"), (CITY,))
+            cur = conn.execute(SELECT_SQL.format(hash_col="p.embed_hash"), (city,))
     except psycopg.errors.UndefinedColumn:
         print("[embed] place.embed_hash 열 없음(0002 적용 전) — 모든 장소를 대상으로 셈")
-        cur = conn.execute(SELECT_SQL.format(hash_col="NULL::text"), (CITY,))
+        cur = conn.execute(SELECT_SQL.format(hash_col="NULL::text"), (city,))
     cols = [d.name for d in cur.description]
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
@@ -91,6 +91,7 @@ def main(argv=None) -> int:
     p.add_argument("--dry-run", action="store_true", help="임베딩·쓰기 없이 대상 수·토큰 추정만")
     p.add_argument("--fake", action="store_true", help="Voyage 대신 가짜 임베딩(--fixture와 함께만)")
     p.add_argument("--fixture", action="store_true", help="DB 대신 fixture 36곳(DB 없음, 쓰기 없음)")
+    add_city_arg(p)
     args = p.parse_args(argv)
     if args.fake and not args.fixture:
         p.error("--fake는 --fixture와 함께만 쓴다(가짜 벡터를 DB에 쓰지 않게)")
@@ -99,15 +100,17 @@ def main(argv=None) -> int:
     model, dim = (embedder.model, embedder.dim) if embedder else (embed.VOYAGE_MODEL, embed.VOYAGE_DIM)
     conn = None
     if args.fixture:
-        rows = fixture_rows()
+        rows = fixture_rows(args.city)
+        if not rows:  # 0곳을 '바뀐 장소 없음'으로 보이지 않게
+            p.error(f"--fixture에 {args.city} 장소가 없다(app/fixtures/osaka_places.json)")
     else:
         from app.db import connect
         conn = connect()
         conn.autocommit = True  # 읽기는 바로 끝내고, 쓰기는 배치마다 transaction()으로 커밋
-        rows = db_rows(conn)
+        rows = db_rows(conn, args.city)
     targets = make_targets(rows, model, dim)
     est = sum(estimate_tokens(t.text) for t in targets)
-    print(f"[embed] 모델 {model}({dim}차원) · 장소 {len(rows)}곳 중 대상 {len(targets)}곳 · 추정 토큰 약 {est:,}")
+    print(f"[embed] 도시 {args.city} · 모델 {model}({dim}차원) · 장소 {len(rows)}곳 중 대상 {len(targets)}곳 · 추정 토큰 약 {est:,}")
     try:
         if args.dry_run or not targets:
             print("[embed] 임베딩 호출 안 함" + (" (--dry-run)" if args.dry_run else " (바뀐 장소 없음)"))
