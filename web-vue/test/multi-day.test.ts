@@ -206,7 +206,7 @@ it("여러 날 결과: 머리·조건 요약·탭 바(전체 + 3일)·처음엔 
   expect(w.find('[data-testid="relaxed"]').exists()).toBe(false);
   expect(w.get('[data-testid="day-legend"]').text().replace(/\s/g, "")).toBe("1일차2일차3일차");
   // 단일 루트가 아니라 전역 휴무 띠에 "{d}일차 {M/D}({요일}) 휴무"가 있다
-  expect(w.get('[data-testid="mv-closed"]').text()).toContain(`장소b1 — 2일차 ${shortDate(dayDate(t, 2)).replace("(토)", "(금)")} 휴무`); // 요일은 서버가 준 weekday(5 = 금)
+  expect(w.get('[data-testid="mv-closed"]').text()).toContain(`장소b1 — 2일차 ${shortDate(dayDate(t, 2)).replace(/\([^)]+\)/, "(금)")} 휴무`); // 요일은 서버가 준 weekday(5 = 금)
 });
 
 it("요약 카드를 누르면 그 일차 탭이 켜지고 초점이 그날 요약으로 간다, 일차 탭에는 그날 시간표·완화 띠가 있다", async () => {
@@ -335,4 +335,58 @@ it("상세 지도: 탭을 바꾸면 Maps JS를 다시 만들지 않고 그 탭 �
   maps.onPick!("b2", 2); // [전체] 지도 핀 → 2일차 탭 + 그 카드 선택
   await vi.waitFor(() => expect(tabs(w)[2].attributes("aria-selected")).toBe("true"));
   await vi.waitFor(() => expect(w.get('[data-place="b2"]').classes()).toContain("selected"));
+});
+
+it("바꾸기 회귀: 창·칸 크기(clientWidth)가 바뀌거나 0이 돼도 바꾼 뒤 안 바뀐 날의 지도 주소와 마운트가 그대로다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  let width = 800;
+  const spyW = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+  const spyH = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => width * 0.75);
+  try {
+    const w = await multiResult();
+    await flushPromises();
+    await tabs(w)[1].trigger("click");
+    await tabs(w)[3].trigger("click");
+    await tabs(w)[2].trigger("click");
+    await flushPromises();
+    const snap = () => w.findAll('[data-testid="static-map"]').map((i) => [i.attributes("alt"), i.attributes("src")]);
+    const before = snap();
+    expect(before).toHaveLength(4);
+    width = 0; // 창 크기가 바뀐(칸이 0까지 줄어든) 뒤에 바꾸기
+    await w.get('[data-place="b1"] [data-testid="replace"]').trigger("click");
+    await w.get('[data-testid="replace-dislike"]').trigger("click");
+    await vi.waitFor(() => expect(replaceBodies).toHaveLength(1));
+    await flushPromises();
+    const after = snap();
+    for (const d of ["1일차", "3일차"]) {
+      expect(after.find((a) => a[0]?.includes(d)), d).toBeDefined(); // 언마운트되지 않음
+      expect(after.find((a) => a[0]?.includes(d))![1]).toBe(before.find((a) => a[0]?.includes(d))![1]); // 주소 그대로
+    }
+  } finally { spyW.mockRestore(); spyH.mockRestore(); }
+});
+
+it("[전체] 상세 지도에서도 날짜별 색 범례가 보인다(기본 지도 묶음 밖)", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+  const w = await multiResult();
+  await w.get('[data-testid="map-toggle"]').trigger("click");
+  await vi.waitFor(() => expect(maps.calls).toContain("all:1,2,3"));
+  const legend = w.get('[data-testid="day-legend"]');
+  expect(legend.classes()).toContain("live");
+  expect(legend.element.closest('[data-testid="static-wrap"]')).toBeNull();
+  expect(legend.element.closest('[data-testid="map-area"]')).not.toBeNull();
+  expect((legend.element.closest(".static-wrap") as HTMLElement | null)?.style.display ?? "").not.toBe("none");
+  expect(legend.text().replace(/\s/g, "")).toBe("1일차2일차3일차");
+});
+
+it("[전체] 지도 핀으로 일차 탭이 바뀌어도 탭 알림(tab-status)을 읽는다", async () => {
+  vi.stubEnv("VITE_GOOGLE_MAPS_BROWSER_KEY", "test-browser-key");
+  vi.stubEnv("VITE_GOOGLE_MAP_ID", "test-map-id");
+  const w = await multiResult();
+  expect(w.get('[data-testid="tab-status"]').text()).toBe(""); // 처음 들어올 때는 읽지 않음
+  await w.get('[data-testid="map-toggle"]').trigger("click");
+  await vi.waitFor(() => expect(maps.calls).toContain("all:1,2,3"));
+  maps.onPick!("b2", 2);
+  await vi.waitFor(() => expect(tabs(w)[2].attributes("aria-selected")).toBe("true"));
+  expect(w.get('[data-testid="tab-status"]').text()).toBe("2일차 루트로 바꿨어요. 2곳이에요.");
 });

@@ -120,8 +120,7 @@ let imgVer = 0;
 const mapWrap = ref<HTMLElement>();
 const mapBox = ref<{ w: number; h: number } | null>(null);
 const measureMap = () => { mapBox.value = { w: mapWrap.value?.clientWidth ?? 0, h: mapWrap.value?.clientHeight ?? 0 }; };
-// 새 결과(상태·출발점이 바뀜)는 다시 잰다. 보이는 중이면 바로, 숨은 중이면 보일 때. 같은 결과에서 보였다 숨었다 하는 건 다시 재지 않는다
-watch(state, () => { mapBox.value = null; if (showMap.value && mapWrap.value?.clientWidth) measureMap(); }, { flush: "pre" });
+// 새 추천(run)을 시작할 때만 지운다(아래 run). 같은 추천 안의 바꾸기로 state가 갱신돼도 칸 크기는 그대로 둬서, 안 바뀐 날의 이미지 주소가 안 변한다(재요청 0)
 // v-show의 display 바뀜은 이 갱신의 후처리에서 적용되므로, 한 틱 뒤(보이게 된 다음)에 잰다
 watch([showMap, mapBox], () => { if (showMap.value && !mapBox.value) nextTick(() => { if (showMap.value && !mapBox.value) measureMap(); }); }, { flush: "post" });
 function paneSrc(k: string): string {
@@ -402,7 +401,7 @@ function applyRelax(patch: RelaxSuggestion["patch"]) {
 
 /** 예시 루트 창 [이 조건으로 채우기]: 반나절·관광지+맛집으로 채운다(날짜·꼭 갈 곳은 그대로, 출발은 채우지 않음 P4). */
 function fillExample() {
-  form.value = { ...form.value, duration: "half", themes: ["sight", "food"] };
+  form.value = { ...form.value, duration: "half", days: null, themes: ["sight", "food"] };
   markChosen(["duration", "themes"]);
   toForm();
 }
@@ -506,6 +505,7 @@ async function run(excludeIds: string[] = []) {
   busy.value = true;
   screen.value = "waiting";
   state.value = initialRouteState();
+  mapBox.value = null; // 새 추천: 결과가 보일 때 칸 크기를 다시 잰다(아래 [showMap, mapBox] 감시)
   connError.value = null;
   refusal.value = null;
   botFail.value = false;
@@ -618,11 +618,11 @@ async function run(excludeIds: string[] = []) {
         </div>
         <p v-if="staticFailed && !mapNote" class="map-note" data-testid="static-fail">
           기본 지도 이미지를 받지 못했어요. [상세 지도 보기]로 볼 수 있어요.</p>
-        <!-- 날짜별 색 범례(여러 날 [전체] 지도): 색 점 + 글자 "{d}일차" -->
-        <ul v-if="multi && curKey === 'all'" class="legend" data-testid="day-legend" aria-hidden="true">
-          <li v-for="d in dayCount(state)" :key="d"><span class="lg-dot" :style="{ background: d === 1 ? 'var(--color-route)' : `var(--color-day-${((d - 2) % 6) + 2})` }" />{{ d }}일차</li>
-        </ul>
       </div>
+      <!-- 날짜별 색 범례(여러 날 [전체] 지도): 색 점 + 글자 "{d}일차". 기본·상세 지도 모두에서 보이게 v-show 묶음 밖에 둔다 -->
+      <ul v-if="multi && curKey === 'all'" class="legend" :class="{ live: liveMap }" data-testid="day-legend" aria-hidden="true">
+        <li v-for="d in dayCount(state)" :key="d"><span class="lg-dot" :style="{ background: d === 1 ? 'var(--color-route)' : `var(--color-day-${((d - 2) % 6) + 2})` }" />{{ d }}일차</li>
+      </ul>
       <div v-show="liveMap" ref="mapEl" class="map" />
       <!-- 전환 버튼 하나(같은 요소라 전환할 때 파동이 다시 돌지 않고, 결과 지도가 새로 보일 때만 돈다). 기본 지도가 없으면 상세 지도에서는 숨김 -->
       <button v-if="!liveMap || canStatic" type="button" class="map-btn live-btn map-toggle" :class="{ alone: !liveMap && !canStatic }"
@@ -945,8 +945,10 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .static-layer img, .static-layer svg { position: absolute; pointer-events: none; } /* 크기·자리는 StaticMap이 칸 cover로 정함(칸 전체를 채우고 넘치는 쪽은 잘림) */
 .static-layer text { font-family: var(--font-family); }
 .static-wrap { display: contents; } /* 상자 없이 숨기기(v-show)만 하는 묶음 */
-/* [전체] 지도 날짜별 색 범례(여러 날): 색 점 + "{d}일차". 오른쪽 위 [위치 초기화]와 겹치지 않게 왼쪽 위·폭 제한 */
+/* [전체] 지도 날짜별 색 범례(여러 날): 색 점 + "{d}일차". 왼쪽 위·폭 제한(상세 지도에서는 구글 기본 컨트롤 아래), 가운데 위 [위치 초기화]와 겹치지 않게 */
 .legend { position: absolute; z-index: 1; left: var(--space-md); top: var(--space-md); max-width: 60%; display: flex; flex-wrap: wrap; gap: var(--space-xxs) var(--space-md); margin: 0; padding: var(--space-xs) var(--space-sm); list-style: none; background: var(--color-scrim); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
+.legend { pointer-events: none; } /* 지도 끌기·누르기를 막지 않는다 */
+.legend.live { top: calc(var(--space-md) + var(--size-touch) + var(--space-xs)); } /* 상세 지도: 구글 기본 컨트롤(왼쪽 위 지도 유형 줄) 아래로 */
 .lg-dot { display: inline-block; width: var(--space-sm); height: var(--space-sm); margin-right: var(--space-xs); border-radius: 50%; }
 /* 번호 핀 버튼: 투명 44px 누름 영역만 포인터를 받고(SVG는 pointer-events: none), 초점은 검은 고리(D-052 선택 파랑과 구분) */
 .static-layer .pin-btn { pointer-events: all; cursor: pointer; }

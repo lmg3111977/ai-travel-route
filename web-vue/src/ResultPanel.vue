@@ -85,8 +85,6 @@ const tabMsg = ref("");
 function selectTab(t: "all" | number) {
   if (t === curTab.value || tabLocked.value) return;
   emit("tab", t);
-  tabMsg.value = t === "all" ? `전체 루트, ${days.value}일 총 ${props.state.places.length}곳`
-    : `${t}일차 루트로 바꿨어요. ${dayPlaces(props.state, t).length}곳이에요.`;
 }
 function onTabKey(e: KeyboardEvent, i: number) {
   const n = TABS.value.length;
@@ -96,7 +94,12 @@ function onTabKey(e: KeyboardEvent, i: number) {
   tabEls.value[to]?.focus();
 }
 // 고른 탭이 보이게(탭 바 안에서만 가로 스크롤)
-watch(curTab, async () => {
+// 탭·요약 카드·[전체] 지도 핀 어느 경로로 바뀌든 알림을 읽는다(같은 추천 안에서 바뀔 때만: 새 추천이 탭을 [전체]로 되돌리는 건 읽지 않는다)
+watch(curTab, async (t, old) => {
+  if (multi.value && props.state.phase === "done" && old !== undefined) {
+    tabMsg.value = t === "all" ? `전체 루트, ${days.value}일 총 ${props.state.places.length}곳`
+      : `${t}일차 루트로 바꿨어요. ${dayPlaces(props.state, t).length}곳이에요.`;
+  }
   await nextTick();
   tabEls.value[TABS.value.indexOf(curTab.value)]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
 });
