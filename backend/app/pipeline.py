@@ -40,6 +40,7 @@ import logging
 import random
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+import dataclasses
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -116,6 +117,7 @@ class _State:
     relaxed: list[str] = field(default_factory=list)  # P2 푼 조건(done.relaxed)
     leg_cap: float | None = None                     # P2 실제로 쓴 한 번 이동 상한(분)
     kw_hints: note_parser.NoteHints = field(default_factory=note_parser.NoteHints)  # PS 키워드 규칙
+    must_phrases: tuple[str, ...] = ()  # 소개 옮겨 적기 검사에서 뺄 꼭 갈 곳 이름 부분(P4에서 장소 사전으로)
     llm_hints: llm.LlmHints | None = None            # PS 채점 호출 hints(루트를 정할 때 쓴 것)
     less_walking: bool = False                       # PS 유효 걷기 적게(컨트롤 + 문장 단서, A안)
     range: str | None = None                         # PS 실제로 쓴 범위(문장 단서 반영, 컨트롤로 되돌렸으면 컨트롤 값)
@@ -147,10 +149,10 @@ def _place_event(p: Pick, day: int | None = None) -> PlaceEvent:
                       closed_unknown=recommend.closed_unknown(r), google_place_id=r.google_place_id, day=day)
 
 
-def _intro(p: Pick, note: str | None = None) -> IntroEvent:
+def _intro(p: Pick, note: str | None = None, exempt: Sequence[str] = ()) -> IntroEvent:
     r = p.row
     # A-5: 근거 글(위키보이지)이 있는 장소만 AI 소개를 쓰고, 나머지는 템플릿. R3: note를 옮겨 적은 소개도 템플릿
-    if r.excerpt and p.ai_intro and recommend.acceptable_intro(p.ai_intro, note):
+    if r.excerpt and p.ai_intro and recommend.acceptable_intro(p.ai_intro, note, exempt):
         attribution = Attribution(url=r.source_url, license=r.license or WIKIVOYAGE_LICENSE, modified=True) \
             if r.source_url else None
         return IntroEvent(id=r.id, text=p.ai_intro.strip(), basis="wikivoyage", attribution=attribution)
@@ -535,7 +537,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
 
     emit(StageEvent(name="writing"))
     by_id = {p.row.id: p for p in chosen}
-    intros = [_intro(by_id[pid], req.note) for pid in plan.order]
+    intros = [_intro(by_id[pid], req.note, st.must_phrases) for pid in plan.order]
     for i in intros:
         emit(i)
     # scores: R2b 바꾸기가 같은 목적식으로 고르게 남긴다(우리 장소 id → 점수, 구글 값 아님)
@@ -579,7 +581,11 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
     못 찾은 것으로 둔다. D-081: 지도 선택 장소는 여행 도시(cities) 범위 밖이면 못 찾은 것(이름), 우리 장소와 같으면
     그 장소(recommend.match_custom), 아니면 메모리 전용 행 pl_custom_N(st.custom_city, rec_log에서 뺀다). 우리 장소로 못 찾은
     문장 이름이 지도에서 고른 곳의 이름과 같으면(정규화) 따로 찾지 않는다(못 찾음·임베딩 없음)."""
-    names = st.kw_hints.must_visit_names
+    # 문장의 이름은 도시 전체 장소 사전으로 다시 읽는다(이어진 이름·소개 옮겨 적기 예외는 사전에 맞을 때만, note_parser)
+    places = note_parser.PlaceNames((x for r in rows for x in (r.name_ko, r.name_local)), recommend.norm_name)
+    names = note_parser.must_visit(req.note, places)
+    st.kw_hints = dataclasses.replace(st.kw_hints, must_visit_names=names)
+    st.must_phrases = tuple(note_parser.must_phrases(req.note, places))
     if not req.must_visit and not names and not req.custom_must_visit:
         return []
     by_id = {r.id: r for r in rows}

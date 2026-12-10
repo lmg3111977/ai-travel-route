@@ -410,21 +410,22 @@ def _squash(s: str) -> str:
     return re.sub(r"\s+", "", s).casefold()
 
 
-def echoes_note(text: str, note: str | None) -> bool:
-    """소개가 note를 옮겨 적었는지(주입 문장이 화면·rec_log.result에 새어 나오지 않게)."""
+def echoes_note(text: str, note: str | None, exempt: Sequence[str] = ()) -> bool:
+    """소개가 note를 옮겨 적었는지(주입 문장이 화면·rec_log.result에 새어 나오지 않게). exempt = 꼭 갈 곳 이름 부분
+    (note_parser.must_phrases, 장소 사전에 맞은 것만)."""
     if not note:
         return False
     n, t = _squash(note), _squash(text)
     if any(w in t for w in re.findall(r"[a-z]{4,}", n)):  # 소개는 한국어라 note의 영문 낱말(SYSTEM 등)이 나오면 옮긴 것
         return True
     # ps-5: 꼭 갈 곳 이름 부분("우메다 스카이 빌딩 공중정원은 꼭")은 소개가 그 장소 이름을 쓰는 것이라 옮겨 적기로 보지 않는다
-    for phrase in sorted(map(_squash, note_parser.must_phrases(note)), key=len, reverse=True):  # 겹치면 긴 것부터
+    for phrase in sorted(map(_squash, exempt), key=len, reverse=True):  # 겹치면 긴 것부터
         n = n.replace(phrase, "|")
     return any("|" not in n[i:i + NOTE_ECHO_MIN] and n[i:i + NOTE_ECHO_MIN] in t
                for i in range(len(n) - NOTE_ECHO_MIN + 1))
 
 
-def acceptable_intro(text: str, note: str | None = None) -> bool:
+def acceptable_intro(text: str, note: str | None = None, exempt: Sequence[str] = ()) -> bool:
     text = text.strip()
     return (0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text) and not _ORDER_RE.search(text)
-            and not echoes_note(text, note))
+            and not echoes_note(text, note, exempt))

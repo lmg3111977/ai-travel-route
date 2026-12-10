@@ -406,7 +406,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     picks = []
     for d in days:
         for pid in d.order:
-            intro = pipeline._intro(pipeline.Pick(rows[pid], intros.get(pid)), req.note)
+            intro = pipeline._intro(pipeline.Pick(rows[pid], intros.get(pid)), req.note, st.must_phrases)
             emit(intro.model_copy(update={"day": d.day}))
             picks.append({"id": pid, "day": d.day, "badges": pipeline._badges(rows[pid]),
                           "intro": intro.model_dump(exclude={"type"})})

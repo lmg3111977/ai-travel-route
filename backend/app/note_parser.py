@@ -4,12 +4,14 @@
 - range_hint: 'near'(근처만·도보권·한 동네) | 'far'(멀어도·근교·넓게) | None. 둘 다 나오면 None(모호).
 - area_hint · start_hint · lodging_hint: 오사카 지명·역 사전(AREAS)의 코드(D-072 ④). 지명 뒤·앞 말로 역할을 나눈다
   ("난바에서 출발" = 출발지, "숙소가 신사이바시" = 숙소, 그 밖 = 지역). 역할마다 처음 나온 것 하나.
-- must_visit_names: '꼭·반드시·무조건 … 가다/들르다', '… 필수' 앞뒤의 이름(최대 MUST_MAX개). P4가 우리 DB에서 찾는다.
+- must_visit_names: '꼭·반드시·무조건 … 가다/들르다', '… 필수' 앞뒤의 이름(최대 MUST_MAX개). P4가 도시 장소 사전(PlaceNames)으로
+  다시 읽어(이어진 이름은 사전에 있을 때만, must_visit) 우리 DB에서 찾는다.
 - less_walking_hint: 걷기 싫음 True · 걷기 좋아함(반대 표현) False · 말 없음 None. AI 없음 대체·채점 힌트 보조용.
 문장 vs 컨트롤(민규 A안, 2026-12-10): 사용자가 기본값에서 바꾼 컨트롤이 이기고, 기본값 그대로일 때만 문장 단서를 쓴다
 (effective_range·effective_less_walking). rec_log에는 summary()의 코드·불린·개수만 남긴다(note 원문·이름은 남기지 않음).
 """
 import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 # 오사카 주요 지명·역(D-072 ④). 코드 → 별칭(한국어·일본어·영문, 영문은 소문자로 비교). 같은 글자가 겹치면 긴 별칭이 이긴다
@@ -122,30 +124,14 @@ _MUST_STOP = {"카페", "맛집", "관광지", "관광", "쇼핑", "술집", "�
               "부모님", "친구", "애인", "혼자", "한번", "한 번", "라멘", "백화점", "시장", "온천",
               "맛집골목", "골목", "거리", "동네", "곳", "가게", "식당", "노포", "현지", "로컬",
               "구경", "산책", "식사", "휴식", "체크인"}
-# 여러 이름을 잇는 말("오사카성이랑 구로몬 시장은 꼭"·"A와 B는 꼭"). '하고'는 뺀다("체크아웃하고"·"도착하고"는 동사)
+# 표시 앞 이름에 '이랑·랑·와·과'(낱말 끝)나 '쉼표·및·그리고'로 이어진 앞 이름("도톤보리랑 츠텐카쿠는 꼭"). '하고'는
+# 뺀다("체크아웃하고"·"도착하고"는 동사). 이어진 이름은 장소 사전(PlaceNames)에 똑같이 있을 때만 읽는다
 _MUST_JOINERS = ("이랑", "랑", "와", "과")
-# 이름으로 보는 낱말 = 어미·조사가 붙지 않은 맨 명사("여행이고,"·"있어서,"·"날엔,"·"유명한"·"가면"은 아님).
-# 지명 끝에 오는 글자(우메다·시텐노지의 다·지, 겐로쿠엔·오모테산도·오사카만의 엔·도·만)는 넣지 않고, '엔'·'도'는
-# 시간·사람 말 뒤일 때만("둘째 날엔"·"아침엔"·"나도")
-_NOT_BARE = re.compile(r"(?:고|서|면|데|요|며|은|는|을|를|에|한|던|게|랑|(?:날|때|늘|일|침|녁)엔|(?:나|저|우리|너)도)$")
-# 마지막 낱말이 이런 장소 종류면 앞 맨 명사와 붙여 한 이름으로("구로몬 시장"·"한큐 백화점"). "현지 시장"·"노천 온천"은 아님
-_MUST_PLACE_TYPE = {"시장", "백화점", "온천", "거리", "골목"}
-# 일반 꾸밈말·일반 명사 + 장소 종류("해산물 시장"·"새로운 시장")는 특정 장소가 아니다
-_MUST_PLACE_MOD = {"노천", "재래", "전통", "수산", "야시장", "아침", "새벽", "해산물", "수산물", "생선", "먹거리", "음식",
-                   "길거리", "로컬", "현지", "대형", "유명", "인기", "근처", "동네", "옛날", "일본", "기념품", "쇼핑", "맛집",
-                   "큰", "작은", "새", "예쁜", "좋은"}
-_MUST_ADJ_END = re.compile(r"(?:운|된|쁜|은|는|진|한|던|ㄴ)$")  # "새로운"·"오래된" 같은 꾸밈말
-# 함께 가는 사람("부모님이랑 오사카성은 꼭")은 이름이 아니다
-# '들'(친구들·아이들)·'님'(어머님·선생님)으로 끝나는 말도 사람(_companion)
-_MUST_COMPANION = {"부모님", "가족", "엄마", "아빠", "친구", "남자친구", "여자친구", "남친", "여친", "아내", "남편", "와이프",
-                   "아이", "애들", "동생", "남동생", "여동생", "언니", "누나", "형", "오빠", "할머니", "할아버지", "부부",
-                   "커플", "혼자", "같이", "함께", "부모", "어머니", "아버지", "아들", "딸", "동료", "직장동료", "회사동료",
-                   "조카", "손주", "아기", "애기", "사촌", "이모", "고모", "삼촌", "외삼촌", "일행", "지인", "연인", "신랑",
-                   "신부", "선배", "후배", "장모", "장인", "시어머니", "시아버지", "시부모", "처가", "시댁", "자녀", "애인"}
-_MUST_SEG_END = re.compile(r"[.!?\n。！？]")
-MUST_PHRASE_WORDS = 4  # 소개 옮겨 적기 검사에서 뺄 꼭 갈 곳 이름 부분(표시 앞 맨 명사 낱말 수, recommend.echoes_note)
-MUST_PHRASE_CHARS = 20  # [제안] 그 이름 부분의 공백 뺀 글자 상한. 넘으면 빼지 않는다(띄어쓰기 없는 주입 문장이 이름에 붙은 경우)
+_LIST_WORDS = (",", "및", "그리고")
 _LIST_SEP = re.compile(r"[,，、·/]")
+_MUST_SEG_END = re.compile(r"[.!?\n。！？]")
+MUST_PHRASE_WORDS = 4  # 사전 이름 한 개가 걸칠 수 있는 낱말 수, 소개 옮겨 적기 예외 이름 부분의 낱말 상한(recommend.echoes_note)
+MUST_PHRASE_CHARS = 20  # [제안] 그 이름 부분의 공백 뺀 글자 상한(넘으면 예외로 빼지 않음)
 # 지명 역할 제외(부정 구절): 지명 바로 뒤 짧은 범위에 걸린 제외 표현("난바 말고"·"도톤보리는 … 패스"·"오사카성은 … 빼고")
 # '패스'는 승차권("주유패스"·"주유 패스"·"1일 패스로")이 아닐 때만(낱말 첫머리 또는 조사 바로 뒤 — "도톤보리는패스"),
 # '안 가'는 "안 가본·가 본 곳"(가 보지 않은 곳)이 아닐 때만
@@ -234,18 +220,23 @@ def _less_walking(text: str) -> bool | None:
     return False if pos else True if neg else None
 
 
-def _companion(word: str) -> bool:
-    return word in _MUST_COMPANION or len(word) >= 2 and word[-1] in "들님"
+class PlaceNames:
+    """그 도시 장소 사전: 우리 DB 장소의 한글·현지어 이름(norm = recommend.norm_name, 공백·구두점 뺌·대소문자 무시).
+    꼭 갈 곳 표시 바로 앞 이름 밖으로 이어 읽는 이름과 소개 옮겨 적기 예외는 이 사전에 맞을 때만 인정한다
+    (낱말 모양 규칙은 "타코야끼랑"·"숙소는 난바,"·"가모가와" 같은 반례가 끝없이 나와서, 2026-12-10)."""
 
+    def __init__(self, names: Iterable[str | None], norm: Callable[[str], str]):
+        self._norm = norm
+        self._names = {n for n in (norm(x) for x in names if x) if n}
 
-def _noun(word: str) -> bool:
-    """이름이 될 수 있는 낱말(일반어·사람·표시 낱말·쉼표 붙은 말 아님, 2자 이상). 어미·조사 검사는 하지 않는다."""
-    return (len(word) >= 2 and word not in _MUST_STOP and not _companion(word) and not _LIST_SEP.search(word)
-            and word not in ("필수", "반드시", "무조건"))  # "A 필수, B 필수"의 앞 표시 낱말은 이름이 아님
+    def exact(self, text: str) -> bool:
+        """사전 이름과 똑같은지("쿠로몬 시장" = 쿠로몬시장, "구로몬 시장"은 아님)."""
+        return self._norm(text) in self._names
 
-
-def _bare(word: str) -> bool:
-    return _noun(word) and not _NOT_BARE.search(word)
+    def part(self, word: str) -> bool:
+        """사전 이름 어딘가에 들어 있는 2자 이상 말인지("공중정원" ⊂ 우메다 공중정원)."""
+        n = self._norm(word)
+        return len(n) >= 2 and any(n in x for x in self._names)
 
 
 def _has_batchim(ch: str) -> bool:
@@ -253,87 +244,107 @@ def _has_batchim(ch: str) -> bool:
 
 
 def _join_stem(word: str) -> str | None:
-    """'오사카성이랑'·'난바랑'·'가이유칸과' → 앞 이름. '이랑'은 받침 뒤, '랑'은 모음 뒤라 '마루이랑'은 '마루이'.
-    잇는 말 앞에는 조사가 오지 않으므로 맨 명사 검사(_NOT_BARE) 없이 본다('가와고에랑'). '형이랑'은 '형'(1자)이라 아님."""
+    """'오사카성이랑'·'난바랑'·'가이유칸과' → 앞 말. '이랑'은 받침 뒤, '랑'은 모음 뒤라 '마루이랑'은 '마루이'."""
     for j in _MUST_JOINERS:
-        if word.endswith(j):
-            stem = word[:-len(j)]
-            if j == "이랑" and stem and "가" <= stem[-1] <= "힣" and not _has_batchim(stem[-1]):
-                stem = word[:-1]  # 모음 뒤 '랑'
-            return stem if _noun(stem) or stem in _MUST_PLACE_TYPE else None  # "구로몬 시장이랑"은 다음 바퀴에서 붙임
+        if word.endswith(j) and len(word) > len(j):
+            if j == "이랑" and not _has_batchim(word[-3]) and "가" <= word[-3] <= "힣":
+                return word[:-1]  # 모음 뒤 '랑'
+            return word[:-len(j)]
     return None
 
 
-def _list_head(words: list[str], i: int) -> bool:
-    """words[i]가 목록의 한 항목인지: 그 앞(맨 명사 덩어리 앞)이 문장 처음이거나 목록 잇는 말이어야 한다
-    ("숙소는 난바, 오사카성은 꼭"의 '난바'는 구절이라 아님). 숫자가 든 말("3박4일")도 아님."""
-    if re.search(r"\d", words[i]):
-        return False
-    k = i
-    while k > 0 and _bare(words[k - 1]):
-        k -= 1
-    return k == 0 or words[k - 1] in (",", "및", "그리고") or _join_stem(words[k - 1]) is not None
+def _exact_run(words: list[str], last: str, places: PlaceNames) -> str | None:
+    """words 끝에 이어진 낱말(목록 잇는 말 전까지)과 last를 붙인 가장 긴 사전 이름(최대 MUST_PHRASE_WORDS낱말,
+    "유니버설 스튜디오 재팬"). 쓴 낱말은 words에서 뺀다."""
+    k = 0
+    while k < min(len(words), MUST_PHRASE_WORDS - 1) and words[-1 - k] not in _LIST_WORDS:
+        k += 1
+    for n in range(k, -1, -1):
+        name = " ".join([*words[len(words) - n:], last])
+        if places.exact(name):
+            del words[len(words) - n:]
+            return name
+    return None
 
 
-def _place_merge(word: str) -> bool:
-    """장소 종류 낱말 앞에 붙여 한 이름으로 볼 말인지("구로몬"·"한큐"는 예, "해산물"·"새로운"은 아님)."""
-    return _bare(word) and word not in _MUST_PLACE_MOD and not _MUST_ADJ_END.search(word)
-
-
-def _names_before(prefix: str, last: str) -> list[str]:
-    """꼭 갈 곳 표시 바로 앞 이름 last와, 그 앞에 '이랑·랑·와·과'(낱말 끝)나 '쉼표·및·그리고'로 이어진 맨 명사 이름들
-    (문장 안에서만, 앞→뒤 순). 장소 종류 낱말(시장 등)은 앞 맨 명사와 붙이고, 함께 가는 사람은 뺀다."""
-    words = re.sub(r"\s*[,，、·/]\s*", " , ", _MUST_SEG_END.split(prefix)[-1]).split()
-    names, item = [], last
-    while True:
-        if item in _MUST_PLACE_TYPE and words and _place_merge(words[-1]):
-            item = f"{words.pop()} {item}"
-        names.append(item)
-        if words and words[-1] in (",", "및", "그리고") and len(words) >= 2 \
-                and (_bare(words[-2]) or words[-2] in _MUST_PLACE_TYPE) and _list_head(words, len(words) - 2):
-            words.pop()
-            item = words.pop()
-        elif words and (stem := _join_stem(words[-1])):
-            words.pop()
-            item = stem
+def _earlier_names(words: list[str], places: PlaceNames) -> list[str]:
+    """표시 앞 이름보다 앞에 잇는 말·목록으로 이어진 사전 이름들(앞→뒤 순). 사전에 없는 말이 나오면 거기서 멈춘다."""
+    out: list[str] = []
+    while words:
+        if words[-1] in _LIST_WORDS:
+            if len(words) < 2 or words[-2] in _LIST_WORDS:
+                break
+            rest, last = words[:-2], words[-2]
+        elif stem := _join_stem(words[-1]):
+            rest, last = words[:-1], stem
         else:
             break
-    return [n for n in reversed(names) if not _companion(n)]
+        name = _exact_run(rest, last, places)
+        if name is None:
+            break
+        out.append(name)
+        words = rest
+    return out[::-1]
 
 
-def _must_found(note: str) -> list[tuple[str, str]]:
-    """(이름, 이름 부분) 문장 순서. 이름 부분 = 표시 바로 앞 이름이면 그 앞에 이어진 맨 명사까지(합계 최대
-    MUST_PHRASE_WORDS낱말, "우메다 스카이 빌딩 공중정원"), 그 밖에는 이름 자체. 이름이 아닌 말(짧음·일반어·연결어미)은 뺀다."""
+def _name_phrase(words: list[str], last: str, places: PlaceNames) -> str | None:
+    """소개 옮겨 적기 예외로 뺄 이름 부분: last와 그 앞에 이어진, 모두 사전 이름 어딘가에 든 낱말들("우메다 스카이 빌딩
+    공중정원", 최대 MUST_PHRASE_WORDS낱말·MUST_PHRASE_CHARS자). last가 사전에 없으면 없음(주입 문장 덩어리)."""
+    if not places.part(last):
+        return None
+    run = [last]
+    for w in reversed(words):
+        if len(run) >= MUST_PHRASE_WORDS or not places.part(w):
+            break
+        run.insert(0, w)
+    phrase = " ".join(run)
+    return phrase if len(phrase.replace(" ", "")) <= MUST_PHRASE_CHARS else None
+
+
+def _must_found(note: str, places: PlaceNames | None) -> list[tuple[str, str | None]]:
+    """(이름, 소개 옮겨 적기 예외 이름 부분) 문장 순서. 표시 바로 앞 이름(조사 뗌)은 사전 없이도 읽고(사전에 없으면 P4가
+    임베딩으로 찾음), 사전이 있으면 그 앞 낱말과 붙인 사전 이름("쿠로몬 시장")을 쓰며 잇는 말·목록으로 이어진 사전 이름도
+    더한다. 띄어쓰기 없는 목록("오사카성,도톤보리는 꼭")도 같다. 짧은 말·일반어·연결어미는 이름이 아니다."""
     found = []
     for pat in (_MUST_BEFORE, _MUST_REQUIRED):
         for m in pat.finditer(note):
-            prefix, last = note[:m.start(1)], m.group(1).strip(",.!?~·")
-            *head, last = _LIST_SEP.split(last)  # 띄어쓰기 없는 목록 "오사카성,도톤보리는 꼭"
-            prefix += "".join(f" {h} ," for h in head)
-            names = _names_before(prefix, last)
-            run, words = [last], _MUST_SEG_END.split(prefix)[-1].split()
-            while words and len(run) < MUST_PHRASE_WORDS and _bare(words[-1]):
-                run.insert(0, words.pop())
-            own = names and (names[-1] == last or names[-1].endswith(" " + last))  # 마지막이 사람이면 앞 이름에 붙이지 않음
-            found += [(m.start(1), k, n, " ".join(run) if own and k == len(names) - 1 else n)
-                      for k, n in enumerate(names)]
-    found += [(m.start(1), 0, n, n) for m in _MUST_AFTER.finditer(note) for n in [m.group(1).strip(",.!?~·")]]
-    return [(n, ph) for _, _, n, ph in sorted(found)
+            *head, last = _LIST_SEP.split(m.group(1).strip(",.!?~·"))
+            prefix = _MUST_SEG_END.split(note[:m.start(1)])[-1] + "".join(f" {h} ," for h in head)
+            words = re.sub(r"\s*[,，、·/]\s*", " , ", prefix).split()
+            if places is None:
+                found.append((m.start(1), 1, last, None))
+                continue
+            name = _exact_run(words, last, places)
+            if name is None and not _earlier_names(words, places):
+                # 앞에 이어진 사전 이름이 있으면 그 사이 낱말은 표시 앞 이름의 일부("오사카성이랑 구로몬 시장은 꼭")
+                for k in range(1, min(MUST_PHRASE_WORDS - 1, len(words)) + 1):
+                    if words[-k] in _LIST_WORDS:
+                        break
+                    if _earlier_names(words[:-k], places):
+                        last = " ".join([*words[-k:], last])
+                        del words[-k:]
+                        break
+            phrase = name or _name_phrase(words, last, places)
+            found += [(m.start(1), 0, n, n) for n in _earlier_names(words, places)]
+            found.append((m.start(1), 1, name or last, phrase))
+    found += [(m.start(1), 1, n, n if places and places.part(n) else None)
+              for m in _MUST_AFTER.finditer(note) for n in [m.group(1).strip(",.!?~·")]
+              if not note.startswith(("이랑", "랑", "하고"), m.end(1))]  # "꼭 남편이랑 가" = 함께 가는 사람
+    return [(n, ph) for _, _, n, ph in sorted(found, key=lambda f: f[:2])
             if len(n) >= 2 and n not in _MUST_STOP and not _MUST_BAD_END.search(n)]
 
 
-def must_phrases(note: str) -> list[str]:
+def must_phrases(note: str | None, places: PlaceNames) -> list[str]:
     """꼭 갈 곳 이름 부분(_must_found). 소개가 메모의 장소 이름을 그대로 써도 '메모 옮겨 적기'로 보지 않게
-    recommend.echoes_note가 뺀다(ps-5 실제 확인: '우메다 스카이 빌딩 공중정원은 꼭'). 꼭 갈 곳으로 읽은 이름만이라
-    어미·조사가 붙은 말(주입 문장)은 빠져나가지 않는다."""
-    return [ph for _, ph in _must_found(note) if len(ph.replace(" ", "")) <= MUST_PHRASE_CHARS]
+    recommend.echoes_note가 뺀다(ps-5 실제 확인: '우메다 스카이 빌딩 공중정원은 꼭')."""
+    return [ph for _, ph in _must_found(note or "", places) if ph]
 
 
-def _must_visit(note: str) -> tuple[str, ...]:
-    """문장에 나온 순서대로(패턴 순서가 아니라) 최대 MUST_MAX개 — 뒤 이름이 앞 이름을 밀어내지 않게.
-    표시 앞에 여러 이름이 이어지면 모두(_names_before)."""
+def must_visit(note: str | None, places: PlaceNames | None = None) -> tuple[str, ...]:
+    """꼭 갈 곳 이름, 문장에 나온 순서대로(패턴 순서가 아니라) 최대 MUST_MAX개 — 뒤 이름이 앞 이름을 밀어내지 않게.
+    places(그 도시 장소 사전)가 없으면 표시 바로 앞 이름만."""
     names: list[str] = []
-    for name, _ in _must_found(note):
+    for name, _ in _must_found(note or "", places):
         if name not in names:
             names.append(name)
     return tuple(names[:MUST_MAX])
@@ -370,7 +381,7 @@ def parse(note: str | None) -> NoteHints:
             role = "area"
         roles.setdefault(role, code)
     return NoteHints(range_hint=_range(text, areas), area_hint=roles.get("area"), start_hint=roles.get("start"),
-                     lodging_hint=roles.get("lodging"), must_visit_names=_must_visit(note),
+                     lodging_hint=roles.get("lodging"), must_visit_names=must_visit(note),
                      less_walking_hint=_less_walking(text), areas=tuple(dict.fromkeys(c for _, _, c in areas)))
 
 
