@@ -82,7 +82,6 @@ MODELS = {
 
 
 NO_START = "none"
-HINT_START = [*note_parser.AREAS, NO_START]  # 오사카(기본) — 다른 도시는 hint_start(cities)
 DEFAULT_CITIES = ("osaka",)
 COUNTRY_NAME_KO = {"JP": "일본"}  # 나라 코드 → 프롬프트의 나라 이름(없으면 코드 그대로)
 

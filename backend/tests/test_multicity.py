@@ -109,6 +109,10 @@ def test_osaka_note_parsing_is_unchanged_by_city_default():
 def test_tokyo_area_dictionary_is_consistent():
     tokyo = note_parser.TOKYO_AREAS
     assert not set(tokyo) & set(note_parser.AREAS)  # 코드가 도시 사이에 겹치지 않음(hints.start가 코드만 받음)
+    osaka_aliases = [a.casefold() for names in note_parser.AREAS.values() for a in names]
+    for code, names in tokyo.items():  # 별칭도 겹치거나 포함되지 않음(한 지명이 두 도시 출발점이 되지 않게)
+        for t in names:
+            assert not any(t.casefold() in o or o in t.casefold() for o in osaka_aliases), (code, t)
     assert set(tokyo) == set(note_parser.TOKYO_AREA_COORDS)
     assert set(TOKYO.start_points) <= set(tokyo)  # 도시 출발 지점은 지명 사전에도 있다(이름 표시)
     b = TOKYO.bbox
@@ -291,6 +295,21 @@ def test_tokyo_single_route_and_replace(use):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["route"]["start"]["code"] == "shinjuku" and body["place"]["id"].startswith("pl_tk_")
+
+
+def test_osaka_lodging_is_not_read_as_tokyo_in_multi_region():
+    for note in ("니혼바시 숙소에 묵어요", "日本橋 숙소"):
+        assert note_parser.parse(note, "osaka").lodging_hint == "nipponbashi"
+        assert note_parser.parse(note, "tokyo").lodging_hint is None
+
+
+def test_active_city_without_region_is_422_not_500(use, monkeypatch):
+    """DB에서 켜졌지만 여행 지역 묶음(REGIONS)에 없는 도시: 파이프라인이 돌 수 없으므로 고를 수 없는 도시(422)."""
+    repo = FixtureRepository(FIXTURE_PATH, more=[CityData(CityInfo("kyoto", "교토", TOKYO.bbox, TOKYO.start_points), [])])
+    c = use(services(repo))
+    r = c.post("/api/routes", json={**BODY, "city": "kyoto"})
+    assert r.status_code == 422 and "도시" in r.json()["hint"]
+    assert c.get("/api/places/search", params={"q": "x", "city": "kyoto"}).status_code == 422
 
 
 def test_tokyo_and_osaka_multi_day(use):

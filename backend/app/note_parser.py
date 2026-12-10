@@ -58,7 +58,9 @@ AREA_COORDS: dict[str, tuple[float, float]] = {
     "usj": (34.6667, 135.4352),           # 유니버설시티역
 }
 # 3차 T1-2(D-060 ⑤) [제안] 도쿄 주요 거점(23구 중심 + 기치조지). 코드는 도시 사이에 겹치지 않는다(채점 hints.start가 코드만 받음).
-# "도쿄" 한 단어는 넣지 않는다("도쿄 여행"이 도쿄역이 되지 않게). 도시 출발 지점(ingest_common.CITIES["tokyo"]) 4곳 포함
+# "도쿄" 한 단어는 넣지 않는다("도쿄 여행"이 도쿄역이 되지 않게). 도시 출발 지점(ingest_common.CITIES["tokyo"]) 4곳 포함.
+# 다른 도시 사전과 겹치거나 서로 포함되는 별칭은 넣지 않는다(여러 날 간사이+간토에서 한 지명이 두 도시 출발점이 되지 않게 —
+# 니혼바시·日本橋는 오사카 닛폰바시 별칭이라 도쿄는 영문만)
 TOKYO_AREAS: dict[str, tuple[str, ...]] = {
     "shinjuku": ("신주쿠", "新宿", "shinjuku"),
     "shibuya": ("시부야", "渋谷", "shibuya"),
@@ -76,7 +78,7 @@ TOKYO_AREAS: dict[str, tuple[str, ...]] = {
     "tsukiji": ("츠키지", "쓰키지", "築地", "tsukiji"),
     "ryogoku": ("료고쿠", "両国", "ryogoku"),
     "oshiage": ("오시아게", "押上", "스카이트리", "スカイツリー"),
-    "nihonbashi": ("니혼바시", "日本橋", "nihonbashi"),
+    "nihonbashi": ("nihonbashi",),
     "kichijoji": ("기치조지", "吉祥寺", "kichijoji"),
 }
 TOKYO_AREA_COORDS: dict[str, tuple[float, float]] = {  # 대표 역·광장(공개 지도 기준 대략값, 구글 값 아님)

@@ -243,10 +243,14 @@ async def refused(request: Request, exc: Refused) -> JSONResponse:
     return error_response(exc.status, exc.code, exc.hint, exc.cap)
 
 
+REGION_CITIES = {c for cities in REGIONS.values() for c in cities}
+
+
 async def _active_cities(svc: pipeline.Services) -> set[str]:
-    """서비스 중인(활성) 도시 코드(3차 T1-2, repo.cities는 활성 도시만). 읽지 못하면 503(닫힌 쪽)."""
+    """서비스 중인(활성) 도시 코드(3차 T1-2, repo.cities는 활성 도시만). 여행 지역 묶음(REGIONS)에 없는 도시는 DB에서 켜져
+    있어도 고를 수 없다(묶음이 없으면 파이프라인이 돌 수 없음). 읽지 못하면 503(닫힌 쪽)."""
     try:
-        return {c.code for c in await asyncio.to_thread(svc.repo.cities)}
+        return {c.code for c in await asyncio.to_thread(svc.repo.cities)} & REGION_CITIES
     except Exception:
         log.exception("도시 목록 읽기 실패")
         raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
