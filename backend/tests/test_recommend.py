@@ -325,6 +325,11 @@ def test_chain_written_without_space_is_detected(name, local):
     ("걷다가 들르기 좋은 곳이에요.", True),
     ("전시를 보기 좋은 작은 미술관이에요.", True),
     ("성 뒤편 정원이 조용한 산책로예요.", True),
+    ("오사카성을 둘러보고 나서 쉬어 가기 좋아요.", False),   # 1회차 리뷰 지적 표현들
+    ("공연 관람 후에도 들르기 좋아요.", False),
+    ("쇼핑을 한 뒤 쉬기 좋은 카페예요.", False),
+    ("시장을 구경하고 나면 들르기 좋아요.", False),
+    ("한 뒤뜰이 예쁜 정원이에요.", True),
 ])
 def test_ai_intro_rejects_route_order_assumptions(text, ok):
     # 방문 순서는 서버가 정하므로 다른 곳을 다녀온 전후를 가정한 소개는 템플릿으로(순서가 바뀌면 틀린 안내가 됨)

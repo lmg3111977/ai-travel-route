@@ -2,7 +2,8 @@
 
 입력: 후보(별칭 c01~c20) + 조건 → 출력: {scores:[{alias, score}], intros:[{alias, intro}]}.
 - scores: 후보 전부에 취향 점수 0~10. 장소 묶음·순서는 서버가 점수와 이동시간으로 고른다(app/search.py).
-- intros: 발췌(excerpt)가 있는 후보 중 점수 높은 곳 INTRO_COUNT곳의 소개(발췌 없는 곳은 서버가 템플릿을 쓴다, ps-4). scores를 먼저 써서, 점수 배열이 닫히면 바로 루트를 정한다.
+- intros: 발췌(excerpt)가 있는 후보 중 점수 높은 곳 INTRO_COUNT곳의 소개(발췌 없는 곳은 서버가 템플릿을 쓴다, ps-4).
+  발췌 있는 꼭 갈 곳(후보 must_visit: true)은 점수와 상관없이 그 수 밖으로 소개(ps-5). scores를 먼저 써서, 점수 배열이 닫히면 바로 루트를 정한다.
 스트리밍 중 ItemStreamParser가 배열 항목이 닫힐 때마다 내보내고 배열이 닫혔는지 알려 준다.
 빠진 별칭·범위는 형식으로 강제되지 않으므로 validate_scores로 서버에서 검사한다.
 - PS: note가 있을 때만(사용자 메시지에 <user_note> 블록) 출력 맨 앞에 작은 hints 객체(출발지·숙소 지역 코드, 걷기 싫음)를

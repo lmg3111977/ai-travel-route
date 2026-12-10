@@ -18,8 +18,8 @@
   순서·구간을 계산한다(테마 = 요청 첫 테마). 없거나 그 rec(그날) 루트에 있던 개수(result.custom)보다 많거나 도시 범위 밖이면
   422(BadCustom). 그 장소 자체를 바꾸면 같은 테마의 rec 후보로 바꾼다.
 - 추천과 같은 고르기 규칙: 남은 곳(꼭 갈 곳·지도 선택 포함)과 같은 브랜드 후보는 빼고 같은 브랜드는 rec 후보 순서 앞 한 곳만
-  (그러면 후보가 없을 때만 되살림), 전국 체인은 동점일 때 뒤로(pool_order), 테마가 2개 이상이면 같은 테마 연속 벌점
-  (pipeline.SAME_THEME_PENALTY).
+  (뺀 곳은 다른 후보가 모두 상한을 넘을 때만 고름, 바꾸는 장소의 브랜드도 미룸), 전국 체인은 동점일 때 뒤로(pool_order),
+  요청 테마가 2개 이상이면 같은 테마 연속 벌점(pipeline.SAME_THEME_PENALTY).
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
@@ -101,19 +101,23 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     rank = {pid: n for n, pid in enumerate(rec["candidate_ids"])}
     pool.sort(key=lambda r: rank[r.id])
     kept = [rows[i] for i in req.kept_ids if i != req.replace_id]
-    pool = pool_order(pool, kept)
+    preferred, rest = pool_order(pool, kept, rows[req.replace_id])
     choices = routing.choice_table({"start": (start.lat, start.lng)}
                                    | {r.id: (r.lat, r.lng) for r in [*kept, *pool]}, stations, walk_weight, walk_cap)
     minutes = routing.cost_table(choices, leg_cap)
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in [*kept, *pool]}
-    pen = SAME_THEME_PENALTY if len({r.theme for r in [*kept, *pool]}) >= 2 else 0.0  # 추천(route_for)과 같은 조건
+    # 추천(route_for)은 후보 테마가 2개 이상일 때 — 후보는 요청 테마를 모두 담으므로 요청 테마 수로 본다
+    pen = SAME_THEME_PENALTY if len(set(cond.themes)) >= 2 else 0.0
     best = None
-    for r in pool:
-        ids = [*(k.id for k in kept), r.id]
-        value, order = search.best_route(ids, table, minutes, k_range=(len(ids), len(ids)), lam=stage.lam,
-                                         same_theme_penalty=pen)
-        if search.feasible(value) and (best is None or value > best[0] + 1e-9):
-            best = (value, order, r)
+    for group in (preferred, rest):  # 브랜드 중복으로 미룬 곳은 앞 묶음에 상한 안 후보가 없을 때만
+        for r in group:
+            ids = [*(k.id for k in kept), r.id]
+            value, order = search.best_route(ids, table, minutes, k_range=(len(ids), len(ids)), lam=stage.lam,
+                                             same_theme_penalty=pen)
+            if search.feasible(value) and (best is None or value > best[0] + 1e-9):
+                best = (value, order, r)
+        if best is not None:
+            break
     if best is None:  # 어느 후보로 바꿔도 한 번 이동 상한을 넘는다(P2)
         raise NoCandidate(theme)
     _, order, chosen_row = best
@@ -133,11 +137,13 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
                            intro=_intro(pick).model_copy(update={"day": n}), route=route)
 
 
-def pool_order(pool: list, kept: list) -> list:
-    """추천(select_candidates)과 같게: 남은 곳과 같은 브랜드는 빼고 같은 브랜드는 앞 한 곳만(비면 앞에서 1곳 되살림),
-    전국 체인은 뒤로. pool은 rec 후보 순서(동점이면 앞이 뽑힘)."""
-    keep = recommend.dedupe_brands(pool, kept, 1)
-    return [r for r in keep if not recommend.is_chain(r)] + [r for r in keep if recommend.is_chain(r)]
+def pool_order(pool: list, kept: list, replaced=None) -> tuple[list, list]:
+    """추천(select_candidates)과 같게 (먼저 볼 후보, 미룬 후보)로 나눈다. 남은 곳(꼭 갈 곳·지도 선택 포함)·바꾸는 장소와 같은
+    브랜드, 그리고 같은 브랜드의 두 번째부터는 미룬 후보(버리지 않음 — 바꾸기 실패를 새로 만들지 않게). 전국 체인은 먼저 볼
+    후보의 뒤로. pool은 rec 후보 순서(동점이면 앞이 뽑힘)."""
+    keep = recommend.dedupe_brands(pool, [*kept, *([replaced] if replaced else [])])
+    rest = [r for r in pool if r not in keep]
+    return [r for r in keep if not recommend.is_chain(r)] + [r for r in keep if recommend.is_chain(r)], rest
 
 
 def _day_of(req: ReplaceRequest, result: dict) -> dict | None:
