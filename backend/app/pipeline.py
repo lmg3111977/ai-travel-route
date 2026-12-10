@@ -650,11 +650,9 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         if st.must_meta is not None:  # P4: 꼭 갈 곳은 개수만(요청 id·문장 이름은 남기지 않음)
             rec["meta"]["must_visit"] = st.must_meta
         if req.note:  # PS: 단서는 코드·불린·개수만(원문·꼭 갈 곳 이름은 남기지 않음). note가 없으면 meta가 PS 전과 같다
-            # 단일 루트는 실제로 쓴 범위(st.range, 컨트롤로 되돌렸으면 컨트롤 값). P5 여러 날은 st.range를 쓰지 않아 P5 병합 때 계산 그대로(multi는 st.start가 없어 문장 출발점을 반영하지 못함 — 범위 밖, 보고함)
-            used_range = (note_parser.effective_range(req.range, st.kw_hints, st.start and st.start.code)
-                          if req.duration == "multi" else st.range)
+            # 실제로 쓴 범위(st.range — 단일 루트는 컨트롤로 되돌렸으면 컨트롤 값, P5 여러 날은 multi가 문장 출발점까지 반영해 정한 값)
             applied = [k for k, on in (
-                ("range", used_range is not None and used_range != req.range),
+                ("range", st.range is not None and st.range != req.range),
                 ("less_walking", st.less_walking != req.less_walking)) if on]
             rec["meta"]["note_hints"] = {**st.kw_hints.summary(),
                                          "llm_start": st.llm_hints.start if st.llm_hints else None,

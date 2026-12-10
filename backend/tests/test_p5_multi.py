@@ -396,6 +396,23 @@ def test_lodging_start_is_kept_over_walk_less_keyword_like_single_route(monkeypa
     assert all("less_walking" not in d["limits"] for d in rec["result"]["days"])  # 컨트롤 값(끔) 그대로
 
 
+@pytest.mark.parametrize("note,control,used", [
+    ("우메다 근처 위주로", "city", "near"),  # near 지역이 출발점이 되는 경우(문장 출발점까지 반영해야 near)
+    ("멀리까지 가도 돼", "city", "far"),
+    ("걷기 싫어", "city", "city"),  # 범위 단서 없음
+    ("멀리까지 가도 돼", "near", "near"),  # 컨트롤이 기본값이 아니면 컨트롤 그대로
+])
+def test_multi_note_hints_applied_range_follows_the_range_actually_used(note, control, used):
+    """여러 날: 문장 단서로 실제 쓴 범위가 컨트롤과 다를 때만 meta.note_hints.applied에 "range"(limits.range와 같은 판단)."""
+    svc = services()
+    req = multi_req(seed=5, note=note, range=control)
+    events = run(req, svc)
+    assert events[-1].type == "done", events[-1]
+    rec = svc.repo.rec_logs[-1]
+    assert ("range" in rec["meta"]["note_hints"]["applied"]) == (used != control)
+    assert {d["limits"].get("range", control) for d in rec["result"]["days"]} == {used}
+
+
 # ---------- 바꾸기 ----------
 
 @pytest.fixture

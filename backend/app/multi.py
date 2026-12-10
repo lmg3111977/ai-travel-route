@@ -211,6 +211,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     # 문장 출발지·숙소(D-079 A안: 입력 칸 없이 문장에서)·near 지역 → 그 도시의 모든 날 출발점
     noted = recommend.note_start(st.kw_hints, control.range)
     eff_range = note_parser.effective_range(control.range, st.kw_hints, noted[0] if noted else None)
+    st.range = eff_range  # rec_log note_hints.applied가 단일 루트처럼 실제로 쓴 범위로 판단
     req = req.model_copy(update={"range": eff_range, "less_walking": st.less_walking})
     stage = recommend.RANGES[eff_range]
 
