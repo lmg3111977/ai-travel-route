@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import llm, main, note_parser, pipeline, recommend, routing
+from app import multi as multi_rec  # 이 파일의 루프 변수 multi와 겹치지 않게
 from app.contract import RouteRequest
 from app.repo import FIXTURE_PATH, CityData, CityInfo, DbRepository, FixtureRepository
 from tests.test_ingest import BACKEND, load
@@ -381,6 +382,17 @@ def test_start_codes_order_is_fixed_regardless_of_dict_order(order):
     osaka = FixtureRepository(FIXTURE_PATH).cities()[0]
     assert recommend.start_codes(dc_replace(osaka, start_points=dict(reversed(osaka.start_points.items())))) == \
         ["namba", "umeda"]
+
+
+@pytest.mark.parametrize("order", [("asakusa", "tokyo", "shibuya", "shinjuku"), JSONB_ORDER])
+def test_multi_start_codes_and_day_start_tie_ignore_dict_order(order):
+    """여러 날 추천(multi): 출발 지점 순서는 recommend.start_codes 그대로(지명 사전 코드는 뒤), 동점이면 신주쿠."""
+    city = shuffled_tokyo(order)
+    codes = multi_rec.start_codes(city)
+    assert codes[:4] == ["shinjuku", "shibuya", "tokyo", "asakusa"]
+    row = tokyo_repo().places("tokyo")[0]
+    same = dc_replace(city, start_points={k: {**v, "lat": row.lat, "lng": row.lng} for k, v in city.start_points.items()})
+    assert multi_rec.auto_day_start(same, [row]) == "shinjuku"
 
 
 @pytest.mark.parametrize("order", [("asakusa", "tokyo", "shibuya", "shinjuku"), JSONB_ORDER])
