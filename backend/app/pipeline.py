@@ -118,7 +118,7 @@ class _State:
     must_unmatched: list[str] = field(default_factory=list)
     must_meta: dict | None = None                     # rec_log.meta.must_visit(개수만)
     note_must: dict[str, str] = field(default_factory=dict)  # D-080 문장의 이름으로 찾은 꼭 갈 곳(id → name_ko)
-    note_start_name: str | None = None                # D-080 문장 출발지·숙소·near 지역이 출발점이 됐으면 그 이름
+    note_start: tuple[str, str] | None = None         # D-080 문장 출발지·숙소·near 지역이 출발점이 됐으면 (이름, source)
     applied_note_tags: list[str] = field(default_factory=list)  # D-080 done.applied_note_tags(rec_log에는 개수만)
     multi_meta: dict | None = None                    # P5 rec_log.meta.multi(일수·채점 호출 묶음·후보 수·출발점 출처)
 
@@ -415,7 +415,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     noted = recommend.note_start(st.kw_hints, control.range)
     if noted:
         st.start = recommend.start_point(noted[0], city, noted[1])
-        st.note_start_name = st.start.name_ko
+        st.note_start = (st.start.name_ko, st.start.source)
     else:
         base = req.model_copy(update={"range": note_parser.effective_range(control.range, st.kw_hints),
                                       "less_walking": st.less_walking})
@@ -530,7 +530,7 @@ def applied_tags(req: RouteRequest, st: _State) -> list[str]:
     if not req.note:
         return []
     server = note_tags.server_tags(
-        start_name=st.note_start_name,
+        start=st.note_start,
         range_code=st.range if st.range != req.range else None,
         less_walking=st.less_walking and not req.less_walking,
         must_names=[name for pid, name in st.note_must.items() if pid in st.picked_ids])

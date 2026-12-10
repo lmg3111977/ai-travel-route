@@ -132,3 +132,31 @@ def test_multi_with_note_returns_tags():
 
 def test_multi_without_note_gives_empty_tags():
     assert done(run(multi_req(), services())).applied_note_tags == []
+
+
+# --- 1회차 리뷰 반영 ---------------------------------------------------------------
+
+def test_server_tags_stay_within_cap_with_many_must_visits():
+    tags = note_tags.server_tags(start=("난바", "note_start"), range_code="near", less_walking=True,
+                                 must_names=["오사카성", "구로몬시장", "도톤보리"])
+    assert tags == ["난바 출발", "한 동네 위주", "걷기 적게", "오사카성 외 2곳 포함"]
+
+
+@pytest.mark.parametrize("source,tag", [
+    ("note_start", "신사이바시 출발"), ("note_lodging", "신사이바시 숙소 기준"), ("note_area", "신사이바시 중심")])
+def test_start_tag_follows_its_source(source, tag):
+    assert note_tags.server_tags(start=("신사이바시", source), range_code=None, less_walking=False,
+                                 must_names=[]) == [tag]
+
+
+def test_unrelated_tags_with_shared_syllables_are_kept():
+    assert note_tags.merge([], ["멀미 있음", "꼭대기 전망", "호텔 조식"]) == ["멀미 있음", "꼭대기 전망", "호텔 조식"]
+
+
+def test_specific_ai_tags_are_not_dropped_by_shorter_ones():
+    assert note_tags.merge([], ["카페", "카페 1곳", "라멘", "라멘 맛집"]) == ["카페", "카페 1곳", "라멘", "라멘 맛집"]
+
+
+def test_lodging_note_is_not_tagged_as_departure():
+    ev = run(req(note="숙소가 신사이바시예요"), services(ScriptLLM([tagged([])])))
+    assert done(ev).applied_note_tags == ["신사이바시 숙소 기준"]
