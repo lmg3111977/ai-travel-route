@@ -403,7 +403,8 @@ def test_kml_defaults_only_for_osaka():
     for argv in ([], ["--city", "osaka"]):
         a = kml.parse_args(argv)
         assert a.kml == kml.DEFAULT_KML and a.map_id == kml.DEFAULT_MAP_ID
-    for argv in (["--city", "tokyo"], ["--city", "tokyo", "--kml", "a.kml"], ["--city", "tokyo", "--map-id", "m1"]):
+    for argv in (["--city", "tokyo"], ["--city", "tokyo", "--kml", "a.kml"], ["--city", "tokyo", "--map-id", "m1"],
+                 ["--city", "tokyo", "--kml", "a.kml", "--map-id", ""]):  # 빈 map_id도 거절(3차 T1-2)
         with pytest.raises(SystemExit):
             kml.parse_args(argv)
     a = kml.parse_args(["--city", "tokyo", "--kml", "a.kml", "--map-id", "m1"])

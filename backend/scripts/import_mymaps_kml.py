@@ -69,7 +69,7 @@ def parse_args(argv=None):
     if args.city == CITY:
         args.kml = args.kml or DEFAULT_KML
         args.map_id = args.map_id or DEFAULT_MAP_ID
-    elif args.kml is None or args.map_id is None:
+    elif args.kml is None or not args.map_id:  # 빈 문자열(--map-id "")도 거절
         # 오사카 기본값으로 다른 도시 핀을 적재하면 map_id·source_url이 틀리고 PK 충돌로 조용히 빠진다.
         ap.error(f"--city {args.city}에는 --kml과 --map-id를 둘 다 지정해야 합니다")
     return args

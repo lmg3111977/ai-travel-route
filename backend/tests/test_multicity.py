@@ -1,0 +1,330 @@
+"""3차 T1-2(도쿄 + 국가 확장 준비, D-060 ⑤): 다도시 일반화.
+
+- 오사카(기본)는 프롬프트·형식·사용자 메시지가 그 전과 글자까지 같다(해시 고정).
+- 비활성 도시(기본 상태의 도쿄)는 POST /api/routes·GET /api/places/search에서 422 INVALID_REQUEST.
+- 도쿄를 켠 가짜 저장소(오사카 fixture를 도쿄로 옮긴 장소, 실제 도쿄 데이터 아님)로 단일·여러 날·바꾸기가 끝까지 돈다.
+- migrations/0008의 도쿄 bbox·출발 지점 = scripts/ingest_common.CITIES["tokyo"], 0008 전 DB에서 도시 읽기 폴백.
+가짜 LLM·가짜 구글·fixture. 네트워크·DB 없음."""
+import contextlib
+import hashlib
+import json
+import re
+from dataclasses import replace as dc_replace
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from app import llm, main, note_parser, pipeline, recommend, routing
+from app.contract import RouteRequest
+from app.repo import FIXTURE_PATH, CityData, CityInfo, DbRepository, FixtureRepository
+from tests.test_ingest import BACKEND, load
+from tests.test_routes import BODY, parse_sse
+
+TOKYO = load("ingest_common").CITIES["tokyo"]
+# 오사카 fixture 장소를 난바 → 신주쿠만큼 옮긴다(좌표 모양만 도쿄, 이름 앞에 '도쿄 ')
+SHIFT = (TOKYO.start_points["shinjuku"]["lat"] - 34.6664, TOKYO.start_points["shinjuku"]["lng"] - 135.5010)
+
+
+def sha(s: str) -> str:
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+def tokyo_info(active: bool = True) -> CityInfo:
+    return CityInfo("tokyo", "도쿄", TOKYO.bbox, TOKYO.start_points, active=active)
+
+
+def tokyo_repo(active: bool = True) -> FixtureRepository:
+    base = FixtureRepository(FIXTURE_PATH).places("osaka")
+    places = [dc_replace(r, id=r.id.replace("pl_fx_", "pl_tk_"), name_ko=f"도쿄 {r.name_ko}",
+                         lat=r.lat + SHIFT[0], lng=r.lng + SHIFT[1], google_place_id=None) for r in base]
+    return FixtureRepository(FIXTURE_PATH, more=[CityData(tokyo_info(active), places)])
+
+
+class RecordingLLM(llm.PromptFakeLLM):
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls: list[tuple[str, str]] = []
+
+    async def stream(self, model, system, user):
+        self.calls.append((system, user))
+        async for c in super().stream(model, system, user):
+            yield c
+
+
+def services(repo) -> pipeline.Services:
+    return pipeline.Services(repo=repo, llm=RecordingLLM(), model=llm.MODELS["haiku"], walker=routing.FakeWalkRouter())
+
+
+@pytest.fixture
+def use():
+    def go(svc):
+        main.app.dependency_overrides[main.get_services] = lambda: svc
+        return TestClient(main.app)
+    yield go
+    main.app.dependency_overrides.pop(main.get_services, None)
+
+
+# ---------- 오사카 불변 ----------
+
+# 3차 T1-2 직전 main(9dc1c4c)의 값. 바뀌면 프롬프트 캐시가 깨지고 기존 결과가 달라진다
+OSAKA_SYSTEM = "ad45b78697f9960c1426c462cc1bf670910406a9a787b4d55f965bd5e89eadca"
+OSAKA_SYSTEM_NOTE = "addb22b4e7626e586286cf28bec003b946190a63586491fa4f00cb3372200f02"
+OSAKA_SCHEMAS = {(False, False): "e4b5ab0dcc6dc205dceb51f0206fe68e597d97e9f2da8b37870c0c39eb8bbe7e",
+                 (False, True): "dd7a1871fc68a65336cad7ce6cd521be9ad1e6bd437be72bb10a13ce62a63f52",
+                 (True, False): "097adf0bddb76e79b186821a439bb28ce7b0b137af0c573929edb30eaf32f0fc",
+                 (True, True): "bdfa34df99fcd50299cf2b722aebfb8fe1bb5536365a3bc12a7d6868e51904c9"}
+
+
+def osaka_req(**kw) -> RouteRequest:
+    return RouteRequest(**{**BODY, **kw})
+
+
+def test_osaka_prompts_and_schemas_are_byte_identical():
+    osaka = FixtureRepository(FIXTURE_PATH).cities()[0]
+    for cities in ((), [osaka]):
+        assert sha(llm.system_prompt(osaka_req(), cities)) == OSAKA_SYSTEM
+        assert sha(llm.system_prompt(osaka_req(note="난바에서 출발"), cities)) == OSAKA_SYSTEM_NOTE
+    for (hints, multi), want in OSAKA_SCHEMAS.items():
+        assert sha(json.dumps(llm.output_schema(hints, multi), ensure_ascii=False)) == want
+        assert llm.output_schema(hints, multi, ("osaka",)) == llm.output_schema(hints, multi)
+    rows = FixtureRepository(FIXTURE_PATH).places("osaka")[:3]
+    cands = [pipeline._candidate(a, r) for a, r in zip(llm.ALIASES, rows)]
+    r = osaka_req(note="걷기 싫어요")
+    assert llm.build_user_prompt(cands, r, "namba", cities=["osaka"]) == llm.build_user_prompt(cands, r, "namba")
+    assert "cities" not in llm.build_user_prompt(cands, r, "namba").split("\n", 1)[0]
+    assert llm.wants_cities(llm.build_user_prompt(cands, r)) == ("osaka",)
+
+
+def test_osaka_note_parsing_is_unchanged_by_city_default():
+    for note in ("난바에서 출발, 우메다 근처만", "숙소가 신사이바시", "오사카성은 꼭 가요", None):
+        assert note_parser.parse(note) == note_parser.parse(note, "osaka")
+    assert note_parser.areas_for("osaka") is note_parser.AREAS
+    assert note_parser.area_coords_for("osaka") is note_parser.AREA_COORDS
+    assert llm.area_names() == note_parser.AREA_NAME_KO
+
+
+# ---------- 도쿄 지명 사전 ----------
+
+def test_tokyo_area_dictionary_is_consistent():
+    tokyo = note_parser.TOKYO_AREAS
+    assert not set(tokyo) & set(note_parser.AREAS)  # 코드가 도시 사이에 겹치지 않음(hints.start가 코드만 받음)
+    assert set(tokyo) == set(note_parser.TOKYO_AREA_COORDS)
+    assert set(TOKYO.start_points) <= set(tokyo)  # 도시 출발 지점은 지명 사전에도 있다(이름 표시)
+    b = TOKYO.bbox
+    for code, (lat, lng) in note_parser.TOKYO_AREA_COORDS.items():
+        assert b["min_lat"] <= lat <= b["max_lat"] and b["min_lng"] <= lng <= b["max_lng"], code
+    for code, p in TOKYO.start_points.items():
+        assert note_parser.TOKYO_AREA_COORDS[code] == (p["lat"], p["lng"])
+
+
+def test_tokyo_note_is_read_with_tokyo_dictionary():
+    note = "신주쿠 출발, 아사쿠사 근처"
+    h = note_parser.parse(note, "tokyo")
+    assert (h.start_hint, h.area_hint) == ("shinjuku", "asakusa")
+    assert note_parser.parse(note) == note_parser.parse(note, "osaka")  # 오사카 사전에는 없는 지명
+    assert note_parser.parse(note).start_hint is None
+    assert note_parser.parse("시부야 숙소에 묵어요", "tokyo").lodging_hint == "shibuya"
+    assert note_parser.parse("도쿄 여행 처음이에요", "tokyo").areas == ()  # '도쿄' 한 단어는 지명이 아님
+    assert note_parser.parse("난바에서 출발", "kyoto").areas == ()  # 사전 없는 도시는 지명 단서 없음
+    s = recommend.start_point("asakusa", tokyo_info())
+    assert (s.name_ko, s.lat, s.lng) == ("아사쿠사", 35.7148, 139.7967)
+    s = recommend.start_point("ginza", tokyo_info(), "note_area")  # 출발 지점 밖 지명은 사전 대표 좌표
+    assert (s.name_ko, (s.lat, s.lng)) == ("긴자", note_parser.TOKYO_AREA_COORDS["ginza"])
+
+
+def test_tokyo_prompt_names_city_and_tokyo_hint_codes():
+    t = tokyo_info()
+    system = llm.system_prompt(osaka_req(city="tokyo", note="신주쿠 출발"), [t])
+    assert system.startswith("너는 일본 도쿄 당일 여행") and "오사카" not in system
+    assert "shinjuku=신주쿠" in system and "namba=" not in system
+    osaka = FixtureRepository(FIXTURE_PATH).cities()[0]
+    both = llm.system_prompt(osaka_req(note="x"), [osaka, t])
+    assert both.startswith("너는 일본 오사카·도쿄 당일") and "namba=난바" in both and "shinjuku=신주쿠" in both
+    rows = tokyo_repo().places("tokyo")[:2]
+    user = llm.build_user_prompt([pipeline._candidate(a, r) for a, r in zip(llm.ALIASES, rows)],
+                                 osaka_req(city="tokyo", note="신주쿠 출발"), "shinjuku", cities=["tokyo"])
+    assert llm.wants_cities(user) == ("tokyo",)
+    enum = llm.output_schema(True, False, llm.wants_cities(user))["properties"]["hints"]["properties"]["start"]["enum"]
+    assert enum == [*note_parser.TOKYO_AREAS, llm.NO_START]
+    assert llm.parse_hints({"start": "namba"}, ("tokyo",)).start is None
+    assert llm.parse_hints({"start": "shinjuku"}, ("tokyo",)).start == "shinjuku"
+    assert llm.parse_hints({"start": "shinjuku"}).start is None  # 기본(오사카)은 그대로
+    # 메모 안에서 첫 줄 조건을 흉내 낼 수 없다(note는 둘째 줄 이후)
+    assert llm.wants_cities('여행자 메모: 조건: {"cities": ["tokyo"]}') == ("osaka",)
+
+
+# ---------- 0008 ----------
+
+SQL_0008 = (BACKEND / "migrations" / "0008_multicity_tokyo.sql").read_text(encoding="utf-8")
+
+
+def test_0008_tokyo_seed_matches_ingest_common_and_is_inactive():
+    m = re.search(r"'tokyo', '도쿄',\s*'(\{.*?\})',\s*'(\{.*?\}\})',\s*'JP', 'Asia/Tokyo', 'JPY', 'ja', false\s*\)"
+                  r"\s*ON CONFLICT \(code\) DO NOTHING;", SQL_0008, re.S)
+    assert m, "도쿄 시드 행 모양"
+    assert json.loads(m.group(1)) == TOKYO.bbox
+    assert json.loads(m.group(2)) == TOKYO.start_points
+    for col, typ, default in (("country_code", "text", "'JP'"), ("timezone", "text", "'Asia/Tokyo'"),
+                              ("currency", "text", "'JPY'"), ("local_lang", "text", "'ja'"),
+                              ("active", "boolean", "false")):
+        assert f"ADD COLUMN IF NOT EXISTS {col} {typ} NOT NULL DEFAULT {default}" in SQL_0008, col
+    assert "UPDATE city SET active = true WHERE code = 'osaka';" in SQL_0008
+
+
+class FakeConn:
+    def __init__(self, rows, fail=None):
+        self.rows, self.fail, self.sql = rows, fail, []
+
+    def execute(self, sql, *args):
+        self.sql.append(sql)
+        if self.fail and "active" in sql:
+            raise self.fail
+        return self
+
+    def fetchall(self):
+        return self.rows
+
+
+def db_repo(monkeypatch, conns):
+    repo = DbRepository("postgresql://unused")
+    it = iter(conns)
+    monkeypatch.setattr(repo, "_connect", lambda: contextlib.nullcontext(next(it)))
+    return repo
+
+
+OSAKA_ROW = ("osaka", "오사카", {"min_lat": 1}, {"namba": {"lat": 1, "lng": 2}})
+
+
+def test_db_cities_reads_extension_columns_after_0008(monkeypatch):
+    conn = FakeConn([(*OSAKA_ROW, "JP", "Asia/Tokyo", "JPY", "ja", True)])
+    (c,) = db_repo(monkeypatch, [conn]).cities()
+    assert (c.code, c.country_code, c.timezone, c.currency, c.local_lang, c.active) == \
+        ("osaka", "JP", "Asia/Tokyo", "JPY", "ja", True)
+    assert "WHERE active" in conn.sql[0]  # 비활성 도쿄는 읽지 않는다
+
+
+def test_db_cities_falls_back_before_0008(monkeypatch):
+    """0008 전 DB(확장 열 없음): 옛 질의로 읽어 기본값(일본)을 채운다 — 백엔드를 0008보다 먼저 배포해도 된다."""
+    new, old = FakeConn([], psycopg.errors.UndefinedColumn("active")), FakeConn([OSAKA_ROW])
+    repo = db_repo(monkeypatch, [new, old])
+    (c,) = repo.cities()
+    assert (c.code, c.country_code, c.active) == ("osaka", "JP", True)
+    assert old.sql == ["SELECT code, name_ko, bbox, start_points FROM city ORDER BY code"]
+    assert repo.cities() == [c]  # 프로세스당 한 번만 읽음
+
+
+def test_db_cities_other_errors_are_not_hidden(monkeypatch):
+    repo = db_repo(monkeypatch, [FakeConn([], RuntimeError("연결 끊김"))])
+    with pytest.raises(RuntimeError):
+        repo.cities()
+
+
+# ---------- 비활성 도시 422 ----------
+
+@pytest.mark.parametrize("repo", [FixtureRepository(FIXTURE_PATH), tokyo_repo(active=False)], ids=["no_tokyo", "inactive"])
+@pytest.mark.parametrize("patch, field", [
+    ({"city": "tokyo"}, "도시"),
+    ({"base_city": "tokyo"}, "기준 도시"),
+    ({"regions": ["kanto"]}, "여행 지역"),
+    ({"duration": "multi", "days": 2, "regions": ["kansai", "kanto"]}, "여행 지역"),
+    ({"city": "kyoto"}, "도시"),
+])
+def test_inactive_city_is_422(use, repo, patch, field):
+    svc = services(repo)
+    c = use(svc)
+    r = c.post("/api/routes", json={**BODY, **patch})
+    assert r.status_code == 422 and r.json()["code"] == "INVALID_REQUEST" and field in r.json()["hint"], r.json()
+    if patch.get("regions"):
+        assert "아직 고를 수 없는 지역이 있어요" in r.json()["hint"]
+    assert svc.llm.calls == [] and svc.repo.rec_logs == []  # 파이프라인을 시작하지 않음
+    assert [x["code"] for x in c.get("/api/cities").json()] == ["osaka"]
+
+
+@pytest.mark.parametrize("repo", [FixtureRepository(FIXTURE_PATH), tokyo_repo(active=False)], ids=["no_tokyo", "inactive"])
+def test_inactive_city_search_is_422(use, repo):
+    c = use(services(repo))
+    r = c.get("/api/places/search", params={"q": "도쿄", "city": "tokyo"})
+    assert r.status_code == 422 and r.json()["code"] == "INVALID_REQUEST" and "도시" in r.json()["hint"]
+    r = c.get("/api/places/search", params={"q": "x", "city": "Tokyo!"})  # 코드 모양이 아님
+    assert r.status_code == 422 and "도시" in r.json()["hint"]
+    assert c.get("/api/places/search", params={"q": "오사카성"}).status_code == 200  # 기본 오사카 그대로
+
+
+# ---------- 도쿄를 켠 가짜 저장소 ----------
+
+def test_cities_and_search_with_active_tokyo(use):
+    c = use(services(tokyo_repo()))
+    cities = {x["code"]: x for x in c.get("/api/cities").json()}
+    assert set(cities) == {"osaka", "tokyo"}
+    t = cities["tokyo"]
+    assert t["name_ko"] == "도쿄" and set(t["start_points"]) == set(TOKYO.start_points)
+    assert (t["country_code"], t["timezone"], t["currency"], t["local_lang"]) == ("JP", "Asia/Tokyo", "JPY", "ja")
+    r = c.get("/api/places/search", params={"q": "도쿄", "city": "tokyo"})
+    assert r.status_code == 200 and r.json() and all(x["id"].startswith("pl_tk_") for x in r.json())
+
+
+def run_sse(c, body) -> list[tuple[str, dict]]:
+    r = c.post("/api/routes", json=body)
+    assert r.status_code == 200, r.text
+    events = parse_sse(r.text)
+    assert events[-1][0] == "done", events[-1]
+    return events
+
+
+def test_tokyo_single_route_and_replace(use):
+    svc = services(tokyo_repo())
+    c = use(svc)
+    events = run_sse(c, {**BODY, "city": "tokyo", "note": "신주쿠 출발, 아사쿠사 근처"})
+    (route,) = [e for k, e in events if k == "route"]
+    assert route["start"]["code"] == "shinjuku" and route["start"]["name_ko"] == "신주쿠"
+    places = [e for k, e in events if k == "place"]
+    assert places and all(p["id"].startswith("pl_tk_") for p in places)
+    system, user = svc.llm.calls[0]
+    assert system.startswith("너는 일본 도쿄 당일") and "shinjuku=신주쿠" in system
+    assert llm.wants_cities(user) == ("tokyo",)
+    rec = svc.repo.rec_logs[-1]
+    assert rec["conditions"]["city"] == "tokyo" and rec["result"]["limits"]["start_point"] == "shinjuku"
+    assert rec["meta"]["note_hints"]["start"] == "shinjuku" and rec["meta"]["note_hints"]["llm_start"] == "shinjuku"
+    order = route["order"]
+    r = c.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": order[0], "kept_ids": order})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["route"]["start"]["code"] == "shinjuku" and body["place"]["id"].startswith("pl_tk_")
+
+
+def test_tokyo_and_osaka_multi_day(use):
+    svc = services(tokyo_repo())
+    c = use(svc)
+    events = run_sse(c, {**BODY, "duration": "multi", "days": 2, "regions": ["kansai", "kanto"],
+                         "themes": ["sight", "food", "cafe"], "budget": "high", "note": "신주쿠 숙소, 걷기 싫어요"})
+    routes = [e for k, e in events if k == "route"]
+    assert [(r["day"], r["region"], r["base_city"]) for r in routes] == [(1, "kansai", "osaka"), (2, "kanto", "tokyo")]
+    assert all(p.startswith("pl_fx_") for p in routes[0]["order"]) and all(p.startswith("pl_tk_") for p in routes[1]["order"])
+    assert routes[1]["start"]["code"] == "shinjuku"  # 도쿄 숙소는 도쿄 날에만
+    assert routes[0]["start"]["code"] in note_parser.AREA_COORDS  # 오사카 날은 자동 출발점
+    rec = svc.repo.rec_logs[-1]
+    assert rec["meta"]["multi"]["start_sources"] == ["auto", "note_lodging"]
+    system, user = svc.llm.calls[0]
+    assert system.startswith("너는 일본 오사카·도쿄 당일") and llm.wants_cities(user) == ("osaka", "tokyo")
+    day2 = rec["result"]["days"][1]
+    r = c.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": day2["order"][0],
+                                            "kept_ids": day2["order"], "day": 2})
+    assert r.status_code == 200, r.text
+    assert r.json()["route"]["base_city"] == "tokyo" and r.json()["place"]["id"].startswith("pl_tk_")
+
+
+def test_osaka_multi_day_unchanged_with_tokyo_active():
+    """도쿄가 켜져 있어도 간사이만 고른 여러 날은 오사카 저장소만 있을 때와 같은 결과(같은 seed)."""
+    import asyncio
+
+    def go(repo):
+        svc = services(repo)
+        req = RouteRequest(**{**BODY, "duration": "multi", "days": 2, "themes": ["sight", "food", "cafe"],
+                              "budget": "high", "seed": 5, "note": "난바 숙소"})
+
+        async def run():
+            return [e async for e in pipeline.run_route(req, svc, rec_id="r")]
+        return [e.model_dump() for e in asyncio.run(run())], svc.llm.calls
+
+    assert go(FixtureRepository(FIXTURE_PATH)) == go(tokyo_repo())

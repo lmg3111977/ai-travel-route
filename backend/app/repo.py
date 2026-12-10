@@ -1,12 +1,16 @@
 """장소 저장소 인터페이스(5_구현계획: fixture와 DB를 바꿔 끼운다).
 
 - FixtureRepository: app/fixtures/osaka_places.json(손으로 만든 장소). 시험·DB 없는 개발 서버·--fake 측정.
+  3차 T1-2: 다른 도시(CityData: 도시 정보·장소·역)를 더 받을 수 있다(오프라인 다도시 시험). 기본 생성자는 오사카만.
 - DbRepository: Supabase. 활성 + 좌표 있는 장소를 전부 읽고(오사카 약 120곳) 필터는 파이썬 한 곳(recommend.filter_places)에서 한다.
+- cities(): 서비스 중인(활성) 도시만. city.active 등 확장 열(migrations/0008)이 아직 없는 DB면 옛 질의로 전부 읽는다
+  (0008 전에는 오사카 한 곳뿐 — 백엔드를 0008보다 먼저 배포해도 깨지지 않게).
 - 역(R5 전철 추정): DB가 있으면 station 표, 표가 없거나 비었거나 읽기 실패면 fixture(app/fixtures/osaka_stations.json).
 구글 데이터 규칙: 좌표는 place.geom 또는 30일 안의 place_geo_cache만, 응답에만 싣고 rec_log에는 넣지 않는다.
 """
 import json
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -67,6 +71,20 @@ class CityInfo:
     name_ko: str
     bbox: dict
     start_points: dict  # {"namba": {"lat","lng"}, ...}
+    # 3차 T1-2(D-060 ⑤, migrations/0008): 나라·시간대·통화·현지어·활성. 기본값 = 일본(0008 전 DB·옛 fixture)
+    country_code: str = "JP"
+    timezone: str = "Asia/Tokyo"
+    currency: str = "JPY"
+    local_lang: str = "ja"
+    active: bool = True
+
+
+@dataclass(frozen=True)
+class CityData:
+    """FixtureRepository에 더하는 도시 하나(오프라인 다도시 시험). active=False인 도시는 cities()에 나오지 않는다."""
+    info: CityInfo
+    places: Sequence["PlaceRow"]
+    stations: Sequence["StationRow"] = ()
 
 
 class Repository(Protocol):
@@ -104,22 +122,27 @@ def _row(d: dict) -> PlaceRow:
 
 
 class FixtureRepository:
-    def __init__(self, path: Path, stations_path: Path = STATION_FIXTURE_PATH) -> None:
+    def __init__(self, path: Path, stations_path: Path = STATION_FIXTURE_PATH, *, more: Sequence[CityData] = ()) -> None:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         c = data["city"]
         self._city = CityInfo(c["code"], c["name_ko"], c["bbox"], c["start_points"])
         self._places = [_row({**p, "name_local": p["name_ja"]}) for p in data["places"]]
         self._stations_path = stations_path
+        self._more = {m.info.code: m for m in more}
         self.rec_logs: list[dict] = []
         self._feedback: dict[tuple[str, str], dict] = {}  # (rec_id, 신고면 place_id·아니면 kind) → 행
 
     def stations(self, city: str) -> list[StationRow]:
+        if city in self._more:
+            return list(self._more[city].stations)
         return load_station_fixture(self._stations_path, city)
 
     def cities(self) -> list[CityInfo]:
-        return [self._city]
+        return [self._city, *(m.info for m in self._more.values() if m.info.active)]
 
     def places(self, city: str) -> list[PlaceRow]:
+        if city in self._more:
+            return list(self._more[city].places)
         return list(self._places) if city == self._city.code else []
 
     def place_vectors(self, city: str, model: str) -> dict[str, list[float]]:
@@ -178,6 +201,13 @@ LEFT JOIN LATERAL (
 WHERE p.city = %s AND p.active AND p.theme IS NOT NULL
   AND (p.geom IS NOT NULL OR c.google_place_id IS NOT NULL)
 """
+
+# 활성 도시만(0008). 확장 열이 없는 DB(0008 전)는 CITIES_OLD_SQL로
+CITIES_SQL = """
+SELECT code, name_ko, bbox, start_points, country_code, timezone, currency, local_lang, active
+FROM city WHERE active ORDER BY code
+"""
+CITIES_OLD_SQL = "SELECT code, name_ko, bbox, start_points FROM city ORDER BY code"
 
 INSERT_REC_SQL = """
 INSERT INTO rec_log (id, created_at, status, is_test, conditions, seed, candidate_ids, picked_ids,
@@ -242,9 +272,18 @@ class DbRepository:
         return db.connection(self._url)
 
     def cities(self) -> list[CityInfo]:
+        """활성 도시(0008). 확장 열이 아직 없으면(0008 적용 전, 예상된 상태) 옛 질의로 — 그때 city 표는 오사카뿐."""
         if self._cities is None:
-            with self._connect() as conn:
-                rows = conn.execute("SELECT code, name_ko, bbox, start_points FROM city ORDER BY code").fetchall()
+            try:
+                with self._connect() as conn:
+                    rows = conn.execute(CITIES_SQL).fetchall()
+            except Exception as e:
+                import psycopg
+                if not isinstance(e, psycopg.errors.UndefinedColumn):
+                    raise
+                log.warning("city 확장 열 없음(0008 적용 전) — 옛 도시 질의로 읽음")
+                with self._connect() as conn:  # 실패한 트랜잭션은 블록을 나가며 되돌렸으니 새로 빌린다
+                    rows = conn.execute(CITIES_OLD_SQL).fetchall()
             self._cities = [CityInfo(*r) for r in rows]
         return self._cities
 

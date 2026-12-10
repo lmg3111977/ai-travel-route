@@ -23,7 +23,7 @@ class Range:
     lam: float
 
 
-# P2 수치(민규 2026-12-10 "추천대로 진행", fixture 40사례 측정: 5_구현계획 P2 줄). 기준 도시는 지금 오사카뿐('auto' = 오사카, D-073)
+# P2 수치(민규 2026-12-10 "추천대로 진행", fixture 40사례 측정: 5_구현계획 P2 줄). 반경은 도시와 무관(3차 T1-2 도쿄도 같은 값 [제안])
 RANGES = {
     "near": Range({"half": 1500, "full": 2000, "multi": 2000}, 15, 0.3),   # 한 동네 위주: 출발 지점 주변 도보권
     "city": Range(RADIUS_M, 30, 0.2),                      # 시내 곳곳(기본): 지금 반경·λ, 상한은 지금 결과를 바꾸지 않는 값
@@ -131,10 +131,11 @@ class Start:
 
 
 def start_point(code: str, city: CityInfo, source: str = "auto") -> Start:
-    """지명 코드 → 출발점. 도시 출발 지점(city.start_points)에 있으면 그 좌표, 아니면 note_parser.AREA_COORDS."""
+    """지명 코드 → 출발점. 도시 출발 지점(city.start_points)에 있으면 그 좌표, 아니면 그 도시 지명 대표 좌표
+    (note_parser.area_coords_for — 오사카 = AREA_COORDS, 3차 T1-2 도쿄 = TOKYO_AREA_COORDS)."""
     p = city.start_points.get(code)
-    lat, lng = (p["lat"], p["lng"]) if p else note_parser.AREA_COORDS[code]
-    return Start(code, note_parser.AREA_NAME_KO.get(code, code), lat, lng, source)
+    lat, lng = (p["lat"], p["lng"]) if p else note_parser.area_coords_for(city.code)[code]
+    return Start(code, note_parser.ALL_AREA_NAME_KO.get(code, code), lat, lng, source)
 
 
 def note_start(hints: note_parser.NoteHints, control_range: str) -> tuple[str, str] | None:
@@ -152,7 +153,7 @@ def note_start(hints: note_parser.NoteHints, control_range: str) -> tuple[str, s
 
 def auto_start(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *, must: Sequence[PlaceRow] = (),
                note_sims: Mapping[str, float] | None = None) -> str:
-    """④ 문장 단서가 없을 때 도시 출발 지점(난바·우메다) 중 지금 조건에 가장 맞는 곳(결정적). 비교 순서:
+    """④ 문장 단서가 없을 때 도시 출발 지점(오사카 난바·우메다, 도쿄 신주쿠·시부야·도쿄역·아사쿠사) 중 지금 조건에 가장 맞는 곳(결정적). 비교 순서:
     후보 12곳 이상 → 반경을 넓히지 않음 → 꼭 갈 곳까지 직선 합이 짧음(0.1km 단위) → 메모와 닮은 상위 장소 유사도 합 →
     필터를 통과한 곳 수(20곳까지) → 도시 출발 지점 순서(앞). req는 유효 조건(테마·예산·휴무·범위·이미 본 곳)."""
     must_ids = {m.id for m in must}

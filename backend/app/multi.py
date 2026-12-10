@@ -6,7 +6,8 @@
   seed로 결정적). 무리 하나 = 하루. 하루 후보는 그 무리 안에서만 고르므로 날짜 사이 장소 중복은 구조적으로 0이다.
 - 꼭 갈 곳(P4)은 무리를 나눈 뒤 중심이 가장 가까운 날 하루에만 넣는다(그날 탐색이 반드시 포함). 휴무 안내는 그날 요일로.
 - 출발점: 입력 문장의 출발지·숙소(D-079 A안, 따로 입력 칸 없음)가 있으면 그 도시의 모든 날에 같은 출발점, 없으면 날마다
-  무리 중심에서 가장 가까운 지명(recommend.start_point 코드). 문장 출발점에서 상한 안 루트가 없는 날(숙소에서 먼 무리)은
+  무리 중심에서 가장 가까운 지명(recommend.start_point 코드). 3차 T1-2: 문장은 도시마다 그 도시 지명 사전으로 읽는다
+  (간사이+간토면 "신주쿠 숙소"는 도쿄 날에만, "난바 숙소"는 오사카 날에만). 문장 출발점에서 상한 안 루트가 없는 날(숙소에서 먼 무리)은
   그날만 자동 출발점.
 - 하루 = 단일 루트의 하루(full)와 같은 규칙: 그날 출발점 반경(이동 범위)·휴무(그날 요일)·한 번 이동 상한·완화(반경 → 상한 →
   장소 수)·P1b 정확 탐색(pipeline.route_for). 날마다 5~7곳, 완화하면 3곳까지.
@@ -32,7 +33,6 @@ from app.repo import CityInfo, PlaceRow
 CANDIDATES_PER_DAY = 10   # [제안·조정] 하루 후보 수(채점·탐색). 5일 = 50곳 = 채점 1회
 DAY_MIN_CANDIDATES = recommend.MIN_PLACES  # 하루 후보 하한(장소 수를 줄여도 3곳)
 SPLIT_ITERS = 10          # 무리 나누기 반복 상한
-NOTE_CITY = "osaka"       # 입력 문장 지명 사전(note_parser)이 가리키는 도시
 
 
 @dataclass
@@ -126,10 +126,9 @@ def batches(days: Sequence[Day], limit: int = len(llm.MULTI_ALIASES)) -> list[li
 
 
 def start_codes(city: CityInfo) -> list[str]:
-    """그 도시에서 출발점이 될 수 있는 지명 코드(도시 출발 지점 + 오사카면 지명 사전 대표 좌표)."""
+    """그 도시에서 출발점이 될 수 있는 지명 코드(도시 출발 지점 + 그 도시 지명 사전 대표 좌표, 사전 없는 도시는 출발 지점만)."""
     codes = list(city.start_points)
-    if city.code == NOTE_CITY:
-        codes += [c for c in note_parser.AREA_COORDS if c not in codes]
+    codes += [c for c in note_parser.area_coords_for(city.code) if c not in codes]
     return codes
 
 
@@ -174,14 +173,20 @@ def day_pool(day: Day, req: RouteRequest, stage_name: str, rank: dict[str, int])
 async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State, emit) -> None:
     emit(StageEvent(name="filtering"))
     control = req
-    st.kw_hints = note_parser.parse(req.note)
-    st.less_walking = note_parser.effective_less_walking(control.less_walking, st.kw_hints.less_walking_hint)
     regions = req.trip_regions()
-    infos = {c.code: c for c in await asyncio.to_thread(svc.repo.cities)}
     base = {r: REGIONS[r][0] for r in regions}
+    cities = list(dict.fromkeys(base.values()))
+    # 3차 T1-2: 문장은 도시마다 그 도시 지명 사전으로 읽는다(걷기·범위·꼭 갈 곳 단서는 도시와 무관). 문장 출발지·숙소·near
+    # 지역은 그 지명이 있는 도시의 날에만(noted_by). st.kw_hints(rec_log 요약·반영 태그)는 출발점이 나온 도시, 없으면 지명이
+    # 나온 첫 도시, 그것도 없으면 첫 도시의 것
+    kw = {c: note_parser.parse(req.note, c) for c in cities}
+    noted_by = {c: n for c in cities if (n := recommend.note_start(kw[c], control.range))}
+    note_city = next((c for c in cities if c in noted_by), next((c for c in cities if kw[c].areas), cities[0]))
+    st.kw_hints = kw[note_city]
+    st.less_walking = note_parser.effective_less_walking(control.less_walking, st.kw_hints.less_walking_hint)
+    infos = {c.code: c for c in await asyncio.to_thread(svc.repo.cities)}
     if any(base[r] not in infos for r in regions):
         raise pipeline._Abort(ErrorCode.INTERNAL, "도시 정보가 없습니다")
-    cities = list(dict.fromkeys(base.values()))
     indexes = {c: await svc.vectors.get(svc.repo, c, svc.embedder.model) for c in cities}
     merged = embed.VectorIndex({k: v for idx in indexes.values() for k, v in idx.vecs.items()}, {})
     note_task = None
@@ -210,7 +215,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     must_ids = {m.id for m in must}
 
     # 문장 출발지·숙소(D-079 A안: 입력 칸 없이 문장에서)·near 지역 → 그 도시의 모든 날 출발점
-    noted = recommend.note_start(st.kw_hints, control.range)
+    noted = noted_by.get(note_city)
     eff_range = note_parser.effective_range(control.range, st.kw_hints, noted[0] if noted else None)
     st.range = eff_range  # rec_log note_hints.applied가 단일 루트처럼 실제로 쓴 범위로 판단
     req = req.model_copy(update={"range": eff_range, "less_walking": st.less_walking})
@@ -268,10 +273,11 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
         keep_noted면 실패, 아니면 그날만 자동 출발점."""
         for d in days:
             auto = auto_day_start(d.city, d.pool + d.must)
-            if not (noted and d.city.code == NOTE_CITY):
+            day_noted = noted_by.get(d.city.code)
+            if not day_noted:
                 prepare(d, auto, "auto")
                 continue
-            prepare(d, noted[0], noted[1])
+            prepare(d, *day_noted)
             if d.must or pipeline.routable(d.cands, routing.choice_table(
                     d.pts, stations[d.city.code], *routing.walking(less_walking)), stage):
                 continue
@@ -284,7 +290,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     # (지금 설정 → 컨트롤 설정), 그래도 안 되면 안 되는 날만 자동 출발점(같은 순서)
     walk_opts = list(dict.fromkeys((st.less_walking, control.less_walking)))
     tables: dict[bool, dict[int, routing.Choices] | None] = {}
-    for keep_noted in (True, False) if noted else (False,):
+    for keep_noted in (True, False) if noted_by else (False,):
         for lw in walk_opts:
             if (got := await asyncio.to_thread(plan, lw, keep_noted)) is not None:
                 tables[lw] = got
@@ -313,7 +319,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     scores: dict[str, float] = {}
     intros: dict[str, str] = {}
     k_range = llm.PICK_RANGE["multi"]
-    system = llm.system_prompt(req)
+    system = llm.system_prompt(req, [infos[c] for c in cities])
 
     async def set_less_walking(llm_less: bool | None) -> None:
         nonlocal choices
@@ -353,7 +359,7 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
         try:
             user = llm.build_user_prompt([pipeline._candidate(a, r, r.id in st.must_ids)
                                           for a, r in zip(llm.MULTI_ALIASES, cands)],
-                                         req, None, intro_n)
+                                         req, None, intro_n, cities=cities)
             s = await pipeline._score(svc, st, cands, user, system, decide, on_hints if n == 0 else None,
                                       until=until, intro_limit=intro_n)
             if not s.decided:

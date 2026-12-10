@@ -31,7 +31,9 @@ def test_old_start_time_is_accepted_and_ignored():
 
 
 @pytest.mark.parametrize("patch", [
-    {"city": "tokyo"},
+    # 3차 T1-2: 도시 코드 모양이 아닌 값만 계약이 거절한다('tokyo' 같은 비활성 도시는 main이 422 — test_multicity)
+    {"city": "Tokyo!"},
+    {"city": "x"},
     {"themes": []},
     {"themes": ["sight", "sight"]},
     {"themes": ["shopping"]},
@@ -124,7 +126,7 @@ def test_p2_fields_default_to_auto_city_and_walking_off():
     assert (req.base_city, req.range, req.less_walking) == ("osaka", "near", True)
 
 
-@pytest.mark.parametrize("bad", [{"range": "anywhere"}, {"base_city": "tokyo"}, {"less_walking": "maybe"}])
+@pytest.mark.parametrize("bad", [{"range": "anywhere"}, {"base_city": "도쿄"}, {"base_city": ""}, {"less_walking": "maybe"}])
 def test_p2_fields_reject_unknown_values(bad):
     with pytest.raises(ValidationError):
         RouteRequest(**VALID, **bad)
