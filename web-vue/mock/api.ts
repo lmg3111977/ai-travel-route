@@ -6,6 +6,9 @@ import recordings from "./recordings.json" with { type: "json" };
 type Recording = { duration: string; events: RouteEvent[] };
 type RouteMsg = Extract<RouteEvent, { type: "route" }>;
 
+/** D-080: 입력 문장(note)이 있으면 반영된 단서 예시를, 없으면 빈 목록을 돌려 준다(목업은 실제 해석을 하지 않는다). */
+const mockNoteTags = (note?: string | null): string[] => (note?.trim() ? ["걷기 적게", "카페 포함"] : []);
+
 export function createMockApi() {
   const routes = recordings.routes as Recording[];
   const pool = new Map<string, Place>();
@@ -22,7 +25,7 @@ export function createMockApi() {
 
   /** P5 여러 날 목업: 녹화본에 없는 모양이라 장소 풀에서 날마다 나눠 만든다(날짜 사이 중복 없음).
    * 1일차 출발은 녹화본 그대로·2일차는 조건을 푼 날(relaxed)·3일차부터는 출발점 없음, 2일차 첫 장소는 그날 요일에 쉬는 꼭 갈 곳으로 알린다. */
-  function multiEvents(days: number, tripDate?: string): RouteEvent[] {
+  function multiEvents(days: number, tripDate?: string, note?: string | null): RouteEvent[] {
     const rec_id = `mock-${++seq}`;
     const ids = [...pool.keys()];
     const per = Math.max(2, Math.min(5, Math.floor(ids.length / days)));
@@ -43,7 +46,7 @@ export function createMockApi() {
       if (d === 2 && tripDate) closed.push({ id: mine[0].id, name_ko: mine[0].name_ko, weekday: ((new Date(`${tripDate}T00:00:00Z`).getUTCDay() + 1 + 6) % 7) + 1, day: 2 }); // 2일차 = trip_date + 1일
     }
     // 첫 장소가 시작 구간이 없는 날(출발점 없음)은 첫 구간을 뺐으므로 그대로 둔다
-    events.push({ type: "done", rec_id, fallback: false, note_unused: false, relaxed: ["radius"], must_visit_closed: closed, must_visit_unmatched: [], days });
+    events.push({ type: "done", rec_id, fallback: false, note_unused: false, relaxed: ["radius"], must_visit_closed: closed, must_visit_unmatched: [], days, applied_note_tags: mockNoteTags(note) });
     multiByRec.set(rec_id, msgs);
     return events;
   }
@@ -70,15 +73,15 @@ export function createMockApi() {
 
     /** 조건(일정 길이)에 맞는 녹화본을 차례로 돌려 준다(출발점은 녹화본이 가진 서버 선택 start). rec_id는 요청마다 새로.
      * must_visit은 목업에서 쓰지 않는다(녹화본 그대로). */
-    routeEvents(req: Pick<RouteRequest, "duration"> & Partial<Pick<RouteRequest, "must_visit" | "days" | "trip_date">>): RouteEvent[] {
-      if (req.duration === "multi") return multiEvents(req.days ?? 3, req.trip_date);
+    routeEvents(req: Pick<RouteRequest, "duration"> & Partial<Pick<RouteRequest, "must_visit" | "days" | "trip_date" | "note">>): RouteEvent[] {
+      if (req.duration === "multi") return multiEvents(req.days ?? 3, req.trip_date, req.note);
       const key = req.duration;
       const same = routes.filter((r) => r.duration === key);
       const list = same.length ? same : routes;
       const n = turn.get(key) ?? 0;
       turn.set(key, n + 1);
       const rec_id = `mock-${++seq}`;
-      const events = list[n % list.length].events.map((e) => ("rec_id" in e ? { ...e, rec_id } : e));
+      const events = list[n % list.length].events.map((e) => (e.type === "done" ? { ...e, rec_id, applied_note_tags: mockNoteTags(req.note) } : "rec_id" in e ? { ...e, rec_id } : e));
       const m = events.find((e): e is RouteMsg => e.type === "route");
       if (m) remember(rec_id, m);
       return events;

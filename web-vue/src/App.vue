@@ -619,11 +619,11 @@ async function run(excludeIds: string[] = []) {
         <p v-if="staticFailed && !mapNote" class="map-note" data-testid="static-fail">
           기본 지도 이미지를 받지 못했어요. [상세 지도 보기]로 볼 수 있어요.</p>
       </div>
-      <!-- 날짜별 색 범례(여러 날 [전체] 지도): 색 점 + 글자 "{d}일차". 기본·상세 지도 모두에서 보이게 v-show 묶음 밖에 둔다 -->
+      <div v-show="liveMap" ref="mapEl" class="map" />
+      <!-- 날짜별 색 범례(여러 날 [전체] 지도): 색 점 + 글자 "{d}일차". 기본·상세 지도 모두에서 보이게 v-show 묶음 밖, 상세 지도(.map) 뒤에 둬 구글 지도 위에 뜬다 -->
       <ul v-if="multi && curKey === 'all'" class="legend" :class="{ live: liveMap }" data-testid="day-legend" aria-hidden="true">
         <li v-for="d in dayCount(state)" :key="d"><span class="lg-dot" :style="{ background: d === 1 ? 'var(--color-route)' : `var(--color-day-${((d - 2) % 6) + 2})` }" />{{ d }}일차</li>
       </ul>
-      <div v-show="liveMap" ref="mapEl" class="map" />
       <!-- 전환 버튼 하나(같은 요소라 전환할 때 파동이 다시 돌지 않고, 결과 지도가 새로 보일 때만 돈다). 기본 지도가 없으면 상세 지도에서는 숨김 -->
       <button v-if="!liveMap || canStatic" type="button" class="map-btn live-btn map-toggle" :class="{ alone: !liveMap && !canStatic }"
               data-testid="map-toggle" @click="toggleMap">{{ liveMap ? "기본 지도 보기" : "상세 지도 보기" }}</button>
@@ -802,6 +802,11 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .actbar .ts-widget.shown { margin: 0 0 var(--space-sm); }
 .route-head { font-size: var(--font-size-xl); font-weight: 700; margin: var(--space-xs) 0 0; }
 .route-cond { font-size: var(--font-size-sm); color: var(--color-muted); margin: var(--space-xxs) 0 var(--space-md); }
+/* D-080 입력 문장 반영 단서: 조건 요약 바로 아래 정적 배지(버튼처럼 보이지 않게 테두리·커서·호버 없음) */
+.note-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin: calc(var(--space-xs) - var(--space-md)) 0 var(--space-md); }
+.note-tags-label { font-size: var(--font-size-xs); color: var(--color-muted); white-space: nowrap; }
+.note-tag-list { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; min-width: 0; }
+.note-tag { min-width: 0; padding: var(--space-xxs) var(--space-sm); border-radius: var(--radius-pill); background: var(--color-route-soft); color: var(--color-route-ink); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .waiting .route-head { font-size: var(--font-size-xxl); margin: var(--space-xl) 0 var(--space-lg); }
 
 /* 세로 순서표(D-048 ⑦⑧ NAVITIME·Citymapper): 노선 칸(정거장 원·선) · 내용. 시각 칸은 없음(D-071 ⑩) */
@@ -830,6 +835,11 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .src { display: flex; align-items: center; width: fit-content; min-height: var(--size-touch); font-size: var(--font-size-xs); color: var(--color-muted); }
 .acts { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); margin-top: var(--space-xs); }
 .act { display: inline-flex; align-items: center; min-height: var(--size-touch); white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; font-size: var(--font-size-sm); color: var(--color-route); text-decoration: underline; cursor: pointer; }
+/* D-080 ②: 마우스 기기(데스크톱)만 카드 링크 세로 높이·줄 간격을 줄인다. 터치 기기는 위의 44px 그대로 */
+@media (pointer: fine) {
+  .acts { gap: var(--space-xxs) var(--space-md); }
+  .act { min-height: 24px; line-height: 1.4; }
+}
 .act:disabled { color: var(--color-muted); cursor: default; }
 /* 카드 상태(D-052 넘겨받음): 호버 = 회색 바탕, 선택 = 파란 테두리 + 정거장 원 채움·선 굵게, 바꾼 곳 = 옅은 파랑 바탕 */
 [data-focus] { cursor: pointer; }
@@ -945,9 +955,8 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .static-layer img, .static-layer svg { position: absolute; pointer-events: none; } /* 크기·자리는 StaticMap이 칸 cover로 정함(칸 전체를 채우고 넘치는 쪽은 잘림) */
 .static-layer text { font-family: var(--font-family); }
 .static-wrap { display: contents; } /* 상자 없이 숨기기(v-show)만 하는 묶음 */
-/* [전체] 지도 날짜별 색 범례(여러 날): 색 점 + "{d}일차". 왼쪽 위·폭 제한(상세 지도에서는 구글 기본 컨트롤 아래), 가운데 위 [위치 초기화]와 겹치지 않게 */
-.legend { position: absolute; z-index: 1; left: var(--space-md); top: var(--space-md); max-width: 60%; display: flex; flex-wrap: wrap; gap: var(--space-xxs) var(--space-md); margin: 0; padding: var(--space-xs) var(--space-sm); list-style: none; background: var(--color-scrim); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
-.legend { pointer-events: none; } /* 지도 끌기·누르기를 막지 않는다 */
+/* [전체] 지도 날짜별 색 범례(여러 날): 색 점 + "{d}일차". 왼쪽 위·폭 제한(상세 지도에서는 구글 기본 컨트롤 아래), 가운데 위 [위치 초기화]와 겹치지 않게. pointer-events: none = 지도 끌기·누르기를 막지 않는다 */
+.legend { position: absolute; z-index: 1; left: var(--space-md); top: var(--space-md); max-width: 60%; display: flex; flex-wrap: wrap; gap: var(--space-xxs) var(--space-md); margin: 0; padding: var(--space-xs) var(--space-sm); list-style: none; background: var(--color-scrim); border-radius: var(--radius-md); font-size: var(--font-size-xs); pointer-events: none; }
 .legend.live { top: calc(var(--space-md) + var(--size-touch) + var(--space-xs)); } /* 상세 지도: 구글 기본 컨트롤(왼쪽 위 지도 유형 줄) 아래로 */
 .lg-dot { display: inline-block; width: var(--space-sm); height: var(--space-sm); margin-right: var(--space-xs); border-radius: 50%; }
 /* 번호 핀 버튼: 투명 44px 누름 영역만 포인터를 받고(SVG는 pointer-events: none), 초점은 검은 고리(D-052 선택 파랑과 구분) */
