@@ -102,7 +102,7 @@ _WALK_POS = re.compile(
     _WALK_NOUN + _ADV + r"(?:좋아|좋음|괜찮|즐기|자신)"
     r"|(?:많이|오래)\s?걸어도\s?(?:괜찮|돼|되|좋|상관)|산책\s?(?:을\s?)?(?:좋아|좋음)|뚜벅이")
 _WALK_NEG = re.compile(
-    _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로|적게|최소|조금만)"
+    _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로|적게|조금만)"
     r"|(?:덜|적게|조금만|최소한(?:으로)?|많이\s?안|많이\s?못|오래\s?못|오래\s?안)\s?(?:걷|걸)"
     r"|걷기(?:는|를)?\s?(?:적게|최소|조금)|걷지\s?않|도보\s?(?:최소|적게)"
     r"|(?:무릎|(?:(?<![가-힣])|(?<=[왼른양손두]))(?:다리|발(?:목|바닥)?|허리))(?:가|이|도)?\s?(?:아프|아파|아픈|안\s?좋|불편)"
@@ -280,7 +280,8 @@ def _earlier_names(words: list[str], places: PlaceNames) -> list[str]:
         else:
             break
         name = _exact_run(rest, last, places)
-        if name is None:
+        if name is None or words[-1] in _LIST_WORDS and rest and rest[-1] not in _LIST_WORDS \
+                and _join_stem(rest[-1]) is None:  # 쉼표 앞이 이름만인 목록일 때만("숙소는 도톤보리, …"는 아님)
             break
         out.append(name)
         words = rest
@@ -315,17 +316,16 @@ def _must_found(note: str, places: PlaceNames | None) -> list[tuple[str, str | N
                 found.append((m.start(1), 1, last, None))
                 continue
             name = _exact_run(words, last, places)
-            if name is None and not _earlier_names(words, places):
-                # 앞에 이어진 사전 이름이 있으면 그 사이 낱말은 표시 앞 이름의 일부("오사카성이랑 구로몬 시장은 꼭")
-                for k in range(1, min(MUST_PHRASE_WORDS - 1, len(words)) + 1):
-                    if words[-k] in _LIST_WORDS:
-                        break
-                    if _earlier_names(words[:-k], places):
-                        last = " ".join([*words[-k:], last])
-                        del words[-k:]
-                        break
             phrase = name or _name_phrase(words, last, places)
-            found += [(m.start(1), 0, n, n) for n in _earlier_names(words, places)]
+            earlier = []
+            # 앞에 이어진 사전 이름은 사이 낱말(최대 3, 사전에 없는 표시 앞 이름의 일부일 수 있음)을 건너뛰고도 찾는다
+            # ("오사카성이랑 구로몬 시장은 꼭" → 오사카성, '시장'은 일반어). 건너뛴 낱말은 이름으로 쓰지 않는다
+            for k in range(min(MUST_PHRASE_WORDS - 1, len(words)) + 1):
+                if k and (name or words[-k] in _LIST_WORDS):
+                    break
+                if earlier := _earlier_names(words[:len(words) - k], places):
+                    break
+            found += [(m.start(1), 0, n, n) for n in earlier]
             found.append((m.start(1), 1, name or last, phrase))
     found += [(m.start(1), 1, n, n if places and places.part(n) else None)
               for m in _MUST_AFTER.finditer(note) for n in [m.group(1).strip(",.!?~·")]
@@ -334,20 +334,24 @@ def _must_found(note: str, places: PlaceNames | None) -> list[tuple[str, str | N
             if len(n) >= 2 and n not in _MUST_STOP and not _MUST_BAD_END.search(n)]
 
 
+def _must_kept(note: str | None, places: PlaceNames | None) -> dict[str, str | None]:
+    """{이름: 이름 부분} 문장에 나온 순서대로(패턴 순서가 아니라) 최대 MUST_MAX개 — 뒤 이름이 앞 이름을 밀어내지 않게."""
+    kept: dict[str, str | None] = {}
+    for name, phrase in _must_found(note or "", places):
+        if name not in kept and len(kept) < MUST_MAX:
+            kept[name] = phrase
+    return kept
+
+
 def must_phrases(note: str | None, places: PlaceNames) -> list[str]:
-    """꼭 갈 곳 이름 부분(_must_found). 소개가 메모의 장소 이름을 그대로 써도 '메모 옮겨 적기'로 보지 않게
+    """꼭 갈 곳으로 남은 이름의 이름 부분. 소개가 메모의 장소 이름을 그대로 써도 '메모 옮겨 적기'로 보지 않게
     recommend.echoes_note가 뺀다(ps-5 실제 확인: '우메다 스카이 빌딩 공중정원은 꼭')."""
-    return [ph for _, ph in _must_found(note or "", places) if ph]
+    return [ph for ph in _must_kept(note, places).values() if ph]
 
 
 def must_visit(note: str | None, places: PlaceNames | None = None) -> tuple[str, ...]:
-    """꼭 갈 곳 이름, 문장에 나온 순서대로(패턴 순서가 아니라) 최대 MUST_MAX개 — 뒤 이름이 앞 이름을 밀어내지 않게.
-    places(그 도시 장소 사전)가 없으면 표시 바로 앞 이름만."""
-    names: list[str] = []
-    for name, _ in _must_found(note or "", places):
-        if name not in names:
-            names.append(name)
-    return tuple(names[:MUST_MAX])
+    """꼭 갈 곳 이름(최대 MUST_MAX). places(그 도시 장소 사전)가 없으면 표시 바로 앞 이름만."""
+    return tuple(_must_kept(note, places))
 
 
 def _place_negated(text: str, e: int, nxt: int) -> bool:

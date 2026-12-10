@@ -419,10 +419,10 @@ def echoes_note(text: str, note: str | None, exempt: Sequence[str] = ()) -> bool
     if any(w in t for w in re.findall(r"[a-z]{4,}", n)):  # 소개는 한국어라 note의 영문 낱말(SYSTEM 등)이 나오면 옮긴 것
         return True
     # ps-5: 꼭 갈 곳 이름 부분("우메다 스카이 빌딩 공중정원은 꼭")은 소개가 그 장소 이름을 쓰는 것이라 옮겨 적기로 보지 않는다
+    # 양쪽에서 지운 뒤 비교: note에서만 지우면 이름 사이에 끼운 주입 조각("…오사카성…오사카성")이 검사를 빠져나간다
     for phrase in sorted(map(_squash, exempt), key=len, reverse=True):  # 겹치면 긴 것부터
-        n = n.replace(phrase, "|")
-    return any("|" not in n[i:i + NOTE_ECHO_MIN] and n[i:i + NOTE_ECHO_MIN] in t
-               for i in range(len(n) - NOTE_ECHO_MIN + 1))
+        n, t = n.replace(phrase, ""), t.replace(phrase, "")
+    return any(n[i:i + NOTE_ECHO_MIN] in t for i in range(len(n) - NOTE_ECHO_MIN + 1))
 
 
 def acceptable_intro(text: str, note: str | None = None, exempt: Sequence[str] = ()) -> bool:
