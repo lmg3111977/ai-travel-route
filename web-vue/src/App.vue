@@ -559,8 +559,8 @@ async function run(excludeIds: string[] = []) {
       <LegalPage v-if="legalPath" :path="legalPath" />
       <AttributionsPage v-else />
       <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
-        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg"> {{ changeTag }}</small></a> ·
-        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg"> {{ changeTag }}</small></a></footer>
+        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg">{{ changeTag }}</small></a> ·
+        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg">{{ changeTag }}</small></a></footer>
     </section>
     <!-- 메인(조건)·대기: 가운데 열(D-059 ⑥ size-col) -->
     <section v-else-if="!showMap" class="page">
@@ -581,8 +581,8 @@ async function run(excludeIds: string[] = []) {
         </WaitingPanel>
       </div></div>
       <footer class="ft doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a>
-        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg"> {{ changeTag }}</small></a>
-        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg"> {{ changeTag }}</small></a></footer>
+        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg">{{ changeTag }}</small></a>
+        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg">{{ changeTag }}</small></a></footer>
     </section>
     <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
@@ -600,8 +600,8 @@ async function run(excludeIds: string[] = []) {
         <template #footer>
           <!-- 누르면 팝업(DocDialog), 주소로 직접 들어오면 페이지(메인·대기 바닥 .ft도 같음) -->
           <span class="doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
-            <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg"> {{ changeTag }}</small></a> ·
-            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg"> {{ changeTag }}</small></a></span>
+            <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg">{{ changeTag }}</small></a> ·
+            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg">{{ changeTag }}</small></a></span>
         </template>
       </ResultPanel>
     </section>
