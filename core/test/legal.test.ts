@@ -103,7 +103,7 @@ describe("새 판·이전판 문구", () => {
     // [새 판에 있어야 할 말, 새 판에서 빠져야 해서 이전판에만 있는 말]
     const quoted: Record<string, { inNew: string[]; onlyPrev: string[] }> = {
       "/terms": { inNew: ["여행 루트", "대중교통 시간"], onlyPrev: ["일본 오사카 당일", "전철 시간"] },
-      "/privacy": { inNew: ["별점이 3점 이하일 때 적은 글(선택, 최대 500자)"], onlyPrev: [] },
+      "/privacy": { inNew: ["별점이 3점 이하일 때 적은 글(선택, 최대 500자)", "검색어와 고른 장소"], onlyPrev: [] },
     };
     for (const [path, lines] of Object.entries(LEGAL_CHANGES)) {
       const p = path as keyof typeof LEGAL_DOCS;
@@ -118,5 +118,21 @@ describe("새 판·이전판 문구", () => {
       expect(text(LEGAL_PREV_DOCS[p])).not.toContain("개정판을 적용합니다");
       for (const w of inNew.filter((x) => x.startsWith("별점"))) expect(text(LEGAL_PREV_DOCS[p])).not.toContain(w); // 방침: 이전판에는 없던 항목
     }
+  });
+  it("새 방침 7절: 꼭 갈 곳 지도 고르기 창의 검색어·장소가 브라우저에서 Google로 직접 가고 저장하지 않는다 / 이전판 7절은 그대로", () => {
+    const sec7 = (b: Block[]) => {
+      const i = b.findIndex((x) => x.t === "h2" && plain([x]).includes("7. 이용자가 브라우저에서 직접 연결하는 외부 서비스"));
+      expect(i).toBeGreaterThanOrEqual(0);
+      return plain([b[i + 1]]);
+    };
+    const n = sec7(LEGAL_DOCS["/privacy"]);
+    expect(n).toContain("꼭 갈 곳");
+    expect(n).toContain("입력한 검색어와 고른 장소 정보가 이용자 브라우저에서 Google Maps Platform으로 직접 전달됩니다");
+    expect(n).toContain("운영자는 검색어를 받지 않고");
+    expect(n).toContain("처리할 때만 쓰며 저장하지 않습니다");
+    const o = sec7(LEGAL_PREV_DOCS["/privacy"]);
+    expect(o).not.toContain("검색어");
+    expect(o).not.toContain("꼭 갈 곳");
+    expect(o).toContain("운영자는 이 정보를 받지 않습니다.");
   });
 });

@@ -80,6 +80,14 @@ it.each([
   expect(page.text()).not.toContain(oldWord);
 });
 
+it("방침 시행 전 안내 상자에 7절(지도 고르기 검색어·장소 직접 전달) 변경 요약이 보임", async () => {
+  const page = await openAt("/privacy", BEFORE);
+  const note = page.get('[data-testid="legal-note"]');
+  expect(note.text()).toContain("7절:");
+  expect(note.text()).toContain("검색어와 고른 장소");
+  expect(page.text()).not.toContain("입력한 검색어와 고른 장소 정보"); // 본문은 아직 이전판
+});
+
 it("푸터 링크 옆 꼬리표: 시행 전 \"(12월 18일 변경)\", 시행일부터 없음", async () => {
   await openAt("/terms", BEFORE);
   for (const id of ["terms-link", "privacy-link"]) expect(wrapper!.get(`[data-testid="${id}"] .chg`).text()).toBe("(12월 18일 변경)");
