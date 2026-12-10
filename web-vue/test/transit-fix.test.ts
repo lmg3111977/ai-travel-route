@@ -460,3 +460,20 @@ it("여러 날: 배너 수는 모든 날의 합, 버튼은 첫 남은 구간의 
   // 보정은 날짜 탭을 옮겨도 유지된다
   media({ reduce: true });
 });
+
+it("칩이 날아가는 중에 새 추천이 오면 그 값은 새 결과에 쓰이지 않는다", async () => {
+  const w = await toResult();
+  await w.get('[data-testid="fix-leg-btn"]').trigger("click");
+  await vi.waitFor(() => expect(fixPanel()).not.toBeNull());
+  await paste(w, TEXT_DIRECT);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await w.get('[data-testid="fix-confirm"]').trigger("click");
+  expect(document.querySelector('[data-testid="fly-chip"]')).not.toBeNull();
+  vi.useRealTimers();
+  events = singleEvents("r2");
+  await w.get('[data-testid="again"]').trigger("click");
+  await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
+  await new Promise((r) => setTimeout(r, 900)); // 날아가던 칩의 시간이 지나도
+  expect(w.findAll('[data-testid="fixed-badge"]')).toHaveLength(0);
+  expect(document.querySelector('[data-testid="fly-chip"]')).toBeNull();
+});

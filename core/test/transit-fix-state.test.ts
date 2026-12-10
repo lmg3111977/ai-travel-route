@@ -83,6 +83,11 @@ describe("바꾸기·다시 추천 때 유지 규칙(5-1-8)", () => {
     expect(correctionFor(r.fix, 2, m2.dayRoutes[1].legs[0])?.minutes).toBe(2);
     expect(correctionFor(r.fix, 1, m2.dayRoutes[0].legs[0])).toBeNull();
   });
+  it("추천이 다 오기 전(phase≠done)에는 배너가 없다", () => {
+    const s = { ...single("r1", [tr("a", "b")], ["a", "b"]), phase: "waiting" as const };
+    expect(bannerOf(emptyFix(), s, true).kind).toBe("none");
+    expect(bannerOf(emptyFix(), s, false).kind).toBe("none");
+  });
   it("버려진 구간이 생기면 완료 문구 숨김이 풀려 배너가 다시 나온다", () => {
     const s1 = single("r1", [tr("a", "b")], ["a", "b"]);
     let f = reconcileFix(emptyFix(), s1).fix;

@@ -55,7 +55,7 @@ export interface Banner { kind: "none" | "pending" | "touch" | "done"; n: number
 /** 배너 모양: 데스크톱(보정 가능)은 남은 수 → 모두 끝나면 완료 문구, 터치·모바일은 안내(닫으면 같은 추천에서 안 보임). */
 export function bannerOf(f: FixState, s: RouteState, desktop: boolean): Banner {
   const total = estimatedLegs(s).length, n = pendingLegs(s, f).length, c = total - n;
-  if (!total) return { kind: "none", n, c };
+  if (!total || s.phase !== "done") return { kind: "none", n, c }; // 추천이 다 올 때까지는 수가 바뀌므로 보이지 않는다
   if (!desktop) return { kind: n > 0 && !f.dismissed ? "touch" : "none", n, c };
   if (n > 0) return { kind: "pending", n, c };
   return { kind: c > 0 && !f.doneHidden ? "done" : "none", n, c };

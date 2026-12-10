@@ -49,7 +49,7 @@ export function useTransitFix(o: {
     const r = reconcileFix(before, s);
     fix.value = r.fix;
     if (r.dropped > 0 && s.phase === "done") msg.value = fixText.dropped(pendingLegs(s, r.fix).length);
-    if (before.recId !== s.recId) closePanel(false);
+    if (before.recId !== s.recId) { discard(); closePanel(false); }
     else if (cur.value && !estimatedLegs(s).some((e) => legKey(e.day, e.leg) === legKey(cur.value!.day, cur.value!.leg))) { // 열려 있던 구간이 사라짐
       cur.value = null;
       if (open.value) { const next = pendingLegs(s, r.fix)[0]; if (next) goto(next, false); else closePanel(false); }
@@ -62,16 +62,16 @@ export function useTransitFix(o: {
   const corrected = (leg: { from: string; to: string }, day: number | null) => isCorrected(fix.value, day, leg);
 
   // 완료 문구는 3초 머문 뒤 접힌다(M9 ①). 3초는 reduced-motion에서도 그대로(읽을 시간), 접힘만 즉시
-  let doneTimer: ReturnType<typeof setTimeout> | undefined;
+  let doneTimer: ReturnType<typeof setTimeout> | undefined, foldTimer: ReturnType<typeof setTimeout> | undefined;
   watch(() => banner.value.kind, (k) => {
-    cancel(doneTimer); doneTimer = undefined;
+    cancel(doneTimer); doneTimer = undefined; cancel(foldTimer); foldTimer = undefined;
     if (k === "done") doneTimer = later(() => collapse(() => { fix.value = { ...fix.value, doneHidden: true }; }), DONE_HOLD_MS);
     else hiding.value = false;
   }, { immediate: true });
   function collapse(done: () => void) {
     if (reduceMotion()) { done(); hiding.value = false; return; }
     hiding.value = true;
-    later(() => { done(); hiding.value = false; }, ms(motion.settle));
+    cancel(foldTimer); foldTimer = later(() => { foldTimer = undefined; done(); hiding.value = false; }, ms(motion.settle));
   }
   /** 터치·모바일 안내 배너 [✕ 안내 닫기]: 3초 대기 없이 바로 접힌다(M9 ②). 같은 추천 안에서는 다시 안 보인다. */
   function dismissTouch() { collapse(() => { fix.value = dismissBanner(fix.value); }); }
@@ -142,6 +142,8 @@ export function useTransitFix(o: {
     land();
     cancel(advanceTimer); advanceTimer = undefined;
   }
+  /** 새 추천이 오면 날아가던 값은 새 결과에 쓰지 않고 버린다. */
+  function discard() { cancel(flyTimer); flyTimer = undefined; cancel(advanceTimer); advanceTimer = undefined; pendingCommit = null; chips.value = []; }
   function confirm(c: Correction, from: { text: string; rect: DOMRect }[]) {
     flush();
     const t = cur.value;

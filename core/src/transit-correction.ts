@@ -299,7 +299,7 @@ export function buildCorrection(items: PreviewItem[], meta: { totalMinutes: numb
     rows: segs.flatMap((s) => segmentRows(s)),
     fareText: meta.fare != null ? `요금 ¥${meta.fare.toLocaleString("en-US")}` : null,
     attribution: meta.attribution,
-    meters: rides.length || !known.length ? null : known.reduce((a, b) => a + b, 0),
+    meters: rides.length || !known.length || known.length < segs.length ? null : known.reduce((a, b) => a + b, 0),
   };
 }
 

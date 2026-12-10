@@ -215,6 +215,12 @@ describe("미리보기·확정 값", () => {
       .toEqual({ part: "alight", label: "내리는 곳", value: "" }); // 미리보기는 빈 내리는 곳도 줄을 낸다
     expect(segmentRows({ kind: "walk", minutes: 2, meters: null })).toEqual([{ part: "walk", label: "도보", value: "도보 2분" }]);
   });
+  it("도보만인데 거리를 모르는 구간이 섞이면 거리는 비운다(일부만 합쳐 총거리처럼 보이지 않게)", () => {
+    const items = previewItemsOf({ ...parseTransitText(EX5), segments: [{ kind: "walk", minutes: 5, meters: 300 }, { kind: "walk", minutes: 7, meters: null }] });
+    const c = buildCorrection(items, { totalMinutes: null, fare: null, attribution: null })!;
+    expect(c.meters).toBeNull();
+    expect(correctionTitle(c)).toBe("도보 12분");
+  });
   it("확정 값: 대중교통은 분·환승·둘째 줄·요금·출처, 못 읽은 줄은 빠진다", () => {
     const p = parseTransitText(EX1);
     const c = buildCorrection(previewItemsOf(p), p)!;
