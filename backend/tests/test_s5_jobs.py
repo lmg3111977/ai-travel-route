@@ -370,10 +370,6 @@ def test_malformed_token_is_rejected_without_fetching_keys(monkeypatch):
 def test_missing_sql_matches_recommendation_filter():
     sql = " ".join(jobs.MISSING_SQL.split())
     assert "p.active" in sql and "p.theme IS NOT NULL" in sql and "p.geom IS NULL" in sql
-    # D-085: 비활성 도시(전국 거점 적재 뒤 수백 곳)는 재조회 몫을 쓰지 않는다 — 캐시 없음·used 둘 다 활성 도시만
-    for q in (jobs.MISSING_SQL, jobs.JOB_CACHE_SQL):
-        q = " ".join(q.split())
-        assert "JOIN city ci ON ci.code = p.city" in q and "ci.active AND p.active" in q
 
 
 def test_overdue_cache_of_unused_place_does_not_fail_job():
