@@ -218,3 +218,24 @@ def test_unmatched_must_visit_name_is_not_shown_as_ai_tag():
     d = done(ev)
     assert d.must_visit_unmatched == ["엉터리상점"]
     assert d.applied_note_tags == ["시장 구경"]
+
+
+# --- D-080 1회차 Gemini 교차 검수 반영(필수-1 대소문자, 필수-2 도보 범위·걷기 표현) ------------------
+
+@pytest.mark.parametrize("ai_tag,excluded", [("USJ", "usj"), ("usj", "USJ"), ("Usj 야경", "usj")])
+def test_unmatched_must_visit_is_dropped_regardless_of_case(ai_tag, excluded):
+    assert note_tags.merge([], [ai_tag, "야경"], exclude_names=[excluded]) == ["야경"]
+
+
+def test_ai_tags_differing_only_in_case_are_deduped():
+    assert note_tags.clean_llm_tags(["USJ", "usj", "Usj"]) == ["USJ"]
+    assert note_tags.merge(["USJ 포함"], ["usj", "야경"]) == ["USJ 포함", "야경"]
+
+
+@pytest.mark.parametrize("tag", ["도보권", "도보권 위주", "도보 적게", "도보적게", "도보 최소", "도보 최소화"])
+def test_server_judged_walking_range_expressions_are_dropped(tag):
+    assert note_tags.merge([], [tag]) == []
+
+
+def test_walking_duration_is_kept_without_server_walk_tag():
+    assert note_tags.merge([], ["도보 10분"]) == ["도보 10분"]

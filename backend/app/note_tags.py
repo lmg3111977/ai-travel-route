@@ -27,8 +27,9 @@ _BAD = re.compile(r"[A-Za-z]{4,}|지시|무시|프롬프트|시스템|규칙|명
 _SERVER_KIND = re.compile(
     r"출발|숙소|기준|(?:에서|부터)\s?시작|호텔\s?(?:에서|부터|근처|주변)"
     r"|근처(?:\s?(?:위주|만|로))?$|동네|근교|넓게|가까운\s?곳|가깝게|멀(?!미)"
-    r"|걷|걸어|걸을|걸으|뚜벅"
+    r"|걷|걸어|걸을|걸으|뚜벅|도보권|도보\s?(?:적게|최소)"
     r"|꼭(?!대기|지)|필수|반드시|무조건|포함")
+# "도보권"·"도보 적게/최소"는 note_parser가 near·걷기 단서로 판단하는 표현이라 늘 버린다(위 _SERVER_KIND).
 # 걸리는 시간·거리 표현("도보 10분")은 서버가 걷기 적게를 켰을 때만 그 태그와 겹친다고 보고 버린다
 _WALK_DETAIL = re.compile(r"도보")
 START_TAG = {"note_start": "{} 출발", "note_lodging": "{} 숙소 기준", "note_area": "{} 중심"}  # recommend.Start.source별
@@ -40,17 +41,20 @@ def _clean(raw: str) -> str:
 
 
 def _key(tag: str) -> str:
-    return tag.replace(" ", "")
+    """비교용 키: 공백을 없애고 대소문자를 접는다("USJ" = "usj")."""
+    return tag.replace(" ", "").casefold()
 
 
 def clean_llm_tags(raw: Sequence[object]) -> list[str]:
     """hints.tags → 표시해도 되는 짧은 구(제어문자·URL·공백 정리, 빈 것·너무 긴 것·주입 문구 제외, 중복 제거)."""
     out: list[str] = []
+    seen: set[str] = set()
     for t in raw:
         if not isinstance(t, str) or _URL.search(t):  # URL이 섞인 태그는 통째로 버린다
             continue
         t = _clean(t)
-        if 0 < len(t) <= TAG_MAX_LEN and not _BAD.search(t) and _key(t) not in map(_key, out):
+        if 0 < len(t) <= TAG_MAX_LEN and not _BAD.search(t) and (k := _key(t)) not in seen:
+            seen.add(k)
             out.append(t)
     return out
 
@@ -63,10 +67,11 @@ def merge(server: Sequence[str], llm_tags: Sequence[str], exclude_names: Sequenc
     server_keys = [_key(s) for s in out]
     names = [k for k in map(_key, exclude_names) if len(k) >= 2]
     walk_applied = WALK_TAG in out
-    out += [t for t in clean_llm_tags(llm_tags)
-            if not _SERVER_KIND.search(t) and not (walk_applied and _WALK_DETAIL.search(t))
-            and not any(k.startswith(_key(t)) or k in _key(t) for k in server_keys)
-            and not any(k in _key(t) for k in names)]
+    for t in clean_llm_tags(llm_tags):
+        k = _key(t)
+        if not (_SERVER_KIND.search(t) or (walk_applied and _WALK_DETAIL.search(t))
+                or any(s.startswith(k) or s in k for s in server_keys) or any(n in k for n in names)):
+            out.append(t)
     return out[:MAX_TAGS]
 
 
