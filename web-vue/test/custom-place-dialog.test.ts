@@ -215,3 +215,15 @@ it("창 이름은 제목에 잇고, 닫기·선택·검색칸은 44px 규칙의 
   expect(wrapper!.find('[data-testid="pick-input"]').attributes("aria-label")).toBe("지도 장소 검색");
   expect(wrapper!.find('[data-testid="pick-input"]').attributes("placeholder")).toBe("지도에서 장소 찾기");
 });
+
+it("키보드만으로: ↓로 제안을 고르고 Enter로 확정하면 선택된다(검색칸이 지도 누르기의 대체)", async () => {
+  await openIt();
+  await type("도톤");
+  const input = wrapper!.find('[data-testid="pick-input"]');
+  await input.trigger("keydown", { key: "ArrowDown" });
+  expect(input.attributes("aria-activedescendant")).toBe("pick-opt-0");
+  await input.trigger("keydown", { key: "Enter" });
+  await flushPromises();
+  expect(text("pick-bar")).toContain("도톤보리");
+  expect(select().attributes("aria-disabled")).toBeUndefined();
+});
