@@ -74,7 +74,7 @@ export const LEGAL_PREV_DOCS: Record<LegalPath, Block[]> = {
   "/privacy": parseLegal(privacyPrevMd),
   "/terms": parseLegal(termsPrevMd),
 };
-/** 바뀌는 내용 요약(안내 상자에 보임). 새 판의 실제 차이와 맞아야 한다(테스트가 원문 일부로 확인). */
+/** 바뀌는 내용 요약(안내 상자에 보임). 새 판의 실제 차이와 맞아야 한다(테스트가 따옴표 안 낱말이 새 판·이전판 중 어디에 있어야 하는지 확인). */
 export const LEGAL_CHANGES: Record<LegalPath, string[]> = {
   "/terms": [
     "제2조: 서비스 소개에서 \"일본 오사카 당일\"을 빼고 \"여행 루트\"로 씁니다.",

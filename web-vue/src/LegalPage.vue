@@ -7,8 +7,8 @@ import {
   type Block, type Inline, type LegalPath,
 } from "@ai-travel/core";
 
-const props = defineProps<{ path: LegalPath; inDialog?: boolean; now?: Date }>(); // inDialog: 바닥 링크 팝업 안(돌아가기 링크 없음). now: 시험용 현재 시각
-const now = props.now ?? new Date();
+const props = defineProps<{ path: LegalPath; inDialog?: boolean }>(); // inDialog: 바닥 링크 팝업 안(돌아가기 링크 없음)
+const now = new Date();
 const phase = legalPhase(now);
 const version = ref<"prev" | "new">(defaultLegalVersion(now));
 const blocks = computed(() => (version.value === "new" ? LEGAL_DOCS : LEGAL_PREV_DOCS)[props.path]);

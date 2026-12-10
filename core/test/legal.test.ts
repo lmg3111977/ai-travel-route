@@ -99,12 +99,24 @@ describe("새 판·이전판 문구", () => {
     expect(p).not.toContain("별점이 3점 이하");
     expect(p).toContain("이 방침은 2026년 12월 9일부터 적용합니다.");
   });
-  it("바뀌는 내용 요약은 2~4줄이고 새 판에 실제로 있는 말을 가리킨다", () => {
+  it("바뀌는 내용 요약: 2~4줄, 줄마다 따옴표 안 낱말이 새 판·이전판의 맞는 쪽에만 있다", () => {
+    // [새 판에 있어야 할 말, 새 판에서 빠져야 해서 이전판에만 있는 말]
+    const quoted: Record<string, { inNew: string[]; onlyPrev: string[] }> = {
+      "/terms": { inNew: ["여행 루트", "대중교통 시간"], onlyPrev: ["일본 오사카 당일", "전철 시간"] },
+      "/privacy": { inNew: ["별점이 3점 이하일 때 적은 글(선택, 최대 500자)"], onlyPrev: [] },
+    };
     for (const [path, lines] of Object.entries(LEGAL_CHANGES)) {
+      const p = path as keyof typeof LEGAL_DOCS;
       expect(lines.length).toBeGreaterThanOrEqual(2);
       expect(lines.length).toBeLessThanOrEqual(4);
-      expect(plain(LEGAL_DOCS[path as keyof typeof LEGAL_DOCS])).not.toBe(plain(LEGAL_PREV_DOCS[path as keyof typeof LEGAL_DOCS]));
+      const { inNew, onlyPrev } = quoted[path];
+      const summary = lines.join("\n");
+      for (const w of [...inNew, ...onlyPrev]) expect(summary).toContain(`"${w}"`); // 요약이 이 낱말을 실제로 가리킴
+      expect([...summary.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort()).toEqual([...inNew, ...onlyPrev].sort()); // 따옴표 낱말은 이 목록뿐
+      for (const w of inNew) { expect(text(LEGAL_DOCS[p])).toContain(w); }
+      for (const w of onlyPrev) { expect(text(LEGAL_DOCS[p])).not.toContain(w); expect(text(LEGAL_PREV_DOCS[p])).toContain(w); }
+      expect(text(LEGAL_PREV_DOCS[p])).not.toContain("개정판을 적용합니다");
+      for (const w of inNew.filter((x) => x.startsWith("별점"))) expect(text(LEGAL_PREV_DOCS[p])).not.toContain(w); // 방침: 이전판에는 없던 항목
     }
-    expect(text(LEGAL_DOCS["/terms"])).toContain("여행 루트(장소 순서");
   });
 });
