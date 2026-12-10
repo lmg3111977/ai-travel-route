@@ -6,7 +6,7 @@
 > - 담당: Claude(작성) · 민규(확정)
 > - 관련 결정: D-003 · D-044 · D-048 · D-052 · D-059 · D-078
 
-화면이 쓰는 색·글꼴·간격·크기·움직임 토큰을 한곳에 정리한 문서다. 값의 정본은 코드(`core/src/design-tokens.ts`)이고, 이 문서는 그 값을 옮겨 적은 것이라 코드와 다르면 코드가 맞다. 결정 내용은 `설계/결정기록.md`가 원본이다. D-항목에 없는 용도·근거는 `[제안]`, D-항목 안에서 이미 [제안]으로 적힌 것은 `[D-xxx 제안]`(예: `[D-048 제안]`)으로 표시한다([`README.md`](README.md) 문서 규칙 6). 토큰 수는 색 29 · 글꼴 1 · 글자 크기 8 · 간격 7 · 모서리 4 · 크기 7 · 움직임 2, 모두 58개다.
+화면이 쓰는 색·글꼴·간격·크기·움직임 토큰을 한곳에 정리한 문서다. 값의 정본은 코드(`core/src/design-tokens.ts`)이고, 이 문서는 그 값을 옮겨 적은 것이라 코드와 다르면 코드가 맞다. 결정 내용은 `설계/결정기록.md`가 원본이다. D-항목에 없는 용도·근거는 `[제안]`, D-항목 안에서 이미 [제안]으로 적힌 것은 `[D-xxx 제안]`(예: `[D-048 제안]`)으로 표시한다([`README.md`](README.md) 문서 규칙 6). 토큰 수는 색 35 · 글꼴 1 · 글자 크기 8 · 간격 7 · 모서리 4 · 크기 7 · 움직임 2, 모두 64개다.
 
 ## 1. 목적과 단일 원본 구조
 
@@ -16,13 +16,13 @@
 |---|---|
 | `core/src/design-tokens.ts` | **TS 정본.** 그룹(`color`·`font`·`fontSize`·`space`·`radius`·`size`·`motion`)별 값, CSS 변수 이름을 만드는 `cssVars()`, 검증할 글자색·배경 짝 `TEXT_PAIRS`, WCAG 대비 계산 `contrastRatio()`. 정적 지도 SVG 덧그림·상세 지도(JS) 같은 지도 코드가 여기서 직접 읽는다 |
 | `web-vue/src/tokens.css` | 같은 값의 CSS 변수(`:root`). 화면 파일은 색·크기 값을 직접 쓰지 않고 이 변수만 쓴다(`시각디자인` 스킬 작업 규칙) |
-| `core/test/design-tokens.test.ts` | ① `tokens.css`의 변수 이름·값이 `cssVars()`와 정확히 같은지 ② WCAG 대비 계산 기준값 ③ D-059 새 토큰 3개 값과 입력·선택 테두리 3:1 ④ `TEXT_PAIRS` 전체 4.5:1 |
+| `core/test/design-tokens.test.ts` | ① `tokens.css`의 변수 이름·값이 `cssVars()`와 정확히 같은지 ② WCAG 대비 계산 기준값 ③ D-059 새 토큰 3개 값과 입력·선택 테두리 3:1 ④ `TEXT_PAIRS` 전체 4.5:1 ⑤ 날짜 색 6개: 토큰 64개·대비·서로 다름 |
 
 CSS 변수 이름 규칙: `--{그룹}-{키(kebab-case)}`. 그룹 이름은 `color` · `font` · `font-size` · `space` · `radius` · `size` · `motion`이고, `font`는 키가 `family` 하나라 `--font-family`다.
 
 ## 2. 색상 토큰 (Color)
 
-29개. 표의 값은 `design-tokens.ts`와 `tokens.css`가 같다(대조 결과는 8절 끝). 용도 설명의 괄호는 코드 주석이다.
+35개. 표의 값은 `design-tokens.ts`와 `tokens.css`가 같다(대조 결과는 8절 끝). 용도 설명의 괄호는 코드 주석이다.
 
 
 ### 2.1 글자·구분선·바탕
@@ -48,7 +48,7 @@ CSS 변수 이름 규칙: `--{그룹}-{키(kebab-case)}`. 그룹 이름은 `colo
 | `color.routeInk` | `--color-route-ink` | `#123f80` | 옅은 파랑 위 진한 파랑 글자 | [제안] |
 | `color.est` | `--color-est` | `#c9661a` | 대중교통 추정 구간 선(주황) | D-044 |
 | `color.estText` | `--color-est-text` | `#8f4410` | 추정 글자 | [제안] |
-| `color.day2`~`day7` | `--color-day-2`~`--color-day-7` | `#0f766e` · `#9d174d` · `#4d7c0f` · `#854d0e` · `#b91c1c` · `#64748b` | P5 `[전체]` 탭 2~7일차 선·핀 색(1일차는 `color.route`). 흰 바탕 5.0~7.9:1(4.5:1 이상)·`mapBg` 4.2~7.0:1(3:1 이상), route·est·pick과 서로 구분(CIE76 ΔE 최저 31). 색만으로 구분하지 않고 "{d}일차" 글자·핀 이름이 함께 전함. `kebab`이 `day2` → `day-2`로 바꿈(숫자 앞 하이픈) | [제안] |
+| `color.day2`~`day7` | `--color-day-2`~`--color-day-7` | `#0f766e` · `#9d174d` · `#4d7c0f` · `#854d0e` · `#b91c1c` · `#64748b` | P5 `[전체]` 탭 2~7일차 선·핀 색(1일차는 `color.route`). 흰 바탕 4.7~7.9:1(4.5:1 이상)·`mapBg` 4.2~7.0:1(3:1 이상), route·est·pick과 서로 구분(CIE76 ΔE 최저 31). 색만으로 구분하지 않고 "{d}일차" 글자·핀 이름이 함께 전함. `kebab`이 `day2` → `day-2`로 바꿈(숫자 앞 하이픈) | [제안] |
 | `color.pick` | `--color-pick` | `#a23bc4` | 고른 지도 핀 테두리(보라). 결정기록에 D-항목 없음 — 민규 2026-12-10 지시(`CHANGELOG.md`) | [제안] |
 
 ### 2.3 테마 스티커(D-003)
