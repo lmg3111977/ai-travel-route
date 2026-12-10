@@ -139,6 +139,7 @@ export type RouteEvent =
       type: "done"; rec_id: string; fallback: boolean; note_unused?: boolean; relaxed?: Relaxed[];
       must_visit_closed?: MustVisitClosed[]; must_visit_unmatched?: string[];
       days?: number; // P5: 여러 날 결과의 일수(route 이벤트 수). 단일 루트에서는 없음
+      applied_note_tags?: string[]; // D-080: 입력 문장이 반영된 단서의 짧은 표시(최대 5개, 없으면 빈 목록, 예전 서버는 보내지 않는다)
     }
   | { type: "error"; code: ErrorCode; hint: string; cap?: CapKind | null };
 

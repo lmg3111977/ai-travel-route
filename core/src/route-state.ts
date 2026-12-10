@@ -46,12 +46,13 @@ export interface RouteState {
   error: { code: ErrorCode; hint: string; cap?: CapKind | null } | null;
   dayRoutes: DayRoute[]; // P5: 여러 날이면 날짜 순서대로 날마다 하나(단일 루트는 빈 목록)
   daysTotal: number | null; // P5: done.days(route 이벤트 수). 단일 루트는 null
+  appliedNoteTags: string[]; // D-080: 입력 문장이 반영된 단서(done 이벤트, 최대 5개) → 결과 머리 아래 배지
 }
 
 export function initialRouteState(): RouteState {
   return { phase: "waiting", recId: null, stage: null, places: [], removed: [], legs: [],
     intros: {}, fallback: false, noteUnused: false, relaxed: [], start: null, mustVisitClosed: [], mustVisitUnmatched: [], error: null,
-    dayRoutes: [], daysTotal: null };
+    dayRoutes: [], daysTotal: null, appliedNoteTags: [] };
 }
 
 /** SSE 이벤트 → 화면 상태(D-017: Vue·React가 같이 쓰는 순수 함수, 이전 상태를 바꾸지 않음). */
@@ -87,7 +88,7 @@ export function reduceRoute(s: RouteState, e: RouteEvent): RouteState {
       return {
         ...s, phase: "done", fallback: e.fallback, noteUnused: e.note_unused ?? false, relaxed: e.relaxed ?? [],
         mustVisitClosed: e.must_visit_closed ?? [], mustVisitUnmatched: e.must_visit_unmatched ?? [],
-        daysTotal: e.days ?? null,
+        daysTotal: e.days ?? null, appliedNoteTags: e.applied_note_tags ?? [],
       };
     case "error":
       return { ...s, phase: "error", error: { code: e.code, hint: e.hint, cap: e.cap } };

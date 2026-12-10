@@ -1552,6 +1552,41 @@ it("P2: 기준 도시 줄 — 자동(기본)·오사카 상자, 고르면 요약
   expect(row(w, "기준 도시").text()).toContain("자동 · 기본");
 });
 
+it("D-080: 단일 루트 결과 — applied_note_tags가 있으면 route-cond 아래에 '반영됨' + 단서 배지, 없거나 빈 목록이면 그리지 않는다", async () => {
+  doneExtra = { applied_note_tags: ["걷기 적게", "카페 포함"] };
+  const w = await ready();
+  await submitAndWait(w);
+  const box = w.get('[data-testid="applied-note-tags"]');
+  expect(box.attributes("role")).toBe("group");
+  expect(box.attributes("aria-label")).toBe("입력 내용 반영");
+  expect(box.get(".note-tags-label").text()).toBe("반영됨");
+  expect(box.findAll(".note-tag").map((x) => x.text())).toEqual(["걷기 적게", "카페 포함"]);
+  expect(box.find("button, a").exists()).toBe(false); // 누르는 곳이 아닌 정적 배지
+  const html = w.get('[data-testid="result"]').html();
+  expect(html.indexOf('data-testid="route-cond"')).toBeLessThan(html.indexOf('data-testid="applied-note-tags"'));
+  expect(html.indexOf('data-testid="applied-note-tags"')).toBeLessThan(html.indexOf('data-testid="timeline"'));
+  expect(box.text()).not.toMatch(/프롬프트|태그/);
+});
+
+it("D-080: applied_note_tags가 빈 목록이거나 없는 옛 응답이면 반영 단서 줄 자체가 없다", async () => {
+  for (const extra of [{ applied_note_tags: [] }, {}]) {
+    doneExtra = extra;
+    const w = await ready();
+    await submitAndWait(w);
+    expect(w.find('[data-testid="applied-note-tags"]').exists()).toBe(false);
+    expect(w.find(".note-tags-label").exists()).toBe(false);
+    w.unmount();
+  }
+});
+
+it("D-080 ②: 결과 카드 링크는 기본 44px, 마우스 기기(pointer: fine)에서만 24px·줄 간격 축소", () => {
+  const css = readFileSync(resolve(process.cwd(), "src/App.vue"), "utf8").replace(/\r\n/g, "\n");
+  expect(css).toMatch(/\n\.act \{[^}]*min-height: var\(--size-touch\);[^}]*white-space: nowrap;/);
+  const fine = css.match(/@media \(pointer: fine\) \{([^@]*?)\n\}/)?.[1] ?? "";
+  expect(fine).toMatch(/\.acts \{ gap: var\(--space-xxs\) var\(--space-md\); \}/);
+  expect(fine).toMatch(/\.act \{ min-height: 24px; line-height: 1\.4; \}/);
+});
+
 it("P2: 한 동네 위주 + 걷기 적게 → 요청 본문과 결과 조건 요약 끝", async () => {
   const w = await ready();
   await row(w, "이동 범위").trigger("click");

@@ -27,8 +27,11 @@ def _one(pattern: str, text: str) -> re.Match:
 
 
 def test_seen_max_matches_exclude_max():
-    m = _one(r"export const SEEN_MAX = (\d+);", _read("replace.ts"))
+    m = _one(r"export const EXCLUDE_MAX = (\d+);", _read("contract.ts"))
     assert int(m.group(1)) == contract.EXCLUDE_MAX
+    # replace.ts의 SEEN_MAX는 EXCLUDE_MAX를 참조하거나 같은 숫자여야 한다.
+    m = _one(r"export const SEEN_MAX = (EXCLUDE_MAX|\d+);", _read("replace.ts"))
+    assert m.group(1) == "EXCLUDE_MAX" or int(m.group(1)) == contract.EXCLUDE_MAX
 
 
 def test_place_id_pattern_matches():
