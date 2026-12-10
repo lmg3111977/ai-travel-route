@@ -167,4 +167,4 @@ def test_main_default_csv_is_per_city(monkeypatch):
     assert seen == [str(ep.CSV_PATH), str(BACKEND / "seed" / "tokyo_enrich_places.csv")]
     assert ep.CSV_PATH == BACKEND / "seed" / "enrich_places.csv"
     with pytest.raises(SystemExit):
-        ep.main(["--dry-run", "--city", "nagoya"])
+        ep.main(["--dry-run", "--city", "seoul"])
