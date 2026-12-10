@@ -1,7 +1,7 @@
 id,theme,price_band,stay_min,closed_days,name_ko,area,basis,note
 pl_ov_05f13c66bc70ad0f,cafe,,,,코메다 커피 마쓰모토 쇼나이점,쇼나이,"{""theme"": ""source"", ""name_ko"": ""source"", ""area"": ""source""}",
 pl_ov_06ab7b7301538c8a,food,,,,사이제리야,,"{""theme"": ""source"", ""name_ko"": ""source""}",
-pl_ov_091b1dce1b8ed57c,cafe,,,,깃사시쓰 하치주로쿠온칸,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
+pl_ov_091b1dce1b8ed57c,cafe,,,,깃사시쓰 야토로온칸,,"{""theme"": ""source"", ""name_ko"": ""knowledge""}",
 pl_ov_1306f66bd0d54645,food,,,,하마즈시 마쓰모토 데가와점,,"{""theme"": ""source"", ""name_ko"": ""source""}",
 pl_ov_1b6cc43887596139,food,,,,요시노야,,"{""theme"": ""source"", ""name_ko"": ""source""}",
 pl_ov_3f05a768b161b0a2,cafe,,,,아미조크,,"{""theme"": ""source"", ""name_ko"": ""source""}",
@@ -13,7 +13,7 @@ pl_ov_76df19ed3faacf29,food,,,,조리 파스타 마쓰모토 나기사점,,"{""t
 pl_ov_77daddbe44dd8e09,cafe,,,,도토루 커피숍,,"{""theme"": ""source"", ""name_ko"": ""source""}",
 pl_ov_915d120b51b9b795,food,,,,마쓰야,,"{""theme"": ""source"", ""name_ko"": ""source""}",
 pl_ov_94cd129821edaad5,cafe,,,,짓카 카페,,"{""theme"": ""source"", ""name_ko"": ""source""}",
-pl_ov_95264fa1bc2e4792,cafe,,,,코믹 버스터 커뮤 미나미마쓰모토점,,"{""theme"": ""source"", ""name_ko"": ""source""}",
+pl_ov_95264fa1bc2e4792,cafe,,,,코믹 버스터 코뮨 미나미마쓰모토점,,"{""theme"": ""source"", ""name_ko"": ""source""}",
 pl_ov_96113c79cf43a546,food,,,,페퍼런치 이온몰 마쓰모토점,,"{""theme"": ""source"", ""name_ko"": ""source""}",
 pl_ov_972a82209649469a,cafe,,,,하이파이브 커피 스탠드,,"{""theme"": ""source"", ""name_ko"": ""source""}",
 pl_ov_9b88c2268c610ce0,food,,,,마쓰야,,"{""theme"": ""source"", ""name_ko"": ""source""}",
