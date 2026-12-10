@@ -333,24 +333,41 @@ def _usage(tmp_path, rows):
     return path
 
 
-def test_seed_usage_starts_with_december_187():
-    assert rg.pro_used_this_month(rg.USAGE_CSV, date(2026, 12, 11)) == 187
+def test_seed_usage_has_december_seed_row_187(tmp_path, monkeypatch):
+    # git의 실제 기록 파일은 운영 실행마다 줄이 늘어난다 → 사본에 다른 줄을 더해도 "seed" 줄만 본다
+    copy = tmp_path / "usage.csv"
+    copy.write_text(rg.USAGE_CSV.read_text(encoding="utf-8") + "2026-12-11,kyoto,590\n", encoding="utf-8")
+    monkeypatch.setattr(rg, "USAGE_CSV", copy)
+    seed = [r for r in rg._load_usage() if r["city"] == "seed"]
+    assert [(r["date"], r["pro_calls"]) for r in seed] == [("2026-12-10", "187")]
+    assert rg.pro_used_this_month(today=date(2026, 12, 11)) >= 187 + 590  # 기본 경로도 바꿔 끼운 파일을 읽는다
 
 
-def test_month_limit_shrinks_near_guard_and_stops_at_it(tmp_path):
+def test_run_limit_shrinks_near_guard_and_stops_at_it(tmp_path):
     today = date(2026, 12, 11)
-    path = _usage(tmp_path, [("2026-12-10", "seed", 187), ("2026-12-11", "osaka", 4000)])
-    assert rg.month_limit(590, path, today) == 590  # 남은 613 ≥ 590
+    path = _usage(tmp_path, [("2026-12-09", "seed", 187), ("2026-12-10", "osaka", 4000)])
+    assert rg.run_limit(590, path, today) == 590  # 월 남은 613 ≥ 590
     path = _usage(tmp_path, [("2026-12-10", "seed", 4500)])
-    assert rg.month_limit(590, path, today) == 300
+    assert rg.run_limit(590, path, today) == 300
     path = _usage(tmp_path, [("2026-12-10", "seed", rg.MONTHLY_PRO_GUARD), ("2026-12-11", "x", 50)])
-    assert rg.month_limit(590, path, today) == 0
+    assert rg.run_limit(590, path, today) == 0
+    with pytest.raises(ValueError):
+        rg.run_limit(rg.DAILY_SEARCH_QUOTA + 1, path, today)
 
 
-def test_month_limit_ignores_other_months_and_missing_file(tmp_path):
+def test_run_limit_subtracts_today_calls_of_all_cities(tmp_path):
+    today = date(2026, 12, 11)
+    path = _usage(tmp_path, [("2026-12-10", "osaka", 590), ("2026-12-11", "osaka", 400), ("2026-12-11", "tokyo", 50)])
+    assert rg.pro_used_today(path, today) == 450
+    assert rg.run_limit(590, path, today) == 150  # 하루 600 − 오늘 450
+    path = _usage(tmp_path, [("2026-12-11", "osaka", rg.DAILY_SEARCH_QUOTA)])
+    assert rg.run_limit(590, path, today) == 0
+
+
+def test_run_limit_ignores_other_months_and_missing_file(tmp_path):
     path = _usage(tmp_path, [("2026-11-30", "osaka", 4700), ("2027-01-02", "osaka", 10)])
-    assert rg.month_limit(590, path, date(2026, 12, 11)) == 590
-    assert rg.month_limit(590, tmp_path / "none.csv", date(2026, 12, 11)) == 590
+    assert rg.run_limit(590, path, date(2026, 12, 11)) == 590
+    assert rg.run_limit(590, tmp_path / "none.csv", date(2026, 12, 11)) == 590
 
 
 def test_record_pro_usage_appends_only_date_city_count(tmp_path):
@@ -359,9 +376,11 @@ def test_record_pro_usage_appends_only_date_city_count(tmp_path):
     assert not path.exists()
     rg.record_pro_usage("osaka", 120, path, date(2026, 12, 11))
     rg.record_pro_usage("tokyo", 30, path, date(2026, 12, 12))
+    rg.record_pro_usage("osaka", 1, path, date(2026, 12, 11))  # 같은 날짜·도시는 한 줄에 더한다
     assert path.read_text(encoding="utf-8").split() == [
-        "date,city,pro_calls", "2026-12-11,osaka,120", "2026-12-12,tokyo,30"]
-    assert rg.pro_used_this_month(path, date(2026, 12, 20)) == 150
+        "date,city,pro_calls", "2026-12-11,osaka,121", "2026-12-12,tokyo,30"]
+    assert rg.pro_used_this_month(path, date(2026, 12, 20)) == 151
+    assert not path.with_suffix(".tmp").exists()
     assert set(rg.USAGE_FIELDS) == {"date", "city", "pro_calls"}  # 구글 데이터 열 없음
 
 
@@ -696,8 +715,113 @@ def test_main_others_dry_run_shows_pro_calls_and_skips_recorded(monkeypatch, tmp
 
     monkeypatch.setattr(app.db, "connect", lambda: Conn())
     monkeypatch.setattr(type(rg.get_city("osaka")), "seed_path", lambda self, name: tmp_path / name)
+    monkeypatch.setattr(rg, "USAGE_CSV", tmp_path / "usage.csv")  # git의 실제 기록 파일을 읽지 않는다
     monkeypatch.setattr(rg, "PlacesClient", lambda *a, **k: pytest.fail("dry-run에서 구글을 부르면 안 됨"))
     rg.main(["--phase", "others", "--dry-run", "--limit", "3"])
     out = capsys.readouterr().out
     assert "예상 호출: Text Search Pro 3" in out
     assert "못찾음_기록_건너뜀=1" in out and "다음으로_미룸=1" in out
+
+
+# ---------- main 실제 실행(가짜 DB·가짜 구글) ----------
+
+class RunConn(FakeConn):
+    """main의 읽기(OTHERS_SQL)와 행마다의 쓰기를 받는 가짜 연결."""
+
+    def __init__(self, others):
+        super().__init__()
+        self.others, self.row_factory, self.autocommit = others, None, False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        pass
+
+    def commit(self):
+        pass
+
+    def cursor(self):
+        cur, others = super().cursor(), self.others
+        execute = cur.execute
+
+        def run(sql, params=None):
+            execute(sql, params)
+            cur.rows = others if sql == rg.OTHERS_SQL else []
+            return cur
+
+        cur.execute, cur.fetchall, cur.__class__.__iter__ = run, lambda: cur.rows, lambda c: iter(c.rows)
+        return cur
+
+
+def _run_main(monkeypatch, tmp_path, others, responses, usage_rows, argv=()):
+    import app.db
+
+    usage = _usage(tmp_path, usage_rows)
+    t = FakeTransport(responses)
+    conn = RunConn(others)
+    monkeypatch.setattr(app.db, "connect", lambda: conn)
+    monkeypatch.setattr(type(rg.get_city("osaka")), "seed_path", lambda self, name: tmp_path / name)
+    monkeypatch.setattr(rg, "USAGE_CSV", usage)
+    monkeypatch.setattr(rg, "billing_today", lambda: date(2026, 12, 11))
+    monkeypatch.setattr(rg, "env_value", lambda name: "K")
+    real = rg.PlacesClient
+    monkeypatch.setattr(rg, "PlacesClient", lambda key, **k: real(key, transport=t, **k))
+    rg.main(["--phase", "others", *argv])
+    return t, conn, usage
+
+
+def _cafes(n):
+    return [{"id": f"pl_ov_{i}", "name_ja": "喫茶ドレミ", "name_en": None, "origin": "overture", "theme": "cafe",
+             "lat": GEOM[0], "lng": GEOM[1]} for i in range(n)]
+
+
+def test_main_429_midway_records_usage_and_guard_shrinks_plan(monkeypatch, tmp_path, capsys):
+    hit = {"places": [gplace("G5", 34.6652, 135.5011, "喫茶ドレミ")]}
+    # 월 누계 4,797 → 가드가 이번 실행을 3건으로 줄인다. 2번째 호출에서 429.
+    with pytest.raises(SystemExit):
+        _run_main(monkeypatch, tmp_path, _cafes(5), [hit, rg.PlacesError(429, "RESOURCE_EXHAUSTED")],
+                  [("2026-12-01", "seed", rg.MONTHLY_PRO_GUARD - 3)])
+    out = capsys.readouterr().out
+    assert "이번 실행 상한 3건" in out and "예상 호출: Text Search Pro 3" in out
+    assert "쿼터 소진" in out
+    usage = tmp_path / "usage.csv"
+    assert rg.pro_used_today(usage, date(2026, 12, 11)) == 2  # 성공 1 + 429 1, 호출마다 기록됨
+    assert rg.run_limit(590, usage, date(2026, 12, 11)) == 1     # 다음 실행은 남은 1건만
+
+
+def test_main_records_each_call_even_if_killed(monkeypatch, tmp_path):
+    hit = {"places": [gplace("G5", 34.6652, 135.5011, "喫茶ドレミ")]}
+
+    class Killed(Exception):  # PlacesError가 아니라 main이 잡지 않는다
+        pass
+
+    # 3번째 호출 중 강제 종료 흉내. 기록은 finally가 아니라 호출마다라서 종료 직전 호출까지 파일에 있다
+    with pytest.raises(Killed):
+        _run_main(monkeypatch, tmp_path, _cafes(5), [hit, hit, Killed()], [], ["--limit", "5"])
+    assert rg.pro_used_today(tmp_path / "usage.csv", date(2026, 12, 11)) == 3
+
+
+def test_main_row_error_400_404_records_row_and_continues(monkeypatch, tmp_path, capsys):
+    hit = {"places": [gplace("G5", 34.6652, 135.5011, "喫茶ドレミ")]}
+    _, conn, _ = _run_main(monkeypatch, tmp_path, _cafes(3),
+                           [rg.PlacesError(400, "INVALID_ARGUMENT"), rg.PlacesError(404, "NOT_FOUND"), hit], [])
+    rec = rg.load_unresolved(tmp_path / "google_unresolved.csv")
+    assert {k: v["reason"] for k, v in rec.items()} == {"pl_ov_0": "error", "pl_ov_1": "error"}
+    assert [p["id"] for s, p in conn.sql if s == rg.SET_GID_SQL] == ["pl_ov_2"]  # 오류 뒤 행도 처리됨
+    assert rg.pro_used_today(tmp_path / "usage.csv", date(2026, 12, 11)) == 3
+
+
+@pytest.mark.parametrize("code", [0, 401, 403, 429])
+def test_main_stops_on_auth_quota_network_errors(monkeypatch, tmp_path, code):
+    with pytest.raises(SystemExit):
+        _run_main(monkeypatch, tmp_path, _cafes(3), [rg.PlacesError(code)], [])
+    assert rg.load_unresolved(tmp_path / "google_unresolved.csv") == {}  # 그 행을 못 찾음으로 적지 않음
+
+
+def test_run_gallery_row_error_goes_to_manual(tmp_path):
+    conn, stats, manual = FakeConn(), {}, tmp_path / "m.csv"
+    t = FakeTransport([rg.PlacesError(400, "INVALID_ARGUMENT")])
+    rg.run_gallery(conn, rg.PlacesClient("K", transport=t), {rg._key(ROW): OUR}, [dict(ROW)], manual, stats)
+    assert stats == {"manual": 1}
+    assert [r["reason"] for r in rg.load_manual(manual)] == ["error"]

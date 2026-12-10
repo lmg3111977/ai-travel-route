@@ -524,3 +524,12 @@ def test_new_city_note_reads_only_its_start_point_name():
     info = CityInfo("fukuoka", c.name_ko, c.bbox, c.start_points)
     assert recommend.start_codes(info) == ["hakata"]
     assert llm.hint_start(("fukuoka",)) == ["hakata", llm.NO_START]
+
+
+def test_city_name_alone_is_not_start_point_clue():
+    """도시 이름이 출발 지점 이름과 겹치는 구사쓰 온천: '구사쓰 온천 여행'은 지명 단서가 아니고, 버스터미널을 말해야 단서다."""
+    for note in ("구사쓰 온천 여행", "구사쓰온천 여행", "草津温泉 旅行", "kusatsu onsen trip"):
+        h = note_parser.parse(note, city="kusatsu")
+        assert (h.area_hint, h.start_hint, h.areas) == (None, None, ()), note
+    h = note_parser.parse("구사쓰온천 버스터미널에서 출발", city="kusatsu")
+    assert h.start_hint == "kusatsu_onsen"

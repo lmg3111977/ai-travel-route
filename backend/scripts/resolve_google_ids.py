@@ -26,14 +26,18 @@
   못 찾음·애매·병합 보류 행은 seed/<도시 접두어>google_unresolved.csv에 적고 다음 실행에서 건너뛴다(--retry-unresolved로 다시).
   받은 place_id를 이미 다른 장소가 갖고 있으면 같은 구글 장소 → 이름이 비슷하면 병합(match_places 규칙), 아니면 보류 기록.
 쿼터: SearchText 하루 600(SKU 무관, 2026-12-11 150에서 올림), Text Search Pro 월 무료 5,000. --limit(기본 590, 최대 600)만큼만 부르고, 이미 끝난 행은 건너뛰어 나눠 돌린다.
-  --limit은 한 번 실행 기준이다. 같은 날 다시 돌리면 남은 수(600 − 오늘 부른 수)만큼만 준다.
-월 가드: 실행마다 Pro 호출 수를 seed/google_pro_usage.csv(날짜·도시·호출 수만)에 더한다. 이번 달(태평양 시간) 누계 + 이번 실행이
-  4,800(월 무료 5,000의 안전 여유)을 넘으면 남은 만큼만 부르고, 남은 게 0이면 구글을 부르지 않고 멈춘다. 달이 바뀌면 누계는 0부터.
+  --limit은 한 번 실행 기준이다. 같은 날 다시 돌리면 사용량 CSV의 오늘(태평양 시간) 누계를 빼 남은 수(600 − 오늘 부른 수)만큼만 준다.
+월 가드: Pro 호출마다 seed/google_pro_usage.csv(날짜·도시·호출 수만, 날짜·도시당 한 줄)에 바로 더한다(강제 종료돼도 남는다).
+  이번 달(태평양 시간) 누계 + 이번 실행이 4,800(월 무료 5,000의 안전 여유)을 넘으면 남은 만큼만 부르고,
+  남은 게 0이면 구글을 부르지 않고 멈춘다. 달이 바뀌면 누계는 0부터. 메인 폴더에서만 돌리고, 끝나면 이 CSV를 커밋한다.
+오류: 한 행의 400·404는 그 행만 unresolved(others, 사유 error)·manual(gallery, 사유 error)로 적고 계속한다.
+  401·403·429·네트워크 오류(그 밖의 코드 포함)는 실행을 멈춘다.
 키: GOOGLE_MAPS_SERVER_KEY(환경변수 또는 backend/.env). 키는 헤더로만 보내고 출력하지 않는다.
 """
 import argparse
 import csv
 import json
+import os
 import re
 import time
 from datetime import date, datetime
@@ -83,6 +87,13 @@ class PlacesError(RuntimeError):
         self.code, self.status = code, status
 
 
+ROW_ERROR_CODES = (400, 404)  # 그 행만의 문제(검색어·place_id) → 행만 기록하고 계속. 나머지는 실행을 멈춘다
+
+
+def row_error(e: PlacesError) -> bool:
+    return e.code in ROW_ERROR_CODES
+
+
 def urllib_transport(method, url, headers, body):
     req = urllib.request.Request(url, data=body.encode("utf-8") if body else None, method=method,
                                  headers=headers)
@@ -102,9 +113,10 @@ def urllib_transport(method, url, headers, body):
 
 
 class PlacesClient:
-    def __init__(self, api_key: str, transport=urllib_transport):
+    def __init__(self, api_key: str, transport=urllib_transport, on_call=None):
         self._key = api_key
         self._transport = transport
+        self._on_call = on_call  # sku → 호출 직전 알림(사용량 기록용)
         self.calls: dict[str, int] = {}
 
     def __repr__(self):
@@ -112,6 +124,8 @@ class PlacesClient:
 
     def _count(self, sku):
         self.calls[sku] = self.calls.get(sku, 0) + 1
+        if self._on_call:
+            self._on_call(sku)
 
     def _headers(self, mask):
         return {"Content-Type": "application/json", "X-Goog-Api-Key": self._key, "X-Goog-FieldMask": mask}
@@ -297,33 +311,54 @@ def billing_today():
     return datetime.now(BILLING_TZ).date()
 
 
-def pro_used_this_month(path=USAGE_CSV, today=None):
-    """기록 파일에서 today가 속한 달(태평양 시간)의 Text Search Pro 호출 수 합."""
-    path = Path(path)
+def _load_usage(path=None):
+    path = Path(path or USAGE_CSV)  # 기본값은 부를 때 읽는다(시험에서 USAGE_CSV를 바꿔 끼울 수 있게)
     if not path.exists():
-        return 0
-    month = (today or billing_today()).strftime("%Y-%m")
+        return []
     with path.open(encoding="utf-8", newline="") as f:
-        return sum(int(r["pro_calls"]) for r in csv.DictReader(f) if r["date"].startswith(month))
+        return list(csv.DictReader(f))
 
 
-def month_limit(limit, path=USAGE_CSV, today=None):
-    """월 가드를 적용한 이번 실행 상한: min(limit, 4,800 − 이번 달 누계), 0 미만이면 0."""
-    return max(0, min(limit, MONTHLY_PRO_GUARD - pro_used_this_month(path, today)))
+def pro_used_this_month(path=None, today=None):
+    """기록 파일에서 today가 속한 달(태평양 시간)의 Text Search Pro 호출 수 합."""
+    month = (today or billing_today()).strftime("%Y-%m")
+    return sum(int(r["pro_calls"]) for r in _load_usage(path) if r["date"].startswith(month))
 
 
-def record_pro_usage(city, calls, path=USAGE_CSV, today=None):
-    """실행 한 번의 Pro 호출 수를 한 줄 더한다(날짜·도시·수만. 구글 데이터는 없다)."""
+def pro_used_today(path=None, today=None):
+    """오늘(태평양 시간, 쿼터 초기화 기준) 모든 도시의 Text Search Pro 호출 수 합. SearchText는 모두 Pro다(D-086)."""
+    day = (today or billing_today()).isoformat()
+    return sum(int(r["pro_calls"]) for r in _load_usage(path) if r["date"] == day)
+
+
+def run_limit(limit, path=None, today=None):
+    """이번 실행 상한: min(limit, 하루 쿼터 − 오늘 누계, 4,800 − 이번 달 누계), 0 미만이면 0."""
+    if limit > DAILY_SEARCH_QUOTA:
+        raise ValueError(f"--limit은 SearchText 하루 쿼터 {DAILY_SEARCH_QUOTA} 이하여야 합니다.")
+    return max(0, min(limit, DAILY_SEARCH_QUOTA - pro_used_today(path, today),
+                      MONTHLY_PRO_GUARD - pro_used_this_month(path, today)))
+
+
+def record_pro_usage(city, calls, path=None, today=None):
+    """Pro 호출 수를 (날짜, 도시) 줄에 더한다(없으면 줄 추가). 날짜·도시·수만, 구글 데이터는 없다.
+    임시 파일에 쓴 뒤 바꿔 끼워, 쓰다 멈춰도 기존 기록이 깨지지 않는다."""
     if calls <= 0:
         return
-    path = Path(path)
-    new = not path.exists()
+    path = Path(path or USAGE_CSV)
+    day = (today or billing_today()).isoformat()
+    rows = _load_usage(path)
+    row = next((r for r in rows if r["date"] == day and r["city"] == city), None)
+    if row:
+        row["pro_calls"] = str(int(row["pro_calls"]) + calls)
+    else:
+        rows.append({"date": day, "city": city, "pro_calls": str(calls)})
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a", encoding="utf-8", newline="") as f:
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=USAGE_FIELDS)
-        if new:
-            w.writeheader()
-        w.writerow({"date": (today or billing_today()).isoformat(), "city": city, "pro_calls": calls})
+        w.writeheader()
+        w.writerows(rows)
+    os.replace(tmp, path)
 
 
 def plan(gallery, others, phase, limit=DEFAULT_LIMIT):
@@ -480,8 +515,14 @@ def run_gallery(conn, client, names, todo, manual_path, stats, city=CITY):
         query = our.get("name_ja") or row["name"]
         pin = (row["lat"], row["lng"])
         bias = circle(row["lat"], row["lng"], BIAS_RADIUS_M) if row["lat"] is not None else bbox_rect(bbox)
-        results = client.search(query, MASK_PRO, bias=bias, page_size=GALLERY_PAGE)
-        d = judge_gallery(pin, [our.get("name_ja"), our.get("name_en"), row["name"]], results)
+        try:
+            results = client.search(query, MASK_PRO, bias=bias, page_size=GALLERY_PAGE)
+            d = judge_gallery(pin, [our.get("name_ja"), our.get("name_en"), row["name"]], results)
+        except PlacesError as e:
+            if not row_error(e):
+                raise
+            print(f"[resolve] 이 행만 오류({e.code}) → 수동 확인으로: {row['name_norm']}")
+            results, d = [], {"status": "manual", "reason": "error", "google_place_id": None, "distance_m": None}
         del results  # displayName은 여기서 버린다
         if d["status"] == "manual":  # CSV를 먼저(쓰기 실패 시 DB는 pending으로 남아 다음에 다시)
             upsert_manual(manual_path, manual_candidate(row, d))
@@ -564,14 +605,19 @@ def run_others(conn, client, todo, stats, city=CITY, unresolved=None):
             continue
         ours = [query, place["name_ja"], place["name_en"]]
         has_geom = place["lat"] is not None
-        if has_geom:
-            results = client.search(query, MASK_PRO, bias=circle(place["lat"], place["lng"], BIAS_RADIUS_M),
-                                    page_size=OTHER_PAGE, language=lang)
-            d = judge_geom((place["lat"], place["lng"]), ours, results)
-        else:
-            results = client.search(query, MASK_PRO, restriction=bbox_rect(bbox), page_size=OTHER_PAGE,
-                                    language=lang)
-            d = judge_other(ours, results, bbox)
+        try:
+            if has_geom:
+                results = client.search(query, MASK_PRO, bias=circle(place["lat"], place["lng"], BIAS_RADIUS_M),
+                                        page_size=OTHER_PAGE, language=lang)
+                d = judge_geom((place["lat"], place["lng"]), ours, results)
+            else:
+                results = client.search(query, MASK_PRO, restriction=bbox_rect(bbox), page_size=OTHER_PAGE,
+                                        language=lang)
+                d = judge_other(ours, results, bbox)
+        except PlacesError as e:
+            if not row_error(e):
+                raise
+            results, d = [], _miss("error", [])
         del results  # displayName·위치는 판정에만 쓰고 버린다(D-025·D-038)
         gid = d["google_place_id"]
         if not gid:
@@ -691,11 +737,11 @@ def main(argv=None):
             others = cur.execute(OTHERS_SQL, [args.city]).fetchall() if args.phase == "others" else []
             all_waiting = {(r["map_id"], r["layer"], r["name_norm"]) for r in cur.execute(MANUAL_ROWS_SQL)}
         others, skipped = select_others(others, load_unresolved(unresolved_path(args.city)), args.retry_unresolved)
-        used = pro_used_this_month()
-        limit = month_limit(args.limit)
+        used, used_today = pro_used_this_month(), pro_used_today()
+        limit = run_limit(args.limit)
         if limit < min(args.limit, DAILY_SEARCH_QUOTA):
-            print(f"[resolve] 월 가드: 이번 달 Pro 누계 {used:,}건 → 이번 실행 상한 {limit}건"
-                  f"(가드 {MONTHLY_PRO_GUARD:,}, 월 무료 {PRO_MONTHLY_FREE:,})")
+            print(f"[resolve] 사용량 가드: 오늘 {used_today}건(하루 {DAILY_SEARCH_QUOTA}) · 이번 달 Pro 누계 {used:,}건"
+                  f"(가드 {MONTHLY_PRO_GUARD:,}, 월 무료 {PRO_MONTHLY_FREE:,}) → 이번 실행 상한 {limit}건")
         p = plan(gallery, others, args.phase, limit)
         if skip_pin:
             print(f"[resolve] 경고: {names_csv.name}에 없는 {args.city} bbox 안 pending 핀 {skip_pin}건은 검색하지 않음"
@@ -710,12 +756,15 @@ def main(argv=None):
         if args.dry_run:
             return
         if limit == 0:
-            print("[resolve] 이번 달 Pro 가드에 도달해 구글을 부르지 않고 멈춥니다. 다음 달(태평양 시간 1일)에 이어서.")
+            print("[resolve] 오늘 쿼터 또는 이번 달 Pro 가드에 도달해 구글을 부르지 않고 멈춥니다"
+                  "(하루: 한국 17시 이후, 월: 다음 달 태평양 시간 1일에 이어서).")
             return
         # autocommit: 읽기가 암묵 트랜잭션을 열지 않아, 행마다의 conn.transaction()이 바로 커밋된다(중간에 멈춰도 진행분 저장)
         conn.autocommit = True
         conn.row_factory = tuple_row  # 아래 쓰기 단계는 튜플로 읽는다
-        client = PlacesClient(env_value("GOOGLE_MAPS_SERVER_KEY"))
+        # 호출마다 사용량 CSV에 바로 더한다(강제 종료로 finally가 못 돌아도 기록이 남게)
+        client = PlacesClient(env_value("GOOGLE_MAPS_SERVER_KEY"),
+                              on_call=lambda sku: sku == "search_pro" and record_pro_usage(args.city, 1))
         stats = {}
         try:
             if args.phase == "gallery":
@@ -728,7 +777,6 @@ def main(argv=None):
             print(f"[resolve] 중단: {e} — 끝난 행은 저장됨. {hint}.")
             raise SystemExit(1)
         finally:
-            record_pro_usage(args.city, client.calls.get("search_pro", 0))
             print_stats(f"resolve {args.phase} 처리", stats)
             print_stats("resolve 실제 호출", client.calls)
             print(f"[resolve] 이번 실행 Text Search Pro {client.calls.get('search_pro', 0)}건"
