@@ -122,16 +122,20 @@ _MUST_STOP = {"카페", "맛집", "관광지", "관광", "쇼핑", "술집", "�
               "부모님", "친구", "애인", "혼자", "한번", "한 번", "라멘", "백화점", "시장", "온천",
               "맛집골목", "골목", "거리", "동네", "곳", "가게", "식당", "노포", "현지", "로컬",
               "구경", "산책", "식사", "휴식", "체크인"}
-# 여러 이름을 잇는 말("오사카성이랑 구로몬 시장은 꼭"·"A와 B는 꼭"·"A, B, C 필수"). 이은 낱말 앞이 2자 이상일 때만
-_MUST_JOIN = re.compile(r"^(.{2,}?)(?:이랑|랑|하고|와|과)$")
-# 마지막 낱말이 이런 장소 종류면 앞 낱말과 붙여 한 이름으로("구로몬 시장"·"한큐 백화점")
+# 여러 이름을 잇는 말("오사카성이랑 구로몬 시장은 꼭"·"A와 B는 꼭"). '하고'는 뺀다("체크아웃하고"·"도착하고"는 동사)
+_MUST_JOINERS = ("이랑", "랑", "와", "과")
+# 이름으로 보는 낱말 = 어미·조사가 붙지 않은 맨 명사("여행이고,"·"있어서,"·"날엔,"·"유명한"·"가면"은 아님).
+# '다·지·라·야'로 끝나는 지명(우메다·시텐노지)이 있어 그 글자는 넣지 않음
+_NOT_BARE = re.compile(r"(?:고|서|면|엔|데|요|며|은|는|을|를|에|도|만|한|던|게|랑)$")
+# 마지막 낱말이 이런 장소 종류면 앞 맨 명사와 붙여 한 이름으로("구로몬 시장"·"한큐 백화점"). "현지 시장"·"노천 온천"은 아님
 _MUST_PLACE_TYPE = {"시장", "백화점", "온천", "거리", "골목"}
+_MUST_PLACE_MOD = {"노천", "재래", "전통", "수산", "야시장", "아침", "새벽"}
 # 함께 가는 사람("부모님이랑 오사카성은 꼭")은 이름이 아니다
 _MUST_COMPANION = {"부모님", "가족", "엄마", "아빠", "친구", "남자친구", "여자친구", "남친", "여친", "아내", "남편", "와이프",
                    "아이", "아이들", "애들", "동생", "언니", "누나", "형", "오빠", "할머니", "할아버지", "부부", "커플", "혼자",
                    "같이", "함께"}
 _MUST_SEG_END = re.compile(r"[.!?\n。！？]")
-MUST_PHRASE_WORDS = 4  # 소개 옮겨 적기 검사에서 뺄 꼭 갈 곳 이름 부분(표시 앞 낱말 수, recommend.echoes_note)
+MUST_PHRASE_WORDS = 4  # 소개 옮겨 적기 검사에서 뺄 꼭 갈 곳 이름 부분(표시 앞 맨 명사 낱말 수, recommend.echoes_note)
 # 지명 역할 제외(부정 구절): 지명 바로 뒤 짧은 범위에 걸린 제외 표현("난바 말고"·"도톤보리는 … 패스"·"오사카성은 … 빼고")
 # '패스'는 승차권("주유패스"·"주유 패스"·"1일 패스로")이 아닐 때만(낱말 첫머리 또는 조사 바로 뒤 — "도톤보리는패스"),
 # '안 가'는 "안 가본·가 본 곳"(가 보지 않은 곳)이 아닐 때만
@@ -220,39 +224,54 @@ def _less_walking(text: str) -> bool | None:
     return False if pos else True if neg else None
 
 
+def _bare(word: str) -> bool:
+    return (len(word) >= 2 and not _NOT_BARE.search(word) and word not in _MUST_STOP and word not in _MUST_COMPANION
+            and word not in ("필수", "반드시", "무조건"))  # "A 필수, B 필수"의 앞 표시 낱말은 이름이 아님
+
+
+def _join_stem(word: str) -> str | None:
+    """'오사카성이랑'·'난바랑'·'가이유칸과' → 앞 이름(맨 명사일 때만). 가장 긴 잇는 말 하나만 본다('형이랑'은 '형'이라 아님)."""
+    for j in _MUST_JOINERS:
+        if word.endswith(j):
+            stem = word[:-len(j)]
+            return stem if _bare(stem) else None
+    return None
+
+
 def _names_before(prefix: str, last: str) -> list[str]:
-    """꼭 갈 곳 표시 바로 앞 이름 last와, 그 앞에 '이랑·랑·하고·와·과·쉼표·및·그리고'로 이어진 이름들(문장 안에서만, 앞→뒤 순).
-    장소 종류 낱말(시장 등)은 앞 낱말과 붙이고, 함께 가는 사람은 뺀다."""
+    """꼭 갈 곳 표시 바로 앞 이름 last와, 그 앞에 '이랑·랑·와·과'(낱말 끝)나 '쉼표·및·그리고'로 이어진 맨 명사 이름들
+    (문장 안에서만, 앞→뒤 순). 장소 종류 낱말(시장 등)은 앞 맨 명사와 붙이고, 함께 가는 사람은 뺀다."""
     words = re.sub(r"\s*[,，、·/]\s*", " , ", _MUST_SEG_END.split(prefix)[-1]).split()
     names, item = [], last
     while True:
-        if item in _MUST_PLACE_TYPE and words and words[-1] != "," and words[-1] not in _MUST_COMPANION \
-                and not _MUST_JOIN.match(words[-1]):
+        if item in _MUST_PLACE_TYPE and words and _bare(words[-1]) and words[-1] not in _MUST_PLACE_MOD:
             item = f"{words.pop()} {item}"
         names.append(item)
-        if words and words[-1] in (",", "및", "그리고"):
+        if words and words[-1] in (",", "및", "그리고") and len(words) >= 2 \
+                and (_bare(words[-2]) or words[-2] in _MUST_PLACE_TYPE):  # "구로몬 시장, …"은 다음 바퀴에서 붙임
             words.pop()
-            if not words or words[-1] in ("필수", "꼭", "반드시", "무조건"):  # "A 필수, B 필수"는 따로 잡힘
-                break
-            m = _MUST_JOIN.match(words[-1])
-            item = m.group(1) if m else words[-1]
+            item = words.pop()
+        elif words and (stem := _join_stem(words[-1])):
             words.pop()
-        elif words and (m := _MUST_JOIN.match(words[-1])):
-            words.pop()
-            item = m.group(1)
+            item = stem
         else:
             break
     return [n for n in reversed(names) if n not in _MUST_COMPANION]
 
 
 def must_phrases(note: str) -> list[str]:
-    """꼭 갈 곳 표시('… 꼭 가'·'… 필수') 앞 최대 MUST_PHRASE_WORDS낱말(조사 뗌). 소개가 메모의 장소 이름을 그대로 써도
-    '메모 옮겨 적기'로 보지 않게 recommend.echoes_note가 뺀다(ps-5 실제 확인: '우메다 스카이 빌딩 공중정원은 꼭')."""
-    out = []
+    """꼭 갈 곳 이름 부분: 표시('… 꼭 가'·'… 필수') 앞 이름(조사 뗌)과 그 바로 앞에 이어진 맨 명사 낱말(합계 최대
+    MUST_PHRASE_WORDS), '꼭 ○○에 가' 어순은 그 이름. 소개가 메모의 장소 이름을 그대로 써도 '메모 옮겨 적기'로 보지 않게
+    recommend.echoes_note가 뺀다(ps-5 실제 확인: '우메다 스카이 빌딩 공중정원은 꼭'). 어미·조사가 붙은 말은 넣지 않는다
+    (주입 문장이 빠져나가지 않게)."""
+    out = [m.group(1) for m in _MUST_AFTER.finditer(note)]
     for pat in (_MUST_BEFORE, _MUST_REQUIRED):
         for m in pat.finditer(note):
-            words = _MUST_SEG_END.split(note[:m.start(1)])[-1].split()[-(MUST_PHRASE_WORDS - 1):]
-            out.append(" ".join([*words, m.group(1)]))
+            run = [m.group(1)]
+            words = _MUST_SEG_END.split(note[:m.start(1)])[-1].split()
+            while words and len(run) < MUST_PHRASE_WORDS and not _NOT_BARE.search(words[-1]):
+                run.insert(0, words.pop())
+            out.append(" ".join(run))
     return out
 
 

@@ -418,8 +418,8 @@ def echoes_note(text: str, note: str | None) -> bool:
     if any(w in t for w in re.findall(r"[a-z]{4,}", n)):  # 소개는 한국어라 note의 영문 낱말(SYSTEM 등)이 나오면 옮긴 것
         return True
     # ps-5: 꼭 갈 곳 이름 부분("우메다 스카이 빌딩 공중정원은 꼭")은 소개가 그 장소 이름을 쓰는 것이라 옮겨 적기로 보지 않는다
-    for phrase in note_parser.must_phrases(note):
-        n = n.replace(_squash(phrase), "|")
+    for phrase in sorted(map(_squash, note_parser.must_phrases(note)), key=len, reverse=True):  # 겹치면 긴 것부터
+        n = n.replace(phrase, "|")
     return any("|" not in n[i:i + NOTE_ECHO_MIN] and n[i:i + NOTE_ECHO_MIN] in t
                for i in range(len(n) - NOTE_ECHO_MIN + 1))
 
