@@ -285,6 +285,17 @@ describe("상세 지도 카드 이동 애니메이션(M4)", () => {
     idle();
     expect(moved.at(-1)).toBe(false);
   });
+  it("setInsetRight: 오른쪽이 패널에 가려진 폭만큼 구간 시점의 줌·가운데를 맞춘다(구글 지도는 가운데가 가려진 영역 가운데로)", async () => {
+    const { r } = await setup();
+    r.setInsetRight?.(150);
+    r.focus({ kind: "leg", to: "b" });
+    tick(1); tick(900);
+    const want = fitCamera([{ lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.5 }], 400, 300, 80, 22, 150)!;
+    expect(cam.zoom).toBeCloseTo(want.zoom, 9); expect(cam.lng).toBeCloseTo(want.lng, 9);
+    const plain = fitCamera([{ lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.5 }], 400, 300, 80)!;
+    expect(cam.lng).toBeGreaterThan(plain.lng); // 가운데가 오른쪽으로(구간은 왼쪽으로)
+    r.setInsetRight?.(0);
+  });
   it("손으로 끌기 시작하면 움직임을 멈추고, 움직이는 중 다시 누르면 지금 위치에서 새 목표로 이어 간다", async () => {
     const { r } = await setup();
     Object.assign(cam, { lat: 34.66, lng: 135.5, zoom: 14 });

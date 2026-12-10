@@ -61,6 +61,33 @@ describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
     const all = fitBox({ x0: 0, y0: 0, x1: 640, y1: 640 }, 640, 640, 640, 640, 40);
     expect(all.scale).toBe(1); // 이미지보다 큰 상자도 1배 아래로 줄이지 않는다
   });
+
+  it("fitBox + padRight(보정 패널이 오른쪽을 가림): 상자 가운데가 가려지지 않은 왼쪽 영역(w − padRight)의 가운데로 온다", () => {
+    // 1440 화면의 지도 틀 668×720, 패널 400(=너비 268~668을 덮음), 이미지 640×640 → cover 배율 1.125, 가로 오프셋 -26
+    const w = 668, h = 720, pr = 400, box = { x0: 250, y0: 280, x1: 390, y1: 360 };
+    const { k, ox, oy } = coverOf(w, h, 640, 640);
+    const v = fitBox(box, w, h, 640, 640, 80, pr);
+    const cx = v.x + v.scale * (ox + k * 320), cy = v.y + v.scale * (oy + k * 320);
+    expect(cx).toBeCloseTo((w - pr) / 2, 3); // 134 — 패널(268~668) 밑이 아니라 왼쪽
+    expect(cx).toBeLessThan(w - pr);
+    expect(cy).toBeCloseTo(h / 2, 3);
+    // 상자 전체가 왼쪽 영역 안
+    const x0 = v.x + v.scale * (ox + k * box.x0), x1 = v.x + v.scale * (ox + k * box.x1);
+    expect(x0).toBeGreaterThanOrEqual(0);
+    expect(x1).toBeLessThanOrEqual(w - pr);
+    // padRight 0이면 예전과 같다
+    expect(fitBox(box, w, h, 640, 640, 80, 0)).toEqual(fitBox(box, w, h, 640, 640, 80));
+  });
+  it("fitBox + padRight: 틀보다 큰 padRight·아주 좁은 틀에서도 값이 유한하고 이미지 밖이 보이지 않는다", () => {
+    for (const [w, pr] of [[300, 400], [300, 299], [1, 50], [640, 0]] as const) {
+      const v = fitBox({ x0: 100, y0: 100, x1: 500, y1: 400 }, w, 500, 640, 640, 80, pr);
+      expect(Number.isFinite(v.scale) && Number.isFinite(v.x) && Number.isFinite(v.y)).toBe(true);
+      expect(v.scale).toBeGreaterThanOrEqual(1);
+      const { k, ox } = coverOf(w, 500, 640, 640);
+      expect(v.x + v.scale * ox).toBeLessThanOrEqual(1e-6); // 이미지 왼쪽 끝이 틀 왼쪽을 넘음
+      expect(v.x + v.scale * (ox + 640 * k)).toBeGreaterThanOrEqual(Math.max(1, w - pr) - 1e-6);
+    }
+  });
 });
 
 // 틀 안에 이미지 밖이 보이는지: 이미지의 네 변이 틀 네 변을 모두 덮어야 한다
@@ -120,6 +147,24 @@ describe("zoomToward (상세 지도 panTo + 줌 16과 같게)", () => {
   });
   it("데스크톱 틀(900×700)에서도 줌 16", () => {
     expect(googleZoomOf(zoomToward({ x: 320, y: 320 }, INITIAL_VIEW, 900, 700, 640, 640, 15).scale, 900, 700, 640, 640, 15)).toBeCloseTo(16);
+  });
+});
+
+describe("fitCamera padRight (보정 패널이 상세 지도 오른쪽을 가림)", () => {
+  const pts = [{ lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.52 }];
+  it("가려진 폭만큼 줌이 낮아지고, 가운데가 오른쪽(경도 증가)으로 옮겨 구간이 왼쪽 가려지지 않은 영역 가운데에 온다", () => {
+    const a = fitCamera(pts, 668, 720, 80)!, b = fitCamera(pts, 668, 720, 80, 22, 400)!;
+    expect(b.zoom).toBeLessThanOrEqual(a.zoom);
+    expect(b.lng).toBeGreaterThan(a.lng);
+    // 구간 가운데(경도)가 화면에서 (w − padRight)/2 에 놓인다: 화면 x = w/2 + (mercX(lng) − mercX(center)) × 256 × 2^zoom
+    const mid = (pts[0].lng + pts[1].lng) / 2;
+    const x = 668 / 2 + (mercX(mid) - mercX(b.lng)) * 256 * 2 ** b.zoom;
+    expect(x).toBeCloseTo((668 - 400) / 2, 3);
+  });
+  it("padRight 0이면 예전과 같고, 틀보다 크면 값이 유한하다", () => {
+    expect(fitCamera(pts, 668, 720, 80, 22, 0)).toEqual(fitCamera(pts, 668, 720, 80));
+    const c = fitCamera(pts, 300, 500, 80, 22, 400)!;
+    expect(Number.isFinite(c.zoom) && Number.isFinite(c.lat) && Number.isFinite(c.lng)).toBe(true);
   });
 });
 

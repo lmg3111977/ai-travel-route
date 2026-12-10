@@ -102,8 +102,16 @@ describe("parseTransitText — 시험에 반드시 더할 것", () => {
       { ok: false, reason: "no_segments", totalMinutes: null, transfers: 0, fare: null, attribution: null, segments: [], unread: [] });
   });
   it("⑤ 내리는 역·중간 역의 시각 줄이 역 줄 앞/뒤여도 같은 결과", () => {
-    const after = EX1.replace("오후 3:20\n다라역\n승강장 2", "다라역\n오후 3:20\n승강장 2");
-    expect(parseTransitText(after)).toEqual(parseTransitText(EX1));
+    const base = parseTransitText(EX1);
+    // 시각 줄이 역 줄 뒤로 간 모양을 역마다 하나씩(첫 타는 역 가나역은 제외 — 미확인 ⑥)
+    for (const [t, st, rest] of [["오후 3:20", "다라역", "승강장 2"], ["오후 3:24", "다라남역", "샘플선 보통"], ["오후 3:41", "마바역", "도보"], ["오후 3:44", "마바공원", "요금: AB¥420"]]) {
+      const after = EX1.replace(`${t}\n${st}\n${rest}`, `${st}\n${t}\n${rest}`);
+      expect(after).not.toBe(EX1);
+      expect(parseTransitText(after), `${st} 변형`).toEqual(base);
+    }
+    // 네 곳 모두 한꺼번에 뒤로 가도 같다
+    const all = EX1.replace("오후 3:20\n다라역", "다라역\n오후 3:20").replace("오후 3:24\n다라남역", "다라남역\n오후 3:24").replace("오후 3:41\n마바역", "마바역\n오후 3:41").replace("오후 3:44\n마바공원", "마바공원\n오후 3:44");
+    expect(parseTransitText(all)).toEqual(base);
   });
   it("⑥ 머리 요약 모양 줄이 출발 줄 앞에 있든 뒤에 있든 같은 총 시간", () => {
     const moved = EX1.replace("오후 3:05 - 오후 3:44(39분)\n", "").replace("\n오후 3:08\n", "\n오후 3:05 - 오후 3:44(39분)\n오후 3:08\n");

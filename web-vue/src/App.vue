@@ -4,7 +4,7 @@ import {
   addSeen, applyReplace, buildReplaceRequest, dayCount, dayDate, dayPlaces, dayView, drawAll, errorNotice, formatTripDate, isMultiDay, loadSeen, replaceErrorText, replaceRoute, saveSeen, shortDate, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticMapUrlAll, staticOverlay, staticOverlayAll, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type MustPick, type RouteState, splitPicks, LEGAL_DOCS, type LegalPath, legalChangeTag, minScrollDelta,
-  fixText, COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
+  fixText, size as sizeToken, space as spaceToken, COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
 import WaitingPanel from "./WaitingPanel.vue";
@@ -21,7 +21,6 @@ import TransitFixPanel from "./TransitFixPanel.vue";
 import { useTransitFix } from "./useTransitFix";
 import { DOC_TITLE, docLinkPath, isDocPath } from "./docs";
 
-const FIX_PAD = 424; // 보정 패널이 지도 오른쪽을 가린 폭(패널 400px + 여백 24px): 지금 구간 선이 지도 왼쪽에 맞춰지게(결과.md 5-1-5)
 const OSAKA_CENTER = { lat: 34.6662, lng: 135.5013 }; // 상세 지도를 처음 열 때의 가운데(루트를 그리면 전체 보기로 옮겨 감)
 const env = import.meta.env;
 // 로컬 개발에서 비어 있으면 로컬 백엔드를 쓴다. 배포 빌드는 .env 값이 꼭 있어야 한다.
@@ -168,10 +167,25 @@ const liveMoved = ref(false); // 라이브 지도가 전체 보기에서 벗어�
 function pick(f: MapFocus) { focus.value = sameFocus(focus.value, f) ? null : f; }
 // 대중교통 [추정] 구간 보정(결과.md 5-1): 값은 이 화면 메모리에만(저장소·서버 0). 보정 중인 구간은 지도·시간표에서 고른 구간으로 보인다
 const {
-  say: fxSay, fix, msg: fxMsg, hiding: fxHiding, flash: fxFlash, chips: fxChips, open: fxOpen, info: fxInfo, banner: fxBanner, remaining: fxRemaining, desktop: fxDesktop,
+  say: fxSay, fix, msg: fxMsg, drop: fxDrop, hiding: fxHiding, flash: fxFlash, chips: fxChips, open: fxOpen, info: fxInfo, banner: fxBanner, remaining: fxRemaining, desktop: fxDesktop,
   corrected: fxCorrected, correctionOf: fxCorrectionOf, openPanel: fxOpenPanel, move: fxMove, closePanel: fxClosePanel, confirm: fxConfirm, dismissTouch: fxDismissTouch,
 } = useTransitFix({ state, tab, selectTab: (t) => selectTab(t), focusLeg: (to) => { focus.value = to ? { kind: "leg", to } : null; } });
+watch(replaceMsg, (m) => { if (!m) fxDrop.value = ""; }, { flush: "sync" }); // 바꾸기 알림이 지워지면 이어 읽던 알림도 지운다
 watch(() => Object.keys(fix.value.items).join("~"), () => redrawLive()); // 보정한 구간 선 색(파랑 점선)이 상세 지도에도 반영
+/** 보정 패널이 지도 오른쪽을 가린 폭(px). 실제로 재서(지도 틀 오른쪽 − 패널 왼쪽), 못 재면 토큰(패널 폭 + 여백)으로, 지도 틀 폭보다는 작게(결과.md 5-1-5). */
+const fixPad = ref(0);
+function measureFixPad() {
+  const tok = parseFloat(sizeToken.panel) + parseFloat(spaceToken.xxl);
+  const panel = document.querySelector<HTMLElement>(".fix-panel");
+  const frame = [...document.querySelectorAll<HTMLElement>('[data-testid="static-map-frame"]')].find((f) => f.offsetWidth > 0) ?? document.querySelector<HTMLElement>('[data-testid="static-map-frame"]');
+  const fw = frame?.clientWidth || Infinity;
+  const measured = panel && frame ? frame.getBoundingClientRect().right - panel.getBoundingClientRect().left : 0;
+  const p = measured > 0 ? measured : tok;
+  fixPad.value = Math.max(0, Math.min(p, fw - 1));
+}
+watch(fxOpen, (o) => { if (o) { measureFixPad(); void nextTick(measureFixPad); } });
+onMounted(() => window.addEventListener("resize", measureFixPad));
+onBeforeUnmount(() => window.removeEventListener("resize", measureFixPad));
 function onLayoutClick(e: MouseEvent) {
   const t = e.target as Element;
   // 문서 팝업 링크·팝업 안 클릭은 고른 카드를 그대로 둔다(팝업을 닫으면 보던 그대로)
@@ -182,7 +196,8 @@ function openDoc(e: MouseEvent) {
   const p = docLinkPath(e);
   if (p && docDlg.value) { e.preventDefault(); void docDlg.value.open(p, (e.target as Element).closest("a")); }
 }
-watch(focus, (f) => { if (liveMap.value && renderer) { renderer.focus(f); liveFocus = f; } });
+watch(fxOpen, () => { if (liveMap.value && renderer && focus.value) { renderer.setInsetRight?.(fxOpen.value ? fixPad.value : 0); renderer.focus(focus.value); } }, { flush: "post" }); // 패널을 열고 닫을 때 같은 구간도 다시 맞춘다
+watch(focus, (f) => { if (liveMap.value && renderer) { renderer.setInsetRight?.(fxOpen.value ? fixPad.value : 0); renderer.focus(f); liveFocus = f; } });
 /** 지도(기본·상세)의 번호를 누름 = 카드를 누른 것과 같음. 고른 카드가 시간표 칸에서 잘려 있으면 잘린 만큼만 스크롤한다. */
 /** 날짜 탭 바꾸기: 고른 카드를 풀고(번호는 날마다 ①부터) 지도를 그 탭 것으로. 상세 지도는 다시 불러오지 않고 핀·선만 바꾼다. */
 function selectTab(t: "all" | number) {
@@ -600,7 +615,7 @@ async function run(excludeIds: string[] = []) {
     <section v-else class="panel">
       <ResultPanel :state="state" :conditions="condSummary" :range="form.range" :tab="tab" :req-city="form.city" :city-names="cityNames" :custom-sent="sentCustom" @tab="selectTab"
                    :start-label="curView.start?.name_ko ?? null" :trip-date="form.trip_date" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
-                   :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
+                   :replace-error-id="replaceErrorId" :replace-msg="replaceMsg && fxDrop ? `${replaceMsg} ${fxDrop}` : replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt && !fxOpen"
                    :banner="fxBanner" :hiding="fxHiding" :desktop="fxDesktop" :fix-msg="fxMsg" :flash="fxFlash" :fix-of="fxCorrectionOf"
@@ -631,7 +646,7 @@ async function run(excludeIds: string[] = []) {
         <!-- 지도 한 장마다 한 번만 받고 숨겨 둔다(v-show): 탭을 오가도 이미지를 다시 받지 않는다 -->
         <div v-for="(ver, k) in loaded" v-show="k === curKey" :key="`${k}:${ver}`" class="static-wrap" :data-testid="`static-pane-${k}`">
           <StaticMap v-if="paneSrc(k) && !failedKeys[k]" :src="paneSrc(k)" :overlay="paneOverlay(k)" :focus="k === curKey ? focus : null" :active="k === curKey"
-                     :alt="paneAlt(k)" :names="placeNames" :start-title="startTitleOf(k)" :pad-right="fxOpen ? FIX_PAD : 0"
+                     :alt="paneAlt(k)" :names="placeNames" :start-title="startTitleOf(k)" :pad-right="fxOpen ? fixPad : 0"
                      @error="failedKeys = { ...failedKeys, [k]: true }" @pick="pickFromMap" />
         </div>
         <p v-if="staticFailed && !mapNote" class="map-note" data-testid="static-fail">

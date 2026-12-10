@@ -27,6 +27,8 @@ export function useTransitFix(o: {
   const msg = ref(""); // 눈에 안 보이는 role="status" 한 곳이 읽는다
   const hiding = ref(false); // 배너 높이가 접히는 중(M9)
   const flash = ref<string | null>(null); // 방금 바뀐 구간 줄(--color-route-soft 강조)
+  /** 바꾸기로 보정이 사라졌다는 알림. 바꾸기 결과 알림과 같은 읽기 영역에서 그 뒤에 이어 읽도록 App이 붙인다(결과.md 5-1-8). */
+  const drop = ref("");
   const chips = ref<FlyChip[]>([]);
   const open = ref(false);
   const cur = ref<EstLeg | null>(null);
@@ -48,10 +50,11 @@ export function useTransitFix(o: {
     const before = fix.value;
     const r = reconcileFix(before, s);
     fix.value = r.fix;
-    if (r.dropped > 0 && s.phase === "done") msg.value = fixText.dropped(pendingLegs(s, r.fix).length);
+    if (r.dropped > 0 && s.phase === "done") drop.value = fixText.dropped(pendingLegs(s, r.fix).length); // 바꾸기 결과 알림(replace-status)에 이어 붙는다
     if (before.recId !== s.recId) { discard(); closePanel(false); }
     else if (cur.value && !estimatedLegs(s).some((e) => legKey(e.day, e.leg) === legKey(cur.value!.day, cur.value!.leg))) { // 열려 있던 구간이 사라짐
       cur.value = null;
+      discard(); // 사라진 구간 키로 날아오던 칩은 보정을 넣지 않는다
       if (open.value) { const next = pendingLegs(s, r.fix)[0]; if (next) goto(next, false); else closePanel(false); }
     }
   }, { flush: "sync" });
@@ -173,5 +176,5 @@ export function useTransitFix(o: {
   const multi = computed(() => isMultiDay(o.state.value));
   /** 화면 읽기 알림 한 줄(눈에 안 보이는 role="status")을 바꾼다. */
   const say = (t: string) => { msg.value = t; };
-  return { say, fix, msg, hiding, flash, chips, open, cur, info, banner, remaining, desktop, multi, corrected, correctionOf, openPanel, move, closePanel, confirm, flush, dismissTouch };
+  return { say, fix, msg, drop, hiding, flash, chips, open, cur, info, banner, remaining, desktop, multi, corrected, correctionOf, openPanel, move, closePanel, confirm, flush, dismissTouch };
 }

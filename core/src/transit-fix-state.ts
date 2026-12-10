@@ -46,9 +46,10 @@ export function reconcileFix(f: FixState, s: RouteState): { fix: FixState; dropp
   const items: Record<string, Correction> = {};
   let dropped = 0;
   for (const [k, v] of Object.entries(f.items)) { if (alive.has(k)) items[k] = v; else dropped++; }
-  const fix = { ...f, items };
   const anyPending = [...alive].some((k) => !(k in items));
-  return { fix: anyPending ? { ...fix, doneHidden: false } : fix, dropped };
+  const hidden = anyPending ? false : f.doneHidden;
+  if (!dropped && hidden === f.doneHidden) return { fix: f, dropped }; // 바뀐 게 없으면 같은 객체(불필요한 화면 갱신 방지)
+  return { fix: { ...f, items, doneHidden: hidden }, dropped };
 }
 
 export interface Banner { kind: "none" | "pending" | "touch" | "done"; n: number; c: number }

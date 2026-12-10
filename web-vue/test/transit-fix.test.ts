@@ -409,7 +409,8 @@ it("[다른 곳으로 바꾸기]: 같은 from→to 구간의 보정만 유지하
   await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toContain("장소x"));
   expect(legRow("0|a|b").querySelector('[data-testid="fixed-badge"]')).not.toBeNull(); // 안 바뀐 구간은 유지
   expect(legRow("0|b|x").querySelector('[data-testid="estimate-badge"]')).not.toBeNull(); // 바뀐 구간은 추정으로
-  expect(w.get('[data-testid="fix-status"]').text()).toBe("장소를 바꿔서 일부 구간의 보정이 사라졌어요. 추정 구간은 1곳이에요.");
+  // 한 읽기 영역에서 바꾸기 결과 알림 뒤에 이어 읽는다(순서 보장)
+  expect(w.get('[data-testid="replace-status"]').text()).toMatch(/바뀌었어요\. 장소를 바꿔서 일부 구간의 보정이 사라졌어요\. 추정 구간은 1곳이에요\.$/);
   expect(bannerText(w)).toContain(sp("대중교통 1구간이 추정값이에요"));
 });
 
@@ -475,5 +476,26 @@ it("칩이 날아가는 중에 새 추천이 오면 그 값은 새 결과에 쓰
   await vi.waitFor(() => expect(w.find('[data-testid="result"]').exists()).toBe(true));
   await new Promise((r) => setTimeout(r, 900)); // 날아가던 칩의 시간이 지나도
   expect(w.findAll('[data-testid="fixed-badge"]')).toHaveLength(0);
+  expect(document.querySelector('[data-testid="fly-chip"]')).toBeNull();
+});
+
+it("같은 추천에서 장소를 바꿔 지금 구간이 사라지면, 날아가던 칩은 옛 구간에 보정을 넣지 않는다", async () => {
+  replaceResponse = {
+    rec_id: "r1", replaced_id: "b", place: place("x"), intro: { type: "intro", id: "x", text: "새 소개", basis: "template", attribution: null },
+    route: { type: "route", order: ["a", "x", "c"], legs: [walk("start", "a"), transit("a", "x"), transit("x", "c")], start: START },
+  };
+  const w = await toResult();
+  await w.get('[data-testid="fix-leg-btn"]').trigger("click"); // a→b
+  await vi.waitFor(() => expect(fixPanel()).not.toBeNull());
+  await paste(w, TEXT_DIRECT);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await w.get('[data-testid="fix-confirm"]').trigger("click"); // 칩이 날아가는 중
+  expect(document.querySelector('[data-testid="fly-chip"]')).not.toBeNull();
+  vi.useRealTimers();
+  await w.findAll('[data-testid="replace"]')[1].trigger("click"); // 장소b → 장소x
+  await w.get('[data-testid="replace-dislike"]').trigger("click");
+  await vi.waitFor(() => expect(w.get('[data-testid="replace-status"]').text()).toContain("장소x"));
+  await new Promise((r) => setTimeout(r, 900));
+  expect(w.findAll('[data-testid="fixed-badge"]')).toHaveLength(0); // a→x, x→c 모두 추정 그대로
   expect(document.querySelector('[data-testid="fly-chip"]')).toBeNull();
 });

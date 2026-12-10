@@ -277,7 +277,7 @@ function legText(l: Leg) {
             <button v-if="canFix(r.leg)" type="button" class="act fix-leg-btn" data-testid="fix-leg-btn"
                     @click="emit('fixOpen', $event.currentTarget as HTMLElement, { day: curDay, leg: r.leg })">이 구간 보정하기</button>
             <template v-if="fixedOf(r.leg)">
-              <span v-if="fixedOf(r.leg)!.route" class="fix-route" data-testid="fixed-route">{{ fixedOf(r.leg)!.route }}</span>
+              <span v-if="fixedOf(r.leg)!.route" class="fix-route-wrap"><span class="fix-route" data-testid="fixed-route">{{ fixedOf(r.leg)!.route }}</span></span>
               <button type="button" class="act" data-testid="fix-detail-btn" :aria-expanded="!!detailOpen[keyOf(r.leg)]" :aria-controls="`fixd-${keyOf(r.leg)}`"
                       :aria-label="`${nameOf(r.leg.from)} → ${nameOf(r.leg.to)} 구간 자세히`"
                       @click="detailOpen[keyOf(r.leg)] = !detailOpen[keyOf(r.leg)]">{{ detailOpen[keyOf(r.leg)] ? "접기" : "자세히" }}</button>
@@ -432,14 +432,17 @@ function legText(l: Leg) {
 .fix-banner-x:hover { color: var(--color-ink); }
 /* 확정한 구간 줄: [보정함] 태그·둘째 줄·[자세히]·펼침(5-1-7). 바뀐 줄은 옅은 파랑으로 켜졌다 꺼진다(M8) */
 .t-fixed { display: inline-block; font-size: var(--font-size-xs); font-weight: 700; padding: 0 var(--space-sm); border-radius: var(--radius-sm); line-height: 1.6; background: var(--color-route-soft); color: var(--color-route-ink); }
-.fix-route { flex-basis: 100%; font-size: var(--font-size-sm); color: var(--color-muted); }
+.fix-route-wrap { flex-basis: 100%; display: grid; grid-template-rows: 1fr; }
+.fix-route { min-height: 0; overflow: hidden; font-size: var(--font-size-sm); color: var(--color-muted); }
 .fix-detail { flex-basis: 100%; font-size: var(--font-size-sm); color: var(--color-ink); }
 .fix-detail ul { margin: 0; padding: 0; list-style: none; }
 .fix-detail p { margin: var(--space-xxs) 0 0; color: var(--color-muted); }
 .fd-lab { display: inline-block; min-width: 4.5em; color: var(--color-muted); }
 .leg.flash .what { animation: fix-flash var(--motion-settle) ease-out both; }
+.leg.flash .fix-route-wrap { animation: fix-grow var(--motion-settle) var(--motion-fly-easing) both; } /* M8: 한 줄 → 접힌 두 줄로 바뀔 때 높이가 자란다(움직임 줄이기는 전역 규칙이 끈다) */
 .leg.flash .pick { animation: fix-fade var(--motion-settle) ease-out both; }
 @keyframes fix-flash { from { background: var(--color-route-soft); } to { background: transparent; } }
+@keyframes fix-grow { from { grid-template-rows: 0fr; } to { grid-template-rows: 1fr; } }
 @keyframes fix-fade { from { opacity: 0; } to { opacity: 1; } }
 .mv-notice .notice-detail + .notice-detail, .mv-notice .notice-list + .notice-detail { margin-top: var(--space-xs); }
 </style>
