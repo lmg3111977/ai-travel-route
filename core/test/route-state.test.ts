@@ -150,6 +150,7 @@ describe("drawState (map loaded after places arrived)", () => {
     const r: MapRenderer = {
       addPlace: (p) => calls.push(`add:${p.id}`),
       removePlace: (id) => calls.push(`remove:${id}`),
+      showAll: () => calls.push("showAll"),
       showRoute: (_paths, order, start, name) => calls.push(`route:${order.join(",")}${start ? `@${name ?? ""}` : ":nostart"}`),
       clear: () => calls.push("clear"),
       focus: () => calls.push("focus"),

@@ -10,15 +10,23 @@ export interface MustVisitUnmatchedNotice { title: string; items: string[]; more
  * 여행 날짜와 같은 요일이면 "7/12(일) 휴무", 다르면 "일요일 휴무". */
 export function mustVisitClosedNotice(closed: readonly MustVisitClosed[], tripDate: string): MustVisitClosedNotice | null {
   if (!closed.length) return null;
+  const multi = closed.some((c) => c.day != null);
   const [y, m, d] = tripDate.split("-").map(Number);
   const tripWeekday = ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7) + 1;
   return {
     title: closed.length === 1 ? "꼭 갈 곳이 휴무일이에요" : `꼭 갈 곳 ${closed.length}곳이 휴무일이에요`,
     items: closed.map((c) => {
       const wd = WEEKDAY_KO[c.weekday - 1];
+      // P5 여러 날: 그 장소를 넣은 날 기준 "{d}일차 {M/D}({요일}) 휴무"(날짜 = trip_date + d − 1)
+      if (c.day != null) {
+        const t = new Date(Date.UTC(y, m - 1, d + c.day - 1));
+        return `${c.name_ko} — ${c.day}일차 ${t.getUTCMonth() + 1}/${t.getUTCDate()}(${wd}) 휴무`;
+      }
       return c.weekday === tripWeekday ? `${c.name_ko} — ${m}/${d}(${wd}) 휴무` : `${c.name_ko} — ${wd}요일 휴무`;
     }),
-    detail: "루트에는 그대로 넣었어요. 바꾸려면 카드의 [다른 곳으로 바꾸기]를 눌러 주세요.",
+    detail: multi
+      ? "루트에는 그대로 넣었어요. 그 날짜의 카드에서 [다른 곳으로 바꾸기]를 눌러 바꿀 수 있어요."
+      : "루트에는 그대로 넣었어요. 바꾸려면 카드의 [다른 곳으로 바꾸기]를 눌러 주세요.",
   };
 }
 
