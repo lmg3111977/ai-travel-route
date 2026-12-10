@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } fro
 import {
   addSeen, applyReplace, buildReplaceRequest, dayCount, dayDate, dayPlaces, dayView, drawAll, errorNotice, formatTripDate, isMultiDay, loadSeen, replaceErrorText, replaceRoute, saveSeen, shortDate, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticMapUrlAll, staticOverlay, staticOverlayAll, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type LatLng, type MapFocus, type PlaceSearchItem, type RouteState, LEGAL_DOCS, type LegalPath, legalChangeTag, minScrollDelta,
+  type LatLng, type MapFocus, type MustPick, type RouteState, splitPicks, LEGAL_DOCS, type LegalPath, legalChangeTag, minScrollDelta,
   COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
@@ -48,7 +48,8 @@ const busy = ref(false);
 // companion null = 고르지 않음: 그대로 null로 보냄(D-062, 서버가 프롬프트에서 동행을 뺌)
 const form = ref<ConditionValues>(defaultConditions());
 const chosen = ref<string[]>([]); // 사용자가 고른 조건 줄(없으면 "· 기본")
-const mustPlaces = ref<PlaceSearchItem[]>([]); // 꼭 갈 곳으로 고른 장소(이름까지, form.must_visit은 이 순서의 id). 조건 화면을 오가도 남는다
+const mustPlaces = ref<MustPick[]>([]); // 꼭 갈 곳으로 고른 장소(이름까지, form.must_visit은 이 중 우리 장소의 id). 지도에서 고른 곳(D-081)도 섞여 있고 이름은 화면 메모리에만 둔다(D-083). 조건 화면을 오가도 남는다
+const sentCustom = ref<string[]>([]); // 방금 보낸 custom_must_visit의 name(결과 "찾지 못함" 띠에서 지도에서 고른 곳 줄을 알아보는 데만 쓰는 화면 메모리)
 const findPlaces = (city: string, q: string, signal?: AbortSignal) => searchPlaces(apiBase, city, q, { signal });
 const submitting = ref(false); // [루트 만들기]·[다시 추천]·[다시 시도] 뒤 숨은 사람 확인 중(D-054 ⑯, D-066 ⑤)
 const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 실패(그 화면에 남아 주 버튼 위에 안내)
@@ -529,7 +530,9 @@ async function run(excludeIds: string[] = []) {
   renderer?.clear();
   drawn = undefined;
   liveFocus = null;
-  const req = buildRouteRequest(form.value, { turnstile_token: turnstileToken, exclude_ids: excludeIds });
+  const custom = splitPicks(mustPlaces.value).custom;
+  sentCustom.value = custom.map((c) => c.name);
+  const req = buildRouteRequest(form.value, { turnstile_token: turnstileToken, exclude_ids: excludeIds, custom_must_visit: custom });
   try {
     await streamRoute(apiBase, req, (e) => {
       state.value = reduceRoute(state.value, e);
@@ -586,7 +589,7 @@ async function run(excludeIds: string[] = []) {
     </section>
     <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
-      <ResultPanel :state="state" :conditions="condSummary" :range="form.range" :tab="tab" :req-city="form.city" :city-names="cityNames" @tab="selectTab"
+      <ResultPanel :state="state" :conditions="condSummary" :range="form.range" :tab="tab" :req-city="form.city" :city-names="cityNames" :custom-sent="sentCustom" @tab="selectTab"
                    :start-label="curView.start?.name_ko ?? null" :trip-date="form.trip_date" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
