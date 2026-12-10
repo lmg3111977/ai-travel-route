@@ -10,7 +10,7 @@
   상한을 넘는 구간이 생기는 후보는 고르지 않고, 모두 넘으면 409. limits가 없는 옛 rec은 그 단계 반경·상한 없음(P2 전과 같음).
   PS: 입력 문장 단서로 바뀐 유효 범위·걷기 적게(limits.range·limits.less_walking)가 있으면 요청 조건 대신 그 값을 쓴다.
 - P4: 추천 때 고른 출발점(limits.start_point 코드)을 그대로 쓰고 응답 route.start로 보낸다. 없는 옛 rec은 conditions의
-  start_point, 그것도 없으면 그 도시 첫 출발 지점(오사카 = 난바). 3차 T1-2: 도시는 rec의 city(여러 날은 그날 base_city) —
+  start_point, 그것도 없으면 그 도시 1순위 출발 지점(recommend.start_codes — 오사카 = 난바, 도쿄 = 신주쿠). 3차 T1-2: 도시는 rec의 city(여러 날은 그날 base_city) —
   그 도시가 이제 비활성이면(repo.cities에 없음) 404(StaleRec). 꼭 갈 곳도 사용자가 바꾸기를 누르면 바꾼다(남은 곳·출발점·상한은 그대로).
 - P5 여러 날: 요청 day(필수)의 그날 조건(rec result.days[day-1]: 기준 도시·반경·상한·출발점, 그날 요일)으로, 그날 후보
   (result.days[day-1].candidates) 안에서만 고른다. 날짜마다 후보가 겹치지 않아 몇 번을 바꿔도 날짜 사이 중복 0.
@@ -90,7 +90,7 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
     # PS: 문장 단서로 컨트롤과 달라진 유효 범위·걷기 적게가 limits에 있으면 그것(없으면 요청 조건 그대로)
     stage = recommend.RANGES[(limits or {}).get("range", cond.range)]
     walk_weight, walk_cap = routing.walking((limits or {}).get("less_walking", cond.less_walking))
-    code = (limits or {}).get("start_point") or rec["conditions"].get("start_point") or next(iter(city.start_points))
+    code = (limits or {}).get("start_point") or rec["conditions"].get("start_point") or recommend.start_codes(city)[0]
     start = recommend.start_point(code, city, "rec")
 
     theme = rows[req.replace_id].theme
