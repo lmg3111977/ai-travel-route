@@ -79,7 +79,10 @@ def fallback_stations(city: str) -> list[StationRow]:
     if not path.exists():
         log.warning("%s 역 fixture 없음(%s) — 역 없이 직선 추정", city, path.name)
         return []
-    return load_station_fixture(path, city)
+    rows = load_station_fixture(path, city)
+    if not rows:  # 파일은 있는데 역이 없음(city 값이 다른 도시 등) — 조용히 직선 추정이 되지 않게
+        log.warning("%s 역 fixture(%s)에 그 도시 역이 없음 — 역 없이 직선 추정", city, path.name)
+    return rows
 
 
 @dataclass(frozen=True)
