@@ -102,7 +102,7 @@ _WALK_POS = re.compile(
     _WALK_NOUN + _ADV + r"(?:좋아|좋음|괜찮|즐기|자신)"
     r"|(?:많이|오래)\s?걸어도\s?(?:괜찮|돼|되|좋|상관)|산책\s?(?:을\s?)?(?:좋아|좋음)|뚜벅이")
 _WALK_NEG = re.compile(
-    _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로|(?:적게|조금만)(?!\s?더)(?![^.,!?\n]{0,10}(?:않|아니|잡아|싫)))"
+    _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로)"
     r"|(?:덜|적게|조금만|최소한(?:으로)?|많이\s?안|많이\s?못|오래\s?못|오래\s?안)\s?(?:걷|걸)"
     r"|걷기(?:는|를)?\s?(?:적게|최소|조금)|걷지\s?않|도보\s?(?:최소|적게)"
     r"|(?:무릎|(?:(?<![가-힣])|(?<=[왼른양손두]))(?:다리|발(?:목|바닥)?|허리))(?:가|이|도)?\s?(?:아프|아파|아픈|안\s?좋|불편)"
@@ -270,21 +270,25 @@ def _exact_run(words: list[str], last: str, places: PlaceNames) -> str | None:
 def _earlier_names(words: list[str], places: PlaceNames) -> list[str]:
     """표시 앞 이름보다 앞에 잇는 말·목록으로 이어진 사전 이름들(앞→뒤 순). 사전에 없는 말이 나오면 거기서 멈춘다."""
     out: list[str] = []
+    listed = False  # 쉼표·및·그리고로 이었는지
     while words:
         if words[-1] in _LIST_WORDS:
             if len(words) < 2 or words[-2] in _LIST_WORDS:
                 break
-            rest, last = words[:-2], words[-2]
+            rest, last, listed = words[:-2], words[-2], True
         elif stem := _join_stem(words[-1]):
             rest, last = words[:-1], stem
         else:
             break
         name = _exact_run(rest, last, places)
-        if name is None or words[-1] in _LIST_WORDS and rest and rest[-1] not in _LIST_WORDS \
-                and _join_stem(rest[-1]) is None:  # 쉼표 앞이 이름만인 목록일 때만("숙소는 도톤보리, …"는 아님)
+        if name is None:
             break
         out.append(name)
         words = rest
+    # 쉼표 목록이 이름 아닌 낱말 뒤에서 시작하면 그 구절의 말(숙소·출발지)이라 목록 전체를 버린다
+    # ("숙소는 신세카이랑 도톤보리, 오사카성은 꼭" → 오사카성만)
+    if listed and words and words[-1] not in _LIST_WORDS and _join_stem(words[-1]) is None:
+        return []
     return out[::-1]
 
 
