@@ -169,8 +169,10 @@ def test_prompt_fake_llm_answers_validly_from_prompt(duration):
     from app.contract import RouteRequest
     req = RouteRequest(duration=duration, start_point="namba", budget="mid", companion="solo",
                        themes=["sight"], lesser_known="mid")
-    cands = [llm.Candidate(alias=a, name_ko=a, theme="sight", price_band=None, lesser_known=False)
-             for a in llm.ALIASES[:13]]
+    cands = [llm.Candidate(alias=a, name_ko=a, theme="sight", price_band=None, lesser_known=False,
+                           excerpt="발췌" if n % 4 else None)  # ps-4: 소개는 발췌 있는 후보(13곳 중 9곳)만
+             for n, a in enumerate(llm.ALIASES[:13])]
+    with_excerpt = {c.alias for c in cands if c.excerpt}
     user = llm.build_user_prompt(cands, req)
     fake = llm.PromptFakeLLM()
 
@@ -181,8 +183,8 @@ def test_prompt_fake_llm_answers_validly_from_prompt(duration):
     result = json.loads(text)
     assert llm.validate_scores(result["scores"], llm.ALIASES[:13]) == []
     intros = llm.valid_intros(result["intros"], llm.ALIASES[:13])
-    top = sorted(result["scores"], key=lambda x: -x["score"])[:llm.INTRO_COUNT]
-    assert set(intros) == {x["alias"] for x in top}  # 소개는 점수 상위 곳
+    top = sorted((x for x in result["scores"] if x["alias"] in with_excerpt), key=lambda x: -x["score"])[:llm.INTRO_COUNT]
+    assert set(intros) == {x["alias"] for x in top} and len(intros) == 9  # 소개는 발췌 있는 후보 중 점수 상위 곳
     assert text == asyncio.run(run())  # 같은 프롬프트면 같은 답
     assert not any(ch.isdigit() for t in intros.values() for ch in t)
 
@@ -312,3 +314,24 @@ def test_anthropic_llm_resets_usage_when_call_fails_before_streaming():
     with pytest.raises(anthropic.RateLimitError):
         asyncio.run(run())
     assert live.last_usage is None and live.last_usage_partial is False
+
+
+# --- ps-4 소개·채점 규칙 ---
+
+def test_ps4_rules_in_prompts():
+    assert llm.PROMPT_VERSION == "ps-4"
+    assert "발췌(excerpt)가 있는 후보 중에서만" in llm.SYSTEM_PROMPT
+    assert "숫자와 순위 표현을 빼고" in llm.SYSTEM_PROMPT and "방문 후/전" in llm.SYSTEM_PROMPT
+    assert "체인점을 피하고" in llm.NOTE_RULES and "낮은 점수(0~3)" in llm.NOTE_RULES
+
+
+def test_intro_count_counts_only_candidates_with_excerpt():
+    from app.contract import RouteRequest
+    req = RouteRequest(duration="full", start_point="namba", budget="mid", companion="solo",
+                       themes=["sight"], lesser_known="mid")
+    cands = [llm.Candidate(alias=a, name_ko=a, theme="sight", price_band=None, lesser_known=False,
+                           excerpt="발췌" if n < 3 else None) for n, a in enumerate(llm.ALIASES[:12])]
+    assert "소개: 발췌 있는 후보 중 점수 상위 3곳" in llm.build_user_prompt(cands, req)
+    assert "소개: 발췌 있는 후보 중 점수 상위 2곳" in llm.build_user_prompt(cands, req, intro_count=2)
+    answer = llm.PromptFakeLLM().answer(llm.build_user_prompt(cands, req))
+    assert {x["alias"] for x in answer["intros"]} == set(llm.ALIASES[:3])

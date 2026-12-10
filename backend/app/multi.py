@@ -216,6 +216,8 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
     stage = recommend.RANGES[eff_range]
 
     pools = {r: [x for x in rows_by_city[base[r]] if _keep(x, req) and x.id not in must_ids] for r in regions}
+    # 같은 브랜드 여러 지점이 다른 날에 나뉘어 들어가지 않게 묶음 풀에서 한 곳만(일수 × 하루 하한보다 적어지면 되살림)
+    pools = {r: recommend.dedupe_brands(pools[r], must, req.days * DAY_MIN_CANDIDATES) for r in regions}
     day_regions = assign_regions(regions, req.days, {r: len(pools[r]) for r in regions})
     rng = random.Random(st.seed)
     days: list[Day] = []

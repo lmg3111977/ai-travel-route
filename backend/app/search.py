@@ -8,6 +8,8 @@
 - P2 한 번 이동 상한: 이동 분표에서 상한을 넘는 구간은 무한대(routing.cost_table) → 그 구간을 잇지 않는다.
   상한 안 루트가 하나도 없으면 값이 -무한대(feasible로 확인).
 - P4 꼭 갈 곳(must_ids, D-065): 점수와 상관없이 축소 목록 맨 앞에 넣고, 고르는 묶음은 꼭 갈 곳을 모두 포함해야 한다.
+- 같은 테마 연속(same_theme_penalty, 기본 0 = 없음): 바로 이어 방문하는 두 곳의 주 테마(점수가 가장 높은 테마)가 같으면
+  한 번에 이만큼 뺀다(카페→카페 몰림 완화). 구간마다 더해지는 값이라 DP가 그대로 정확하다(λ > 0일 때).
 """
 import math
 from collections.abc import Collection, Sequence
@@ -27,13 +29,24 @@ def fit(s: dict[str, float]) -> float:
     return max(s.values(), default=0.0)
 
 
+def main_theme(s: dict[str, float]) -> str | None:
+    """점수가 가장 높은 테마(같으면 이름 순 앞), 점수가 없으면 None."""
+    return min(s, key=lambda t: (-s[t], t)) if s else None
+
+
+def same_theme_pairs(order: Sequence[str], scores: Scores) -> int:
+    th = [main_theme(scores[i]) for i in order]
+    return sum(1 for a, b in zip(th, th[1:]) if a is not None and a == b)
+
+
 def objective(order: Sequence[str], scores: Scores, minutes: Minutes, alpha: float = ALPHA,
-              lam: float = LAMBDA) -> float:
+              lam: float = LAMBDA, same_theme_penalty: float = 0.0) -> float:
     themes = {t for i in order for t in scores[i]}
     cover = sum(max(scores[i].get(t, 0.0) for i in order) for t in themes)
     seq = ["start", *order]
     travel = sum(minutes[(a, b)] for a, b in zip(seq, seq[1:]))
-    return cover + alpha * sum(fit(scores[i]) for i in order) - lam * travel
+    penalty = same_theme_penalty * same_theme_pairs(order, scores) if same_theme_penalty else 0.0
+    return cover + alpha * sum(fit(scores[i]) for i in order) - lam * travel - penalty
 
 
 def shortlist(ids: Sequence[str], scores: Scores, top_n: int = TOP_N, alpha: float = ALPHA,
@@ -57,9 +70,10 @@ def feasible(value: float) -> bool:
 
 def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range: tuple[int, int],
                alpha: float = ALPHA, lam: float = LAMBDA, top_n: int = TOP_N,
-               must_ids: Collection[str] = ()) -> tuple[float, list[str]]:
+               must_ids: Collection[str] = (), same_theme_penalty: float = 0.0) -> tuple[float, list[str]]:
     """(목적식 값, 방문 순서). 후보가 최소 개수보다 적으면 있는 곳을 모두 쓴다. 상한 안 루트가 없으면 (-무한대, []).
-    must_ids(P4): 고르는 묶음이 그 장소를 모두 포함해야 한다(ids에 없는 id는 무시)."""
+    must_ids(P4): 고르는 묶음이 그 장소를 모두 포함해야 한다(ids에 없는 id는 무시).
+    same_theme_penalty: 같은 주 테마 연속 한 번의 벌점(목적식 단위). DP는 이동 분 + 벌점/λ(분 환산)를 최소로 한다."""
     nodes = shortlist(ids, scores, top_n, alpha, must_ids)
     n = len(nodes)
     must_mask = sum(1 << j for j, i in enumerate(nodes) if i in must_ids)
@@ -69,6 +83,11 @@ def best_route(ids: Sequence[str], scores: Scores, minutes: Minutes, *, k_range:
     fits = [fit(scores[i]) for i in nodes]
     d0 = [minutes[("start", i)] for i in nodes]
     d = [[minutes[(a, b)] if a != b else 0.0 for b in nodes] for a in nodes]
+    if same_theme_penalty:  # 같은 주 테마 연속 구간에 벌점을 분으로 환산해 더한다(0이면 d를 그대로 써 결과가 예전과 같다)
+        w = same_theme_penalty / lam
+        th = [main_theme(scores[i]) for i in nodes]
+        d = [[x + w if j != k and th[j] is not None and th[j] == th[k] else x for k, x in enumerate(row)]
+             for j, row in enumerate(d)]
 
     # dp[mask] = {끝 j: (이동 분, 직전 끝)} — 묶음 크기 hi까지만
     dp: dict[int, dict[int, tuple[float, int]]] = {1 << j: {j: (d0[j], -1)} for j in range(n) if d0[j] < math.inf}

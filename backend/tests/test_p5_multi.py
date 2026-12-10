@@ -63,7 +63,8 @@ class BigRepo(FixtureRepository):
     def __init__(self) -> None:
         super().__init__(FIXTURE_PATH)
         base = super().places("osaka")
-        self._big = [dc_replace(r, id=f"{r.id}_{n}", lat=r.lat + 0.004 * n, lng=r.lng - 0.003 * n)
+        self._big = [dc_replace(r, id=f"{r.id}_{n}", name_ko=f"{r.name_ko}{n}", lat=r.lat + 0.004 * n,
+                               lng=r.lng - 0.003 * n)  # 이름이 같으면 같은 브랜드로 묶임
                      for n in range(3) for r in base]
 
     def places(self, city):
@@ -526,3 +527,27 @@ def test_multi_takes_fourteen_routes_and_gives_back_unused():
 def test_routes_per_request_by_duration():
     assert guard.routes_per_request("multi") == 14 == routing.MULTI_MAX_WALK_CALLS
     assert guard.routes_per_request("full") == guard.routes_per_request("half") == routing.MAX_WALK_CALLS
+
+
+# ---------- 같은 브랜드 여러 지점(극한 점검) ----------
+
+class DupBrandRepo(FixtureRepository):
+    """fixture + 맛집 한 곳을 다섯 지점으로 복제(같은 브랜드, 위치만 다름)."""
+
+    def __init__(self) -> None:
+        super().__init__(FIXTURE_PATH)
+        base = super().places("osaka")
+        food = next(r for r in base if r.theme == "food")
+        self._rows = base + [dc_replace(food, id=f"pl_dup_{n}", name_ko=f"스키야 {n}호점", name_local=f"すき家 {n}号店",
+                                        lat=food.lat + 0.01 * n, lng=food.lng - 0.008 * n) for n in range(5)]
+
+    def places(self, city):
+        return list(self._rows) if city == "osaka" else super().places(city)
+
+
+def test_same_brand_branches_do_not_spread_over_days():
+    svc = services(repo=DupBrandRepo())
+    req = multi_req(days=3, seed=4)
+    rec = check_days(run(req, svc), svc, req)
+    cands = [pid for d in rec["result"]["days"] for pid in d["candidates"]]
+    assert sum(pid.startswith("pl_dup_") for pid in cands) <= 1

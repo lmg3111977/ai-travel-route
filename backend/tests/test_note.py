@@ -61,7 +61,7 @@ def test_no_note_keeps_previous_prompts_exactly():
     r = RouteRequest(**VALID)
     expected = ('조건: {"duration": "full", "start_point": "namba", "budget": "mid", '
                 '"companion": "solo", "themes": ["sight"], "lesser_known": "mid"}\n'
-                "점수: 후보 1곳 전부 · 소개: 점수 상위 1곳\n"
+                "점수: 후보 1곳 전부 · 소개: 발췌 있는 후보 중 점수 상위 1곳\n"
                 "후보 1곳:\n" + json.dumps(CANDS[0].model_dump(exclude_none=True), ensure_ascii=False))
     assert llm.build_user_prompt(CANDS, r, "namba") == expected  # P4: 출발점은 서버가 고른 코드
     assert llm.system_prompt(r) == llm.SYSTEM_PROMPT
@@ -79,7 +79,8 @@ def test_note_goes_in_escaped_data_block_with_rule_in_system_prompt():
 
 
 def test_prompt_version_bumped_for_ps_hints():
-    assert llm.PROMPT_VERSION == "ps-3"  # PS: note가 있으면 hints 필드·규칙, D-080 hints.tags(note가 없으면 p1-1과 같음)
+    # PS: note가 있으면 hints 필드·규칙, D-080 hints.tags, ps-4: 소개는 발췌 있는 후보만·숫자·순위·순서 가정 금지
+    assert llm.PROMPT_VERSION == "ps-4"
 
 
 def test_note_rules_ask_to_reflect_note_in_intro_content_within_excerpt():

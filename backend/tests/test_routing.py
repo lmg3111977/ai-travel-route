@@ -310,3 +310,21 @@ def test_cost_table_makes_legs_over_cap_infinite():
     assert capped[("start", "a")] == ch[("start", "a")].cost
     assert capped[("start", "b")] == math.inf and ch[("start", "b")].minutes > 10
     assert routing.cost_table(ch) == routing.minutes_table(pts, [])
+
+
+# --- 극한 점검: 짧은 구간의 역 경유 역설 ---
+
+def test_station_pair_walking_more_than_direct_distance_is_not_used():
+    """장소 사이 직선 662m인데 역까지·역에서 걷는 직선 합이 830m면 역 경유를 쓰지 않는다(바로 걷는 쪽이 짧다)."""
+    sa, sb = station("sa", 0, lines=["X線"]), station("sb", 600, lines=["Y線"])
+    assert routing.via_stations(near((sa, 400)), near((sb, 430)), direct_m=662) is None
+    assert routing.via_stations(near((sa, 400)), near((sb, 430))) is not None  # 거리를 안 주면 예전 그대로
+    assert routing.via_stations(near((sa, 200)), near((sb, 200)), direct_m=662) is not None
+
+
+def test_less_walking_short_leg_over_cap_is_not_a_long_station_detour():
+    """걷기 적게: 662m(도보 11분 > 상한 10분) 구간이 역 도보 830m + 환승 26분이 아니라 옛 식 전철 추정 12분."""
+    sa, sb = station("sa", 0, lines=["X線"]), station("sb", 600, lines=["Y線"])
+    c = routing.leg_choice(662, near((sa, 400)), near((sb, 430)), *routing.walking(True))
+    assert c.mode == "transit_est" and c.minutes == routing.old_transit_minutes(662) == 12
+    assert routing.walk_minutes(662) > routing.LESS_WALK_CAP  # 도보 상한 불변식은 그대로(도보를 고르지 않음)
