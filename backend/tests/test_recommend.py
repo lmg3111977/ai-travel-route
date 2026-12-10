@@ -299,3 +299,18 @@ def test_must_visit_brand_keeps_only_the_must_branch():
     cands = recommend.select_candidates(_dup_pool(), req(), random.Random(2), preordered=True, must=must)
     assert cands[0].id == "pl_must_suki"
     assert sum(recommend.brand_key(r) == "스키야" for r in cands) == 1
+
+
+def test_generic_first_word_is_not_a_brand_and_prefix_is_not_a_chain():
+    """리뷰 반영: "카페 난바"·"카페 우메다"·"오사카 가이유칸"은 서로 다른 곳, "스키야키 …"·"마쓰야마치 …"는 체인 아님."""
+    rows = [_named(str(n), x) for n, x in enumerate(("오사카 가이유칸", "오사카 우메다", "카페 난바", "카페 우메다"))]
+    assert len({recommend.brand_key(r) for r in rows}) == 4 and len(recommend.dedupe_brands(rows)) == 4
+    assert not recommend.is_chain(_named("a", "스키야키 기타무라"))
+    assert not recommend.is_chain(_named("b", "마쓰야마치 카페"))
+    assert recommend.is_chain(_named("c", "스타벅스 커피 난바점"))
+
+
+@pytest.mark.parametrize("name,local", [("스타벅스커피 난바점", None), ("우메다 덮밥", "松屋難波店"),
+                                        ("난바 커피", "スターバックスコーヒー なんば店"), ("스키야난바점", None)])
+def test_chain_written_without_space_is_detected(name, local):
+    assert recommend.is_chain(_named("x", name, local=local))

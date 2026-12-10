@@ -228,24 +228,39 @@ def search_places(rows: Sequence[PlaceRow], q: str, limit: int) -> list[PlaceRow
 _BRANCH_TOKEN = re.compile(r"(?:점|店|지점|본관|별관)$")
 _PAREN = re.compile(r"[(（][^)）]*[)）]")
 _AREA_WORDS = {a.casefold() for names in note_parser.AREAS.values() for a in names}
-# [제안] 대중 전국 체인·패스트푸드(브랜드 키 앞부분 비교). 빼지 않고 후보 우선순위만 독립·로컬 가게 뒤로
+# 떼고 남은 한 낱말이 이런 일반어·지명이면 브랜드가 아니라 이름의 일부("카페 난바"·"오사카 가이유칸")라 이름 전체를 쓴다
+_GENERIC_WORDS = {"카페", "cafe", "오사카", "osaka", "맛집", "식당", "커피", "라멘", "스시", "이자카야", "베이커리", "레스토랑",
+                  "カフェ", "大阪", "ラーメン", "食堂", "寿司", "居酒屋"}
+# [제안] 대중 전국 체인·패스트푸드(이름 앞 낱말 비교). 빼지 않고 후보 우선순위만 독립·로컬 가게 뒤로
 CHAIN_BRANDS = tuple(norm_name(c) for c in (
     "스키야", "すき家", "마쓰야", "마츠야", "松屋", "요시노야", "吉野家", "나카우", "なか卯", "페퍼런치", "ペッパーランチ",
     "코코스", "ココス", "졸리파스타", "ジョリーパスタ", "하마스시", "はま寿司", "스타벅스", "スターバックス", "starbucks",
-    "프론토", "プロント", "토리키조쿠", "鳥貴族", "딘앤델루카", "dean&deluca"))
+    "프론토", "プロント", "토리키조쿠", "鳥貴族", "딘앤델루카", "dean&deluca", "스타벅스커피", "スターバックスコーヒー"))
+_CHAIN_SET = frozenset(CHAIN_BRANDS)
 
 
 def brand_key(row: PlaceRow) -> str:
     """같은 가게 여러 지점을 한 브랜드로 묶는 키(한글 이름 기준, 없으면 현지어 이름)."""
-    tokens = _PAREN.sub(" ", row.name_ko or row.name_local or "").split()
+    name = _PAREN.sub(" ", row.name_ko or row.name_local or "")
+    tokens = name.split()
     while len(tokens) > 1 and (_BRANCH_TOKEN.search(tokens[-1]) or tokens[-1].casefold() in _AREA_WORDS):
         tokens.pop()
+    if len(tokens) == 1 and (tokens[0].casefold() in _GENERIC_WORDS or tokens[0].casefold() in _AREA_WORDS):
+        tokens = name.split()
     return norm_name(" ".join(tokens)) or row.id
 
 
 def is_chain(row: PlaceRow) -> bool:
-    keys = (norm_name(row.name_ko), norm_name(row.name_local), brand_key(row))
-    return any(k.startswith(c) for k in keys if k for c in CHAIN_BRANDS)
+    """이름 앞 낱말(들)이 체인 이름과 같으면("스타벅스 커피 …"·"すき家 梅田店"). 낱말 중간은 보지 않는다("스키야키 …"는 아님)."""
+    for name in (row.name_ko, row.name_local):
+        tokens = _PAREN.sub(" ", name or "").split()
+        if any(norm_name(" ".join(tokens[:i])) in _CHAIN_SET for i in range(1, len(tokens) + 1)):
+            return True
+        # 붙여 쓴 지점 이름("松屋難波店"·"스키야난바점"): 첫 낱말이 체인 이름 + 지점 표기
+        first = norm_name(tokens[0]) if tokens else ""
+        if _BRANCH_TOKEN.search(first) and any(first.startswith(c) for c in CHAIN_BRANDS):
+            return True
+    return False
 
 
 def dedupe_brands(rows: Sequence[PlaceRow], must: Sequence[PlaceRow] = (), min_keep: int = 0) -> list[PlaceRow]:

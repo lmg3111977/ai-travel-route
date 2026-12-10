@@ -569,3 +569,27 @@ def test_arrival_starts_route():
                                   "체력이 약해요", "30분 이상 걸으면 지쳐요", "체력 부족한 편"])
 def test_colloquial_less_walking(note):
     assert note_parser.parse(note).less_walking_hint is True
+
+
+@pytest.mark.parametrize("note,field,code", [
+    ("우메다에서 출발해서 1일 패스로 다닐래", "start_hint", "umeda"), ("난바 숙소라 주유패스 쓸 예정", "lodging_hint", "namba"),
+    ("난바에서 출발 안 가본 곳 위주", "start_hint", "namba"), ("우메다 숙소, 1일 패스 쓸래요", "lodging_hint", "umeda")])
+def test_rail_pass_and_not_yet_visited_are_not_place_negation(note, field, code):
+    """리뷰 반영: 승차권 '패스'·"안 가본 곳"은 지명 제외가 아니다."""
+    assert getattr(note_parser.parse(note), field) == code
+
+
+def test_must_go_with_manhan_ending_is_kept():
+    assert note_parser.parse("도톤보리는 꼭 가야만한다").must_visit_names == ("도톤보리",)
+    assert note_parser.parse("오사카 처음이라 꼭 먹어볼만한 거").must_visit_names == ()
+
+
+@pytest.mark.parametrize("note,names", [("오사카에서 꼭 방문할만한 곳", ()), ("가이유칸은 꼭 먹을만한", ())])
+def test_must_visit_generic_manhan_forms(note, names):
+    assert note_parser.parse(note).must_visit_names == names
+
+
+@pytest.mark.parametrize("note,area", [("도톤보리는패스 신세카이 갈래", "shinsekai"), ("난바 안 가 본 곳 위주로", "namba"),
+                                       ("우메다 주유 패스 사서 다닐래", "umeda"), ("우메다 간사이 패스 있어요", "umeda")])
+def test_place_negation_spacing_and_ticket_names(note, area):
+    assert note_parser.parse(note).area_hint == area
