@@ -30,8 +30,9 @@
 월 가드: Pro 호출마다 seed/google_pro_usage.csv(날짜·도시·호출 수만, 날짜·도시당 한 줄)에 바로 더한다(강제 종료돼도 남는다).
   이번 달(태평양 시간) 누계 + 이번 실행이 4,800(월 무료 5,000의 안전 여유)을 넘으면 남은 만큼만 부르고,
   남은 게 0이면 구글을 부르지 않고 멈춘다. 달이 바뀌면 누계는 0부터. 메인 폴더에서만 돌리고, 끝나면 이 CSV를 커밋한다.
-오류: 한 행의 400·404는 그 행만 unresolved(others, 사유 error)·manual(gallery, 사유 error)로 적고 계속한다.
-  401·403·429·네트워크 오류(그 밖의 코드 포함)는 실행을 멈춘다.
+오류: 검색 한 행의 400은 그 행만 unresolved(others, 사유 error)·manual(gallery, 사유 error)로 적고 계속한다.
+  키 오류 400(API_KEY_INVALID 등)·연속 3번째 400·404·401·403·429·네트워크 오류(그 밖의 코드 포함)는 실행을 멈춘다.
+  행 오류는 다음 성공(또는 실행 끝)에서 적으므로, 연속 3번째로 멈추면 앞 두 행도 적지 않아 다음 실행에서 다시 찾는다.
 키: GOOGLE_MAPS_SERVER_KEY(환경변수 또는 backend/.env). 키는 헤더로만 보내고 출력하지 않는다.
 """
 import argparse
@@ -87,11 +88,19 @@ class PlacesError(RuntimeError):
         self.code, self.status = code, status
 
 
-ROW_ERROR_CODES = (400, 404)  # 그 행만의 문제(검색어·place_id) → 행만 기록하고 계속. 나머지는 실행을 멈춘다
+MAX_ROW_ERRORS = 3  # 행 오류가 이만큼 연속이면 행 문제가 아니라 요청 전체 문제(필드 마스크 등)로 보고 멈춘다
 
 
-def row_error(e: PlacesError) -> bool:
-    return e.code in ROW_ERROR_CODES
+def row_error(e: PlacesError, streak: int) -> bool:
+    """검색의 400(검색어 문제)만 그 행만의 오류. 키 오류(구글은 400 API_KEY_INVALID로 답함)·연속 오류·
+    그 밖의 코드(searchText 주소는 하나라 404도 요청 전체 문제)는 실행을 멈춘다. streak = 바로 앞까지 연속 오류 수."""
+    return e.code == 400 and "API key" not in e.status and "API_KEY" not in e.status and streak < MAX_ROW_ERRORS - 1
+
+
+def stop_held(labels):
+    """보류한 앞 행 오류를 적지 않고 멈출 때 알린다(같은 행들에서 매번 멈추면 손으로 고칠 수 있게)."""
+    if labels:
+        print(f"[resolve] 보류한 앞 행 오류 {len(labels)}건은 기록하지 않음(다음 실행에서 다시): {', '.join(labels)}")
 
 
 def urllib_transport(method, url, headers, body):
@@ -103,8 +112,10 @@ def urllib_transport(method, url, headers, body):
     except urllib.error.HTTPError as e:
         status = ""
         try:
-            err = json.load(e).get("error", {})
-            status = f"{err.get('status', '')} {err.get('message', '')[:200]}"  # 구글 메시지엔 키가 없다
+            err = json.load(e).get("error") or {}
+            reasons = " ".join(str(d.get("reason") or "") for d in err.get("details") or [] if isinstance(d, dict))
+            # 구글 메시지엔 키가 없다. reason(API_KEY_INVALID 등)은 row_error가 키 오류를 가르는 데 쓴다
+            status = f"{err.get('status') or ''} {str(err.get('message') or '')[:200]} {reasons}".strip()
         except (ValueError, AttributeError):
             pass
         raise PlacesError(e.code, status) from None
@@ -510,6 +521,21 @@ def save_gallery_place(cur, names, decision, city=CITY):
 
 def run_gallery(conn, client, names, todo, manual_path, stats, city=CITY):
     bbox = get_city(city).bbox
+    held = []  # 연속 행 오류: 다음 성공·끝에서 수동 확인으로 적는다. 연속 MAX번째로 멈추면 적지 않아 pending 그대로
+
+    def save(row, d):
+        if d["status"] == "manual":  # CSV를 먼저(쓰기 실패 시 DB는 pending으로 남아 다음에 다시)
+            upsert_manual(manual_path, manual_candidate(row, d))
+        with conn.transaction(), conn.cursor() as cur:
+            pid = save_gallery_place(cur, names.get(_key(row), {}), d, city) if d["status"] == "matched" else None
+            cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, d, pid))
+        stats[d["status"]] = stats.get(d["status"], 0) + 1
+
+    def flush():
+        for r in held:
+            save(r, {"status": "manual", "reason": "error", "google_place_id": None, "distance_m": None})
+        held.clear()
+
     for row in todo:
         our = names.get(_key(row), {})
         query = our.get("name_ja") or row["name"]
@@ -517,19 +543,18 @@ def run_gallery(conn, client, names, todo, manual_path, stats, city=CITY):
         bias = circle(row["lat"], row["lng"], BIAS_RADIUS_M) if row["lat"] is not None else bbox_rect(bbox)
         try:
             results = client.search(query, MASK_PRO, bias=bias, page_size=GALLERY_PAGE)
-            d = judge_gallery(pin, [our.get("name_ja"), our.get("name_en"), row["name"]], results)
         except PlacesError as e:
-            if not row_error(e):
+            if not row_error(e, len(held)):
+                stop_held([r["name_norm"] for r in held])
                 raise
-            print(f"[resolve] 이 행만 오류({e.code}) → 수동 확인으로: {row['name_norm']}")
-            results, d = [], {"status": "manual", "reason": "error", "google_place_id": None, "distance_m": None}
+            print(f"[resolve] 이 행만 오류({e}) → 기록 보류(다음 성공·끝에서 수동 확인으로): {row['name_norm']}")
+            held.append(row)
+            continue
+        d = judge_gallery(pin, [our.get("name_ja"), our.get("name_en"), row["name"]], results)
         del results  # displayName은 여기서 버린다
-        if d["status"] == "manual":  # CSV를 먼저(쓰기 실패 시 DB는 pending으로 남아 다음에 다시)
-            upsert_manual(manual_path, manual_candidate(row, d))
-        with conn.transaction(), conn.cursor() as cur:
-            pid = save_gallery_place(cur, our, d, city) if d["status"] == "matched" else None
-            cur.execute(UPDATE_MYMAPS_SQL, mymaps_update(row, d, pid))
-        stats[d["status"]] = stats.get(d["status"], 0) + 1
+        flush()
+        save(row, d)
+    flush()
 
 
 def apply_manual(conn, client, names, manual_path, city=CITY):
@@ -597,6 +622,14 @@ def run_others(conn, client, todo, stats, city=CITY, unresolved=None):
     """todo는 order_others 순서. 못 찾은 행은 unresolved CSV에 적어 다음 실행에서 건너뛴다(D-086)."""
     bbox = get_city(city).bbox
     unresolved = unresolved or unresolved_path(city)
+    held = []  # 연속 행 오류: 다음 성공·끝에서 error로 적는다. 연속 MAX번째로 멈추면 적지 않아 다음 실행에서 다시
+
+    def flush():
+        for pid in held:
+            record_unresolved(unresolved, pid, "error")
+            stats["error"] = stats.get("error", 0) + 1
+        held.clear()
+
     for place in todo:
         query, lang = search_query(place["name_ja"], place["name_en"])
         if not query:
@@ -615,10 +648,14 @@ def run_others(conn, client, todo, stats, city=CITY, unresolved=None):
                                         language=lang)
                 d = judge_other(ours, results, bbox)
         except PlacesError as e:
-            if not row_error(e):
+            if not row_error(e, len(held)):
+                stop_held(held)
                 raise
-            results, d = [], _miss("error", [])
+            print(f"[resolve] 이 행만 오류({e}) → 기록 보류(다음 성공·끝에서 error로): {place['id']} {query}")
+            held.append(place["id"])
+            continue
         del results  # displayName·위치는 판정에만 쓰고 버린다(D-025·D-038)
+        flush()
         gid = d["google_place_id"]
         if not gid:
             print(f"[resolve] 못 찾음({d['reason']}, 다음 실행에서 건너뜀): {place['id']} {query}")
@@ -640,6 +677,7 @@ def run_others(conn, client, todo, stats, city=CITY, unresolved=None):
         else:
             clear_unresolved(unresolved, place["id"])
         stats[kind] = stats.get(kind, 0) + 1
+    flush()
 
 
 # ---------- 수동 확인 CLI ----------
@@ -773,7 +811,9 @@ def main(argv=None):
             else:
                 run_others(conn, client, p["others"], stats, args.city)
         except PlacesError as e:
-            hint = "쿼터 소진 — 한국 17시 이후 같은 명령으로 이어서" if e.code == 429 else "키·API 설정·네트워크 확인"
+            hint = {429: "쿼터 소진 — 한국 17시 이후 같은 명령으로 이어서",
+                    400: "키나 요청 형식(필드 마스크 등) 확인",
+                    404: "검색 주소(SEARCH_URL) 확인"}.get(e.code, "키·API 설정·네트워크 확인")
             print(f"[resolve] 중단: {e} — 끝난 행은 저장됨. {hint}.")
             raise SystemExit(1)
         finally:

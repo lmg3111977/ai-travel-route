@@ -802,21 +802,66 @@ def test_main_records_each_call_even_if_killed(monkeypatch, tmp_path):
     assert rg.pro_used_today(tmp_path / "usage.csv", date(2026, 12, 11)) == 3
 
 
-def test_main_row_error_400_404_records_row_and_continues(monkeypatch, tmp_path, capsys):
+def test_main_row_error_400_records_row_and_continues(monkeypatch, tmp_path):
     hit = {"places": [gplace("G5", 34.6652, 135.5011, "喫茶ドレミ")]}
-    _, conn, _ = _run_main(monkeypatch, tmp_path, _cafes(3),
-                           [rg.PlacesError(400, "INVALID_ARGUMENT"), rg.PlacesError(404, "NOT_FOUND"), hit], [])
+    bad = rg.PlacesError(400, "INVALID_ARGUMENT Invalid textQuery")
+    _, conn, _ = _run_main(monkeypatch, tmp_path, _cafes(4), [bad, bad, hit, bad], [])
     rec = rg.load_unresolved(tmp_path / "google_unresolved.csv")
-    assert {k: v["reason"] for k, v in rec.items()} == {"pl_ov_0": "error", "pl_ov_1": "error"}
+    assert {k: v["reason"] for k, v in rec.items()} == {"pl_ov_0": "error", "pl_ov_1": "error", "pl_ov_3": "error"}
     assert [p["id"] for s, p in conn.sql if s == rg.SET_GID_SQL] == ["pl_ov_2"]  # 오류 뒤 행도 처리됨
-    assert rg.pro_used_today(tmp_path / "usage.csv", date(2026, 12, 11)) == 3
+    assert rg.pro_used_today(tmp_path / "usage.csv", date(2026, 12, 11)) == 4  # 성공 뒤 연속 수는 0부터
 
 
-@pytest.mark.parametrize("code", [0, 401, 403, 429])
+@pytest.mark.parametrize("code", [0, 401, 403, 404, 429])
 def test_main_stops_on_auth_quota_network_errors(monkeypatch, tmp_path, code):
     with pytest.raises(SystemExit):
         _run_main(monkeypatch, tmp_path, _cafes(3), [rg.PlacesError(code)], [])
     assert rg.load_unresolved(tmp_path / "google_unresolved.csv") == {}  # 그 행을 못 찾음으로 적지 않음
+
+
+@pytest.mark.parametrize("status", ["INVALID_ARGUMENT API key not valid. Please pass a valid API key.",
+                                    "INVALID_ARGUMENT Request rejected. API_KEY_EXPIRED"])
+def test_main_stops_on_api_key_400(monkeypatch, tmp_path, status):
+    # 구글은 틀린·만료 키에 400 INVALID_ARGUMENT(reason API_KEY_INVALID 등)로 답한다 → 첫 행에서 멈춤
+    with pytest.raises(SystemExit):
+        _run_main(monkeypatch, tmp_path, _cafes(3), [rg.PlacesError(400, status)], [])
+    assert rg.load_unresolved(tmp_path / "google_unresolved.csv") == {}
+
+
+def test_main_stops_on_consecutive_400_without_marking_rows(monkeypatch, tmp_path, capsys):
+    # 모든 행이 400이면(필드 마스크 등 요청 전체 문제) 3번째에서 멈추고, 앞 두 행도 적지 않아 다음 실행에서 다시 찾는다
+    bad = rg.PlacesError(400, "INVALID_ARGUMENT")
+    with pytest.raises(SystemExit):
+        _run_main(monkeypatch, tmp_path, _cafes(5), [bad] * 5, [])
+    assert rg.load_unresolved(tmp_path / "google_unresolved.csv") == {}
+    assert rg.pro_used_today(tmp_path / "usage.csv", date(2026, 12, 11)) == 3
+    out = capsys.readouterr().out  # 같은 행들에서 매번 멈추면 손으로 고치도록 id와 원인 안내를 보여 준다
+    assert "기록하지 않음(다음 실행에서 다시): pl_ov_0, pl_ov_1" in out and "요청 형식" in out
+
+
+def test_transport_puts_error_reason_in_status(monkeypatch):
+    import io
+    import urllib.error
+
+    body = json.dumps({"error": {"code": 400, "message": None, "status": "INVALID_ARGUMENT",
+                                 "details": [{"reason": "API_KEY_INVALID"}]}}).encode()
+
+    def fail(req, timeout):
+        raise urllib.error.HTTPError("u", 400, "Bad", {}, io.BytesIO(body))
+
+    monkeypatch.setattr(rg.urllib.request, "urlopen", fail)
+    with pytest.raises(rg.PlacesError) as ei:
+        rg.urllib_transport("POST", "https://x.invalid/", {}, "{}")
+    assert ei.value.status == "INVALID_ARGUMENT  API_KEY_INVALID" and not rg.row_error(ei.value, 0)
+
+
+def test_run_gallery_consecutive_400_stops_without_marking(tmp_path):
+    conn, stats, manual = FakeConn(), {}, tmp_path / "m.csv"
+    rows = [dict(ROW, name_norm=f"n{i}") for i in range(3)]
+    t = FakeTransport([rg.PlacesError(400, "INVALID_ARGUMENT")] * 3)
+    with pytest.raises(rg.PlacesError):
+        rg.run_gallery(conn, rg.PlacesClient("K", transport=t), {rg._key(r): OUR for r in rows}, rows, manual, stats)
+    assert stats == {} and rg.load_manual(manual) == [] and conn.sql == []  # 핀·pending 그대로
 
 
 def test_run_gallery_row_error_goes_to_manual(tmp_path):
