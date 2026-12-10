@@ -443,6 +443,31 @@ def test_osaka_tokyo_city_values_unchanged_after_moving_to_json():
     assert list(COMMON.CITIES)[:2] == ["osaka", "tokyo"] and COMMON.CITY == "osaka"
 
 
+def test_nationwide_start_points_have_korean_names():
+    """D-085: 46곳의 모든 출발 지점에 한국어 이름(지명 사전 [0])이 있고 osaka·tokyo 사전은 그대로."""
+    assert set(note_parser.NATIONWIDE_AREAS) == set(NEW_CITIES)
+    for code, c in NEW_CITIES.items():
+        areas = note_parser.areas_for(code)
+        assert set(c.start_points) == set(areas), code  # 출발 지점마다 이름 사전이 있고 그 밖 지명은 없다
+        for sp in c.start_points:
+            name = areas[sp][0]
+            assert re.fullmatch(r"[가-힣 ]+", name), (code, name)  # 한글만(역·터미널 포함)
+            assert note_parser.ALL_AREA_NAME_KO[sp] == name
+            assert all(a.casefold() == a or not a.isascii() for a in areas[sp]), (code, sp)  # 영문 별칭은 소문자(비교용)
+    assert set(note_parser.CITY_AREAS) == {"osaka", "tokyo", *NEW_CITIES}
+    assert note_parser.CITY_AREAS["osaka"] is note_parser.AREAS and note_parser.CITY_AREAS["tokyo"] is note_parser.TOKYO_AREAS
+    assert note_parser.ALL_AREA_NAME_KO["namba"] == "난바" and note_parser.ALL_AREA_NAME_KO["tokyo"] == "도쿄역"
+    # 이름이 응답의 출발점에 실린다
+    info = CityInfo("fukuoka", "후쿠오카", NEW_CITIES["fukuoka"].bbox, NEW_CITIES["fukuoka"].start_points)
+    assert recommend.start_point("hakata", info).name_ko == "하카타역"
+
+
+def test_nationwide_note_reads_station_name_as_start():
+    h = note_parser.parse("하카타역에서 출발", "fukuoka")
+    assert h.start_hint == "hakata"
+    assert note_parser.parse("후쿠오카 여행", "fukuoka").start_hint is None  # 도시 이름만으로는 지명 단서 아님
+
+
 def test_nationwide_cities_are_consistent():
     assert len(NEW_CITIES) == 46  # 묶음 49 − 오사카·도쿄 − 보류 미야코지마(대표 지점 없음). 보류 도시를 더하면 이 수도 고친다
     start_codes = [s for c in COMMON.CITIES.values() for s in c.start_points]
@@ -454,7 +479,7 @@ def test_nationwide_cities_are_consistent():
         b = c.bbox
         assert 24 < b["min_lat"] < b["max_lat"] < 46 and 122 < b["min_lng"] < b["max_lng"] < 146, code  # 일본 안
         assert b["max_lat"] - b["min_lat"] <= 0.2 and b["max_lng"] - b["min_lng"] <= 0.3, code  # 시가지(±10km 안팎)
-        assert c.start_points and set(c.start_points).isdisjoint(area_codes), code
+        assert c.start_points and set(c.start_points).isdisjoint(area_codes - set(note_parser.areas_for(code))), code
         for p in c.start_points.values():
             assert COMMON.in_bbox(p["lat"], p["lng"], b), code
     # 도시 bbox끼리 겹치지 않는다(경계 포함): 장소·역 id가 도시 공통이고 upsert가 city를 바꾸지 않아 겹친 곳은 먼저 적재한 도시가 가짐
@@ -490,11 +515,11 @@ def test_every_new_city_dry_runs_start_offline(code, monkeypatch, capsys):
     assert load("resolve_google_ids").parse_args(["--city", code, "--phase", "others"]).city == code
 
 
-def test_new_city_note_reads_without_area_dictionary():
-    """지명 사전이 없는 새 도시(켜기 전 단계): 지명 단서 없이 읽고, 출발점은 도시 출발 지점 하나."""
+def test_new_city_note_reads_only_its_start_point_name():
+    """새 도시(켜기 전 단계)의 지명 사전은 출발 지점 이름 하나뿐: 그 밖 지명(텐진)은 단서 없음, 출발점은 도시 출발 지점 하나."""
     h = note_parser.parse("하카타역 근처에서 출발, 숙소는 텐진", city="fukuoka")
-    assert (h.area_hint, h.start_hint, h.lodging_hint, h.areas) == (None, None, None, ())
+    assert (h.area_hint, h.start_hint, h.lodging_hint, h.areas) == ("hakata", None, None, ("hakata",))
     c = NEW_CITIES["fukuoka"]
     info = CityInfo("fukuoka", c.name_ko, c.bbox, c.start_points)
     assert recommend.start_codes(info) == ["hakata"]
-    assert llm.hint_start(("fukuoka",)) == [llm.NO_START]
+    assert llm.hint_start(("fukuoka",)) == ["hakata", llm.NO_START]

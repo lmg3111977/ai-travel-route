@@ -101,8 +101,60 @@ TOKYO_AREA_COORDS: dict[str, tuple[float, float]] = {  # 대표 역·광장(공�
     "nihonbashi": (35.6820, 139.7740),     # 니혼바시역
     "kichijoji": (35.7033, 139.5797),      # 기치조지역
 }
-# 도시 코드 → 지명 사전·대표 좌표. 사전이 없는 도시는 빈 사전(지명 단서 없음 → 도시 출발 지점만)
-CITY_AREAS: dict[str, dict[str, tuple[str, ...]]] = {"osaka": AREAS, "tokyo": TOKYO_AREAS}
+# D-085 일본 전국 거점 46곳(seed/cities.json): 도시당 출발 지점 1곳(대표역 등)의 이름 사전. 이름 [0] = 화면·응답에 보이는 한국어 이름
+# (국립국어원 일본어 표기법, 설계/참고자료/딥리서치/reports/일본 전국 지역 묶음.md 표의 대표역 표기). 도시 이름과 같은 역은 "도쿄역"처럼
+# "역"을 붙이고 별칭에도 도시 이름 낱말을 넣지 않는다("삿포로 여행"이 삿포로역 지명 단서가 되지 않게). 좌표는 city.start_points가 정본
+NATIONWIDE_AREAS: dict[str, dict[str, tuple[str, ...]]] = {
+    "sapporo": {"sapporo": ("삿포로역", "札幌駅", "sapporo station")},
+    "hakodate": {"hakodate": ("하코다테역", "函館駅", "hakodate station")},
+    "asahikawa": {"asahikawa": ("아사히카와역", "旭川駅", "asahikawa station")},
+    "kushiro": {"kushiro": ("구시로역", "釧路駅", "kushiro station")},
+    "obihiro": {"obihiro": ("오비히로역", "帯広駅", "obihiro station")},
+    "abashiri": {"abashiri": ("아바시리역", "網走駅", "abashiri station")},
+    "sendai": {"sendai": ("센다이역", "仙台駅", "sendai station")},
+    "yamagata": {"yamagata": ("야마가타역", "山形駅", "yamagata station")},
+    "aomori": {"aomori": ("아오모리역", "青森駅", "aomori station")},
+    "morioka": {"morioka": ("모리오카역", "盛岡駅", "morioka station")},
+    "akita": {"akita": ("아키타역", "秋田駅", "akita station")},
+    "aizuwakamatsu": {"aizuwakamatsu": ("아이즈와카마쓰역", "会津若松駅", "aizuwakamatsu station")},
+    "yokohama": {"yokohama": ("요코하마역", "横浜駅", "yokohama station")},
+    "hakone": {"hakone_yumoto": ("하코네유모토역", "하코네유모토", "箱根湯本", "hakone-yumoto", "hakone yumoto")},
+    "kawaguchiko": {"kawaguchiko": ("가와구치코역", "가와구치코", "河口湖", "kawaguchiko")},
+    "nikko": {"tobu_nikko": ("도부닛코역", "도부닛코", "東武日光", "tobu-nikko", "tobu nikko")},
+    "mito": {"mito": ("미토역", "水戸駅", "mito station")},
+    "takasaki": {"takasaki": ("다카사키역", "高崎駅", "takasaki station")},
+    "kusatsu": {"kusatsu_onsen": ("구사쓰온천 버스터미널", "구사쓰온천", "구사쓰 온천", "草津温泉", "kusatsu onsen")},
+    "nagoya": {"nagoya": ("나고야역", "名古屋駅", "nagoya station")},
+    "kanazawa": {"kanazawa": ("가나자와역", "金沢駅", "kanazawa station")},
+    "toyama": {"toyama": ("도야마역", "富山駅", "toyama station")},
+    "fukui": {"fukui": ("후쿠이역", "福井駅", "fukui station")},
+    "nagano": {"nagano": ("나가노역", "長野駅", "nagano station")},
+    "matsumoto": {"matsumoto": ("마쓰모토역", "松本駅", "matsumoto station")},
+    "takayama": {"takayama": ("다카야마역", "高山駅", "takayama station")},
+    "shizuoka": {"shizuoka": ("시즈오카역", "静岡駅", "shizuoka station")},
+    "niigata": {"niigata": ("니가타역", "新潟駅", "niigata station")},
+    "kyoto": {"kyoto": ("교토역", "京都駅", "kyoto station")},
+    "hiroshima": {"hiroshima": ("히로시마역", "広島駅", "hiroshima station")},
+    "okayama": {"okayama": ("오카야마역", "岡山駅", "okayama station")},
+    "takamatsu": {"takamatsu": ("다카마쓰역", "高松駅", "takamatsu station")},
+    "matsuyama": {"matsuyama": ("마쓰야마역", "松山駅", "matsuyama station")},
+    "matsue": {"matsue": ("마쓰에역", "松江駅", "matsue station")},
+    "tottori": {"tottori": ("돗토리역", "鳥取駅", "tottori station")},
+    "kochi": {"kochi": ("고치역", "高知駅", "kochi station")},
+    "fukuoka": {"hakata": ("하카타역", "하카타", "博多駅", "hakata")},
+    "kitakyushu": {"kokura": ("고쿠라역", "고쿠라", "小倉駅", "kokura")},
+    "beppu": {"beppu": ("벳푸역", "別府駅", "beppu station")},
+    "kumamoto": {"kumamoto": ("구마모토역", "熊本駅", "kumamoto station")},
+    "nagasaki": {"nagasaki": ("나가사키역", "長崎駅", "nagasaki station")},
+    "kagoshima": {"kagoshima_chuo": ("가고시마주오역", "가고시마주오", "鹿児島中央", "kagoshima-chuo", "kagoshima chuo")},
+    "miyazaki": {"miyazaki": ("미야자키역", "宮崎駅", "miyazaki station")},
+    "naha": {"asahibashi": ("아사히바시역", "아사히바시", "旭橋", "asahibashi")},
+    "nago": {"nago": ("나고 버스터미널", "名護バスターミナル", "nago bus terminal")},
+    "ishigaki": {"ishigaki_port": ("이시가키항 리토 터미널", "이시가키항", "石垣港", "離島ターミナル", "ishigaki port")},
+}
+# 도시 코드 → 지명 사전·대표 좌표. 사전이 없는 도시는 빈 사전(지명 단서 없음 → 도시 출발 지점만). 좌표 사전은 오사카·도쿄만
+# (전국 거점은 출발 지점이 하나라 city.start_points 좌표를 쓴다)
+CITY_AREAS: dict[str, dict[str, tuple[str, ...]]] = {"osaka": AREAS, "tokyo": TOKYO_AREAS, **NATIONWIDE_AREAS}
 CITY_AREA_COORDS: dict[str, dict[str, tuple[float, float]]] = {"osaka": AREA_COORDS, "tokyo": TOKYO_AREA_COORDS}
 # 모든 도시의 코드 → 한국어 이름(코드는 도시 사이에 겹치지 않음)
 ALL_AREA_NAME_KO = {code: names[0] for areas in CITY_AREAS.values() for code, names in areas.items()}
