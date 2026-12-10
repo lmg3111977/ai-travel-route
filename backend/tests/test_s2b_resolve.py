@@ -94,16 +94,6 @@ def test_gallery_search_uses_pro_mask_and_pin_bias():
     assert client.calls == {"search_pro": 1}
 
 
-def test_ids_only_search_requests_only_id_field():
-    t = FakeTransport([{"places": [{"id": "G1"}]}])
-    client = rg.PlacesClient("KEY", transport=t)
-    out = client.search("Cafe X", rg.MASK_IDS, restriction=rg.rect_around(34.66, 135.50, 150))
-    assert t.requests[0]["headers"]["X-Goog-FieldMask"] == "places.id"
-    assert "locationRestriction" in t.requests[0]["body"]
-    assert out == [{"id": "G1"}]
-    assert client.calls == {"search_ids": 1}
-
-
 def test_get_location_uses_details_essentials_mask():
     t = FakeTransport([{"id": "G1", "location": {"latitude": 34.1, "longitude": 135.1}}])
     client = rg.PlacesClient("KEY", transport=t)
@@ -240,31 +230,90 @@ def test_other_without_geom_needs_name_and_bbox():
     assert rg.judge_other(our, wrong)["google_place_id"] is None
 
 
-def test_rect_around_contains_point():
-    r = rg.rect_around(34.66, 135.50, 150)["rectangle"]
-    assert r["low"]["latitude"] < 34.66 < r["high"]["latitude"]
-    assert r["low"]["longitude"] < 135.50 < r["high"]["longitude"]
-    assert (r["high"]["latitude"] - 34.66) * 111_000 == pytest.approx(150, rel=0.05)
+def test_other_without_geom_rejects_same_name_chain_branches():
+    our = ["スターバックス コーヒー", None]
+    two = [gplace("G1", 34.6650, 135.5060, "スターバックス コーヒー"),
+           gplace("G2", 34.7000, 135.4950, "スターバックス コーヒー")]
+    d = rg.judge_other(our, two)
+    assert d["google_place_id"] is None and d["reason"] == "ambiguous"
+    # 이름이 뚜렷이 덜 맞는 두 번째(점수 차 > AMBIGUOUS_GAP)는 애매로 보지 않는다
+    castle = [gplace("G1", 34.6873, 135.5262, "大阪城"), gplace("G2", 34.6860, 135.5300, "大阪城公園")]
+    assert rg.judge_other(["大阪城", "Osaka Castle"], castle)["google_place_id"] == "G1"
+
+
+# ---------- 위치 있는 장소(D-086: Pro로 이름·거리 확인) ----------
+
+GEOM = (34.6650, 135.5010)
+
+
+def test_geom_place_rejects_other_name_shop_within_150m():
+    res = [gplace("G1", 34.6655, 135.5012, "肉の匠 なにわ")]  # 약 58m, 다른 가게
+    d = rg.judge_geom(GEOM, ["喫茶ドレミ", "Kissa Doremi"], res)
+    assert d["google_place_id"] is None and d["reason"] == "name"
+    assert d["candidate_place_id"] == "G1"
+
+
+def test_geom_place_accepts_matching_name_within_distance():
+    res = [gplace("G9", 34.6656, 135.5012, "肉の匠 なにわ"), gplace("G2", 34.6660, 135.5015, "喫茶ドレミ")]
+    d = rg.judge_geom(GEOM, ["喫茶ドレミ", "Kissa Doremi"], res)  # 1등이 아니어도 이름·거리 맞는 후보
+    assert d["google_place_id"] == "G2" and d["reason"] == "ok"
+    assert "喫茶ドレミ" not in json.dumps(d, ensure_ascii=False)  # displayName 안 담음
+
+
+def test_geom_place_rejects_matching_name_too_far():
+    res = [gplace("G2", 34.6700, 135.5010, "喫茶ドレミ")]  # 약 556m
+    d = rg.judge_geom(GEOM, ["喫茶ドレミ"], res)
+    assert d["google_place_id"] is None and d["reason"] == "far"
+
+
+def test_geom_place_rejects_two_same_name_branches_nearby():
+    res = [gplace("G1", 34.6652, 135.5010, "喫茶ドレミ"), gplace("G2", 34.6648, 135.5011, "喫茶ドレミ")]
+    d = rg.judge_geom(GEOM, ["喫茶ドレミ"], res)
+    assert d["google_place_id"] is None and d["reason"] == "ambiguous"
+
+
+# ---------- 검색어 ----------
+
+def test_search_query_strips_romaji_tail():
+    assert rg.search_query("松本城 Matsumoto-jō", None) == ("松本城", "ja")
+    assert rg.search_query("富山城, Toyama-jō", "Toyama Castle") == ("富山城", "ja")
+    assert rg.search_query("珈琲館 KOBE", None) == ("珈琲館 KOBE", "ja")  # 이름 일부인 영문은 둔다
+    assert rg.search_query("黒門市場", "Kuromon Market") == ("黒門市場", "ja")
+
+
+def test_search_query_english_name_uses_english_language():
+    assert rg.search_query(None, "Kuromon Market") == ("Kuromon Market", "en")
+    assert rg.search_query("", "黒門市場") == ("黒門市場", "ja")
+    assert rg.search_query(None, None) == (None, None)
+
+
+# ---------- 처리 순서 ----------
+
+def test_order_others_wikivoyage_sights_first_nogeom_first():
+    def pl(i, origin, theme, lat):
+        return {"id": i, "origin": origin, "theme": theme, "lat": lat, "lng": lat}
+    places = [pl("pl_ov_a", "overture", "food", None), pl("pl_wv_f", "wikivoyage", "food", 34.6),
+              pl("pl_wv_s2", "wikivoyage", "sight", 34.6), pl("pl_wv_c", "wikivoyage", "cafe", None),
+              pl("pl_wv_s1", "wikivoyage", "sight", None), pl("pl_ov_b", "overture", "cafe", 34.6)]
+    assert [p["id"] for p in rg.order_others(places)] == [
+        "pl_wv_s1", "pl_wv_s2", "pl_wv_c", "pl_wv_f", "pl_ov_a", "pl_ov_b"]
 
 
 # ---------- 쿼터 나눔 ----------
 
-def test_plan_respects_limit_gallery_first():
+def test_plan_respects_limit_and_counts_pro_calls():
     gallery = [{"k": i} for i in range(48)]
-    nogeom = [{"k": i} for i in range(21)]
-    geom = [{"k": i} for i in range(80)]
-    p = rg.plan(gallery, nogeom, geom, phase="gallery", limit=140)
-    assert len(p["gallery"]) == 48 and p["nogeom"] == [] and p["geom"] == []
-    assert p["calls"] == {"search_pro": 48, "search_ids": 0}
-    p = rg.plan([], nogeom, geom, phase="others", limit=60)
-    assert len(p["nogeom"]) == 21 and len(p["geom"]) == 39  # Pro(위치 필요) 먼저
-    assert p["calls"] == {"search_pro": 21, "search_ids": 39}
-    assert p["left"] == 41
+    others = [{"k": i, "lat": None if i < 21 else 34.6} for i in range(101)]
+    p = rg.plan(gallery, others, phase="gallery", limit=140)
+    assert len(p["gallery"]) == 48 and p["others"] == []
+    assert p["calls"] == {"search_pro": 48}
+    p = rg.plan([], others, phase="others", limit=60)
+    assert p["others"] == others[:60] and p["calls"] == {"search_pro": 60} and p["left"] == 41
 
 
 def test_plan_limit_cannot_exceed_daily_quota():
     with pytest.raises(ValueError):
-        rg.plan([], [], [], phase="others", limit=151)
+        rg.plan([], [], phase="others", limit=151)
 
 
 def test_network_error_becomes_places_error(monkeypatch):
@@ -351,15 +400,52 @@ def test_run_gallery_writes_place_cache_and_nulls_pins(tmp_path):
     assert [r["name_norm"] for r in rg.load_manual(manual)] == ["먼곳"]
 
 
-def test_run_others_ids_only_sets_id_without_cache():
-    place = {"id": "pl_ov_1", "name_ja": "喫茶X", "name_en": None, "lat": 34.66, "lng": 135.50}
-    conn, stats = FakeConn(), {}
-    t = FakeTransport([{"places": [{"id": "G5"}]}])
-    rg.run_others(conn, rg.PlacesClient("K", transport=t), [], [place], stats)
-    assert stats == {"ids_only": 1}
+def test_run_others_geom_uses_pro_with_bias_and_saves_only_id(tmp_path):
+    place = {"id": "pl_ov_1", "name_ja": "喫茶ドレミ", "name_en": None, "lat": GEOM[0], "lng": GEOM[1]}
+    conn, stats, unres = FakeConn(), {}, tmp_path / "u.csv"
+    t = FakeTransport([{"places": [gplace("G5", 34.6652, 135.5011, "喫茶ドレミ")]}])
+    client = rg.PlacesClient("K", transport=t)
+    rg.run_others(conn, client, [place], stats, unresolved=unres)
+    req = t.requests[0]
+    assert req["headers"]["X-Goog-FieldMask"] == rg.MASK_PRO
+    assert req["body"]["locationBias"] == rg.circle(GEOM[0], GEOM[1], rg.BIAS_RADIUS_M)
+    assert "locationRestriction" not in req["body"] and req["body"]["languageCode"] == "ja"
+    assert stats == {"saved_id": 1} and client.calls == {"search_pro": 1}
     (params,) = [p for s, p in conn.sql if s == rg.SET_GID_SQL]
     assert params == {"gid": "G5", "cache": False, "id": "pl_ov_1"}
-    assert rg.UPSERT_CACHE_SQL not in [s for s, _ in conn.sql]
+    assert rg.UPSERT_CACHE_SQL not in [s for s, _ in conn.sql]  # 자기 좌표가 있어 구글 위치는 버림
+    assert not any("34.6652" in json.dumps(p) for _, p in conn.sql if p)
+
+
+def test_run_others_wrong_shop_not_saved_and_skipped_next_run(tmp_path):
+    place = {"id": "pl_ov_2", "name_ja": "喫茶ドレミ", "name_en": None, "lat": GEOM[0], "lng": GEOM[1],
+             "origin": "overture", "theme": "cafe"}
+    conn, stats, unres = FakeConn(), {}, tmp_path / "u.csv"
+    t = FakeTransport([{"places": [gplace("G1", 34.6655, 135.5012, "肉の匠 なにわ")]}])
+    rg.run_others(conn, rg.PlacesClient("K", transport=t), [place], stats, unresolved=unres)
+    assert stats == {"name": 1} and conn.sql == []  # DB에 아무것도 안 씀
+    rec = rg.load_unresolved(unres)
+    assert rec["pl_ov_2"]["reason"] == "name" and rec["pl_ov_2"]["candidate_place_id"] == "G1"
+    assert "肉の匠" not in unres.read_text(encoding="utf-8")  # displayName은 파일에도 없음
+    todo, skipped = rg.select_others([place], rec)
+    assert todo == [] and skipped == 1                 # 다음 실행: 다시 검색 안 함
+    todo, skipped = rg.select_others([place], rec, retry=True)
+    assert todo == [place] and skipped == 0           # --retry-unresolved
+    # 다시 시도해 찾으면 기록에서 지운다
+    t2 = FakeTransport([{"places": [gplace("G2", 34.6652, 135.5011, "喫茶ドレミ")]}])
+    rg.run_others(FakeConn(), rg.PlacesClient("K", transport=t2), [place], {}, unresolved=unres)
+    assert rg.load_unresolved(unres) == {}
+
+
+def test_run_others_conflict_is_recorded(tmp_path, monkeypatch):
+    place = {"id": "pl_ov_3", "name_ja": "喫茶ドレミ", "name_en": None, "lat": GEOM[0], "lng": GEOM[1]}
+    monkeypatch.setattr(rg, "handle_same_google_place", lambda cur, p, h: "conflict")
+    conn, stats, unres = FakeConn(holders={"G5": "pl_wv_9"}), {}, tmp_path / "u.csv"
+    t = FakeTransport([{"places": [gplace("G5", 34.6652, 135.5011, "喫茶ドレミ")]}])
+    rg.run_others(conn, rg.PlacesClient("K", transport=t), [place], stats, unresolved=unres)
+    assert stats == {"conflict": 1}
+    assert rg.load_unresolved(unres)["pl_ov_3"]["reason"] == "conflict"
+    assert rg.SET_GID_SQL not in [s for s, _ in conn.sql]
 
 
 # ---------- 다도시(--city) ----------
@@ -401,13 +487,16 @@ def test_judge_other_uses_city_bbox():
     assert rg.judge_other(our, sensoji, TOKYO)["google_place_id"] == "G1"
 
 
-def test_run_others_tokyo_restricts_search_to_tokyo_bbox():
+def test_run_others_tokyo_restricts_search_to_tokyo_bbox(tmp_path):
     place = {"id": "pl_wv_1", "name_ja": "浅草寺", "name_en": None, "lat": None, "lng": None}
     conn, stats = FakeConn(), {}
     t = FakeTransport([{"places": [gplace("G1", 35.7148, 139.7967, "浅草寺")]}])
-    rg.run_others(conn, rg.PlacesClient("K", transport=t), [place], [], stats, "tokyo")
+    rg.run_others(conn, rg.PlacesClient("K", transport=t), [place], stats, "tokyo", tmp_path / "u.csv")
     assert stats == {"cached": 1}
     assert t.requests[0]["body"]["locationRestriction"] == rg.bbox_rect(TOKYO)
+    (params,) = [p for s, p in conn.sql if s == rg.SET_GID_SQL]
+    assert params["cache"] is True and rg.UPSERT_CACHE_SQL in [s for s, _ in conn.sql]
+    assert rg.unresolved_path("tokyo") == BACKEND / "seed" / "tokyo_google_unresolved.csv"
 
 
 def test_run_gallery_tokyo_without_pin_biases_to_tokyo_and_sets_city(tmp_path):
@@ -515,3 +604,51 @@ def test_main_gallery_dry_run_plans_only_this_citys_names(monkeypatch, tmp_path,
     assert seen[rg.GALLERY_SQL] == rg.get_city("tokyo").bbox
     assert "갤러리=2" in out  # listed + expired
     assert "pending 핀 1건은 검색하지 않음" in out and "pending 핀 1건 건너뜀" in out
+
+
+def test_main_others_dry_run_shows_pro_calls_and_skips_recorded(monkeypatch, tmp_path, capsys):
+    import app.db
+
+    others = [{"id": f"pl_ov_{i}", "name_ja": "喫茶", "name_en": None, "origin": "overture", "theme": "cafe",
+               "lat": None if i < 2 else 34.6, "lng": None if i < 2 else 135.5} for i in range(5)]
+    rg.record_unresolved(tmp_path / "google_unresolved.csv", "pl_ov_4", "no_result")
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def execute(self, sql, params=None):
+            self.rows = others if sql == rg.OTHERS_SQL else []
+            return self
+
+        def fetchall(self):
+            return self.rows
+
+        def __iter__(self):
+            return iter(self.rows)
+
+    class Conn:
+        row_factory = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def cursor(self):
+            return Cur()
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(app.db, "connect", lambda: Conn())
+    monkeypatch.setattr(type(rg.get_city("osaka")), "seed_path", lambda self, name: tmp_path / name)
+    monkeypatch.setattr(rg, "PlacesClient", lambda *a, **k: pytest.fail("dry-run에서 구글을 부르면 안 됨"))
+    rg.main(["--phase", "others", "--dry-run", "--limit", "3"])
+    out = capsys.readouterr().out
+    assert "예상 호출: Text Search Pro 3" in out
+    assert "못찾음_기록_건너뜀=1" in out and "다음으로_미룸=1" in out
