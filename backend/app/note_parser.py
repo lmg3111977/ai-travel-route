@@ -102,7 +102,7 @@ _WALK_POS = re.compile(
     _WALK_NOUN + _ADV + r"(?:좋아|좋음|괜찮|즐기|자신)"
     r"|(?:많이|오래)\s?걸어도\s?(?:괜찮|돼|되|좋|상관)|산책\s?(?:을\s?)?(?:좋아|좋음)|뚜벅이")
 _WALK_NEG = re.compile(
-    _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로|적게|조금만)"
+    _WALK_NOUN + _ADV + r"(?:싫|힘들|귀찮|부담|어렵|별로|(?:적게|조금만)(?!\s?더))"
     r"|(?:덜|적게|조금만|최소한(?:으로)?|많이\s?안|많이\s?못|오래\s?못|오래\s?안)\s?(?:걷|걸)"
     r"|걷기(?:는|를)?\s?(?:적게|최소|조금)|걷지\s?않|도보\s?(?:최소|적게)"
     r"|(?:무릎|(?:(?<![가-힣])|(?<=[왼른양손두]))(?:다리|발(?:목|바닥)?|허리))(?:가|이|도)?\s?(?:아프|아파|아픈|안\s?좋|불편)"
@@ -309,7 +309,7 @@ def _must_found(note: str, places: PlaceNames | None) -> list[tuple[str, str | N
     found = []
     for pat in (_MUST_BEFORE, _MUST_REQUIRED):
         for m in pat.finditer(note):
-            *head, last = _LIST_SEP.split(m.group(1).strip(",.!?~·"))
+            *head, last = _split_list(m.group(1).strip(",.!?~·"), places)
             prefix = _MUST_SEG_END.split(note[:m.start(1)])[-1] + "".join(f" {h} ," for h in head)
             words = re.sub(r"\s*[,，、·/]\s*", " , ", prefix).split()
             if places is None:
@@ -317,19 +317,16 @@ def _must_found(note: str, places: PlaceNames | None) -> list[tuple[str, str | N
                 continue
             name = _exact_run(words, last, places)
             phrase = name or _name_phrase(words, last, places)
-            earlier = []
-            # 앞에 이어진 사전 이름은 사이 낱말(최대 3, 사전에 없는 표시 앞 이름의 일부일 수 있음)을 건너뛰고도 찾는다
-            # ("오사카성이랑 구로몬 시장은 꼭" → 오사카성, '시장'은 일반어). 건너뛴 낱말은 이름으로 쓰지 않는다
-            for k in range(min(MUST_PHRASE_WORDS - 1, len(words)) + 1):
-                if k and (name or words[-k] in _LIST_WORDS):
-                    break
-                if earlier := _earlier_names(words[:len(words) - k], places):
-                    break
-            found += [(m.start(1), 0, n, n) for n in earlier]
+            # 앞 이름은 표시 앞 이름에 바로 이어질 때만("오사카성이랑 구로몬 시장은 꼭"은 '구로몬'에서 끊겨 오사카성도 아님 —
+            # 사이 낱말을 건너뛰면 "오사카성이랑 비슷한 곳은 꼭"이 오사카성이 된다)
+            found += [(m.start(1), 0, n, n) for n in _earlier_names(words, places)]
             found.append((m.start(1), 1, name or last, phrase))
-    found += [(m.start(1), 1, n, n if places and places.part(n) else None)
-              for m in _MUST_AFTER.finditer(note) for n in [m.group(1).strip(",.!?~·")]
-              if not note.startswith(("이랑", "랑", "하고"), m.end(1))]  # "꼭 남편이랑 가" = 함께 가는 사람
+    for m in _MUST_AFTER.finditer(note):
+        if note.startswith(("이랑", "랑", "하고"), m.end(1)):  # "꼭 남편이랑 가" = 함께 가는 사람
+            continue
+        *head, last = _split_list(m.group(1).strip(",.!?~·"), places)  # "꼭 오사카성,도톤보리 가"
+        found += [(m.start(1), 0, h, h) for h in head if places and places.exact(h)]
+        found.append((m.start(1), 1, last, last if places and places.part(last) else None))
     return [(n, ph) for _, _, n, ph in sorted(found, key=lambda f: f[:2])
             if len(n) >= 2 and n not in _MUST_STOP and not _MUST_BAD_END.search(n)]
 
@@ -341,6 +338,11 @@ def _must_kept(note: str | None, places: PlaceNames | None) -> dict[str, str | N
         if name not in kept and len(kept) < MUST_MAX:
             kept[name] = phrase
     return kept
+
+
+def _split_list(token: str, places: PlaceNames | None) -> list[str]:
+    """띄어쓰기 없는 목록("오사카성,도톤보리")을 나눈다. 통째로 사전 이름이면("신사이바시·아메리카무라") 나누지 않는다."""
+    return [token] if places and places.exact(token) else _LIST_SEP.split(token)
 
 
 def must_phrases(note: str | None, places: PlaceNames) -> list[str]:
