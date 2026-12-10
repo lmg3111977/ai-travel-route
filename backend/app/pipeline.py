@@ -582,7 +582,7 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
     그 장소(recommend.match_custom), 아니면 메모리 전용 행 pl_custom_N(st.custom_city, rec_log에서 뺀다). 우리 장소로 못 찾은
     문장 이름이 지도에서 고른 곳의 이름과 같으면(정규화) 따로 찾지 않는다(못 찾음·임베딩 없음)."""
     # 문장의 이름은 도시 전체 장소 사전으로 다시 읽는다(이어진 이름·소개 옮겨 적기 예외는 사전에 맞을 때만, note_parser)
-    places = note_parser.PlaceNames((x for r in rows for x in (r.name_ko, r.name_local)), recommend.norm_name)
+    places = recommend.place_names(rows)
     names = note_parser.must_visit(req.note, places)
     st.kw_hints = dataclasses.replace(st.kw_hints, must_visit_names=names)
     st.must_phrases = tuple(note_parser.must_phrases(req.note, places))

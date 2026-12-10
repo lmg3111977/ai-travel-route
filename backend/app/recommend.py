@@ -173,7 +173,7 @@ def auto_start(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *, m
 
 # ---------- P4 꼭 갈 곳·장소 검색(D-065) ----------
 
-_NORM_RE = re.compile(r"[\s·・\-_.,'’()（）「」]")
+_NORM_RE = re.compile(r"[\s·・\-_.,'’‘\"“”()（）「」]")
 
 
 def norm_name(s: str | None) -> str:
@@ -184,6 +184,11 @@ def norm_name(s: str | None) -> str:
 def closed_on(row: PlaceRow, weekday: int) -> bool:
     """그 요일(ISO)에 쉬는 것이 알려진 곳(closed_days가 NULL이면 모름 → False)."""
     return row.closed_days is not None and weekday in row.closed_days
+
+
+def place_names(rows: Sequence[PlaceRow]) -> note_parser.PlaceNames:
+    """그 도시 장소 사전(한글·현지어 이름): 문장의 꼭 갈 곳 이름·소개 옮겨 적기 예외를 이것에 맞춰 읽는다."""
+    return note_parser.PlaceNames((x for r in rows for x in (r.name_ko, r.name_local)), norm_name)
 
 
 def match_name(name: str, rows: Sequence[PlaceRow]) -> PlaceRow | None:

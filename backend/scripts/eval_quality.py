@@ -487,11 +487,13 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, statio
         c["route"].append("구간이 order와 다름")
 
     intros = [e for e in run.events if e.type == "intro"]
+    exempt = note_exempt(req.note, places)  # 파이프라인과 같은 꼭 갈 곳 이름 부분(장소 사전)
     if sorted(i.id for i in intros) != sorted(order):
         c["intro"].append("소개 수가 루트와 다름")
     for i in intros:
         p = places.get(i.id)
-        if i.basis == "wikivoyage" and (p is None or not p.excerpt or not recommend.acceptable_intro(i.text, req.note)):
+        if i.basis == "wikivoyage" and (p is None or not p.excerpt
+                                        or not recommend.acceptable_intro(i.text, req.note, exempt)):
             c["intro"].append(f"{i.id} AI 소개 규칙 위반")
         if i.basis == "template" and p is not None and i.text != recommend.template_intro(p):
             c["intro"].append(f"{i.id} 템플릿 소개가 다름")
@@ -695,6 +697,7 @@ class JudgeItem:
     excerpt: str | None
     intro: str
     note: str | None
+    exempt: tuple[str, ...] = ()  # 꼭 갈 곳 이름 부분(note_exempt) — 옮겨 적기로 보지 않음
 
 
 def judge_schema(ids: list[str]) -> dict:
@@ -726,7 +729,7 @@ class FakeJudge:
             natural = 5 if hangul >= 0.5 and re.search(r"(요|다)[.!]?$", i.intro.strip()) else 3
             out.append({"id": i.place_id, "no_fact": 1 if recommend._FACT_RE.search(i.intro) else 5,
                         "grounded": 4 if i.excerpt else 2, "natural": natural,
-                        "note": (3 if not recommend.echoes_note(i.intro, i.note) else 1) if i.note else None,
+                        "note": (3 if not recommend.echoes_note(i.intro, i.note, i.exempt) else 1) if i.note else None,
                         "reason": "가짜 심사자(결정적 규칙)"})
         return out
 
@@ -768,11 +771,17 @@ class LiveJudge:
         return out
 
 
+def note_exempt(note: str | None, places: dict[str, PlaceRow]) -> tuple[str, ...]:
+    """note의 꼭 갈 곳 이름 부분(pipeline._must_visit과 같은 장소 사전 기준)."""
+    return tuple(note_parser.must_phrases(note, recommend.place_names(list(places.values())))) if note else ()
+
+
 def judge_groups(runs: list[CaseRun], places: dict[str, PlaceRow]) -> list[list[JudgeItem]]:
     groups = []
     for r in runs:
+        exempt = note_exempt(r.req.note, places)
         items = [JudgeItem(r.case["name"], e.id, places[e.id].name_ko, places[e.id].theme, places[e.id].excerpt,
-                           e.text, r.req.note)
+                           e.text, r.req.note, exempt)
                  for e in r.events if e.type == "intro" and e.basis == "wikivoyage" and e.id in places]
         if items:
             groups.append(items)

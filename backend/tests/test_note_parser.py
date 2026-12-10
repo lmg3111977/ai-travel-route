@@ -705,3 +705,15 @@ def test_less_walking_reads_walk_less_request():
     assert note_parser.parse("오사카성이랑 구로몬 시장은 꼭 가고 싶어요. 걷는 건 적게 해 주세요").less_walking_hint is True
     assert note_parser.parse("걷는 건 최소 2시간은 하고 싶어요").less_walking_hint is None  # '최소 ~은'은 더 걷겠다는 뜻
     assert note_parser.parse("걷는 거 조금만 더 해도 괜찮아요").less_walking_hint is None
+
+
+@pytest.mark.parametrize("note", ["걷는 건 적게 하고 싶진 않아요", "걷는 건 적게 잡아도 하루 2만보예요",
+                                  "걷는 거 적게 하는 건 싫어요"])
+def test_walk_less_words_followed_by_negation_are_not_less_walking(note):
+    assert note_parser.parse(note).less_walking_hint is not True
+
+
+@pytest.mark.parametrize("note,names", [("“오사카성”은 꼭 가요", ("“오사카성”",)), ("“도톤보리”랑 오사카성은 꼭 가요", ("“도톤보리”", "오사카성"))])
+def test_quoted_names_match_the_place_dictionary(note, names):
+    assert note_parser.must_visit(note, PLACES) == names
+    assert note_parser.must_phrases(note, PLACES)  # 따옴표가 있어도 이름 부분
