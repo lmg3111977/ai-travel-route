@@ -1,9 +1,9 @@
 """구글 place_id·위치(30일 캐시) 받기 — S2b 앞부분(D-038·A-2·D-040).
 
   python -X utf8 scripts/resolve_google_ids.py --phase gallery --dry-run --offline   → DB·구글 없이 할 일·예상 호출 수
-  python -X utf8 scripts/resolve_google_ids.py --phase gallery [--limit 140]          → 갤러리(내 지도) 장소
+  python -X utf8 scripts/resolve_google_ids.py --phase gallery [--limit 590]          → 갤러리(내 지도) 장소
   python -X utf8 scripts/match_places.py                                               → 짝짓기·병합
-  python -X utf8 scripts/resolve_google_ids.py --phase others [--limit 140]           → 그 밖의 장소
+  python -X utf8 scripts/resolve_google_ids.py --phase others [--limit 590]           → 그 밖의 장소
   python -X utf8 scripts/resolve_google_ids.py --phase gallery --review                → 수동 확인(1시간 상자)
   python -X utf8 scripts/resolve_google_ids.py --city tokyo --phase gallery --dry-run   → 도쿄(기본 --city osaka)
 
@@ -25,8 +25,10 @@
   처리 순서: 위키보이지 관광 → 위키보이지 음식·카페 → Overture, 같은 묶음 안에서는 geom 없는 행 먼저.
   못 찾음·애매·병합 보류 행은 seed/<도시 접두어>google_unresolved.csv에 적고 다음 실행에서 건너뛴다(--retry-unresolved로 다시).
   받은 place_id를 이미 다른 장소가 갖고 있으면 같은 구글 장소 → 이름이 비슷하면 병합(match_places 규칙), 아니면 보류 기록.
-쿼터: SearchText 하루 150(SKU 무관), Text Search Pro 월 무료 5,000. --limit(기본 140, 최대 150)만큼만 부르고, 이미 끝난 행은 건너뛰어 나눠 돌린다.
-  --limit은 한 번 실행 기준이다. 같은 날 다시 돌리면 남은 수(150 − 오늘 부른 수)만큼만 준다.
+쿼터: SearchText 하루 600(SKU 무관, 2026-12-11 150에서 올림), Text Search Pro 월 무료 5,000. --limit(기본 590, 최대 600)만큼만 부르고, 이미 끝난 행은 건너뛰어 나눠 돌린다.
+  --limit은 한 번 실행 기준이다. 같은 날 다시 돌리면 남은 수(600 − 오늘 부른 수)만큼만 준다.
+월 가드: 실행마다 Pro 호출 수를 seed/google_pro_usage.csv(날짜·도시·호출 수만)에 더한다. 이번 달(태평양 시간) 누계 + 이번 실행이
+  4,800(월 무료 5,000의 안전 여유)을 넘으면 남은 만큼만 부르고, 남은 게 0이면 구글을 부르지 않고 멈춘다. 달이 바뀌면 누계는 0부터.
 키: GOOGLE_MAPS_SERVER_KEY(환경변수 또는 backend/.env). 키는 헤더로만 보내고 출력하지 않는다.
 """
 import argparse
@@ -34,12 +36,13 @@ import csv
 import json
 import re
 import time
-from datetime import date
+from datetime import date, datetime
 import urllib.error
 import urllib.request
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
-from ingest_common import (CITY, OSAKA_BBOX, add_city_arg, distance_m, env_value, get_city, has_japanese,
+from ingest_common import (BACKEND, CITY, OSAKA_BBOX, add_city_arg, distance_m, env_value, get_city, has_japanese,
                            in_bbox, place_id, print_stats)
 from name_match import name_score
 
@@ -50,8 +53,12 @@ MASK_DETAILS = "id,location"                               # Place Details Essen
 SKU = {MASK_PRO: "search_pro"}
 PRO_MONTHLY_FREE = 5000  # Text Search Pro 월 무료(developers.google.com/maps/billing-and-pricing/pricing)
 
-DAILY_SEARCH_QUOTA = 150
-DEFAULT_LIMIT = 140
+DAILY_SEARCH_QUOTA = 600   # 구글 콘솔 SearchTextRequestPerDayPerProject(2026-12-11 150 → 600, 대체됨: 150)
+DEFAULT_LIMIT = 590        # [조정] 쿼터보다 10 낮게: 같은 날 다른 SearchText 호출(수동 확인 등)의 여유
+MONTHLY_PRO_GUARD = 4800   # [조정] Pro 월 무료 5,000보다 200 낮게 멈춘다(콘솔 집계 지연·다른 곳 호출 여유). 넘으면 $32/1,000건
+USAGE_CSV = BACKEND / "seed" / "google_pro_usage.csv"
+USAGE_FIELDS = ["date", "city", "pro_calls"]
+BILLING_TZ = ZoneInfo("America/Los_Angeles")  # 구글 쿼터·결제 월 기준(태평양 시간)
 MATCH_M = 100          # 핀 ↔ 구글 위치 허용 거리(D-038)
 BIAS_RADIUS_M = 500    # 핀·geom 둘레 검색 힌트 반경
 OTHER_MATCH_M = 200    # [조정] geom ↔ 구글 위치 허용 거리(D-086). 큰 관광지는 점이 입구·중심으로 어긋나 갤러리보다 넓게, 옆 가게는 이름으로 거른다
@@ -284,6 +291,39 @@ def decision_place_id(c):
     if d == "accept":
         return c.get("candidate_place_id") or None
     return d
+
+
+def billing_today():
+    return datetime.now(BILLING_TZ).date()
+
+
+def pro_used_this_month(path=USAGE_CSV, today=None):
+    """기록 파일에서 today가 속한 달(태평양 시간)의 Text Search Pro 호출 수 합."""
+    path = Path(path)
+    if not path.exists():
+        return 0
+    month = (today or billing_today()).strftime("%Y-%m")
+    with path.open(encoding="utf-8", newline="") as f:
+        return sum(int(r["pro_calls"]) for r in csv.DictReader(f) if r["date"].startswith(month))
+
+
+def month_limit(limit, path=USAGE_CSV, today=None):
+    """월 가드를 적용한 이번 실행 상한: min(limit, 4,800 − 이번 달 누계), 0 미만이면 0."""
+    return max(0, min(limit, MONTHLY_PRO_GUARD - pro_used_this_month(path, today)))
+
+
+def record_pro_usage(city, calls, path=USAGE_CSV, today=None):
+    """실행 한 번의 Pro 호출 수를 한 줄 더한다(날짜·도시·수만. 구글 데이터는 없다)."""
+    if calls <= 0:
+        return
+    path = Path(path)
+    new = not path.exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=USAGE_FIELDS)
+        if new:
+            w.writeheader()
+        w.writerow({"date": (today or billing_today()).isoformat(), "city": city, "pro_calls": calls})
 
 
 def plan(gallery, others, phase, limit=DEFAULT_LIMIT):
@@ -589,7 +629,7 @@ def review(names, manual_path, seconds=REVIEW_SECONDS, ask=input):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--phase", choices=("gallery", "others"), required=True)
-    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="이번 실행 SearchText 최대 호출 수(≤150)")
+    ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="이번 실행 SearchText 최대 호출 수(≤600, 월 가드가 더 줄일 수 있음)")
     ap.add_argument("--dry-run", action="store_true", help="구글 호출·DB 쓰기 없이 할 일·예상 호출 수")
     ap.add_argument("--offline", action="store_true", help="--dry-run에서 DB도 읽지 않음(갤러리=해당 도시 seed CSV 전체)")
     ap.add_argument("--review", action="store_true", help="갤러리 수동 확인(1시간 상자, 구글·DB 안 씀)")
@@ -651,7 +691,12 @@ def main(argv=None):
             others = cur.execute(OTHERS_SQL, [args.city]).fetchall() if args.phase == "others" else []
             all_waiting = {(r["map_id"], r["layer"], r["name_norm"]) for r in cur.execute(MANUAL_ROWS_SQL)}
         others, skipped = select_others(others, load_unresolved(unresolved_path(args.city)), args.retry_unresolved)
-        p = plan(gallery, others, args.phase, args.limit)
+        used = pro_used_this_month()
+        limit = month_limit(args.limit)
+        if limit < min(args.limit, DAILY_SEARCH_QUOTA):
+            print(f"[resolve] 월 가드: 이번 달 Pro 누계 {used:,}건 → 이번 실행 상한 {limit}건"
+                  f"(가드 {MONTHLY_PRO_GUARD:,}, 월 무료 {PRO_MONTHLY_FREE:,})")
+        p = plan(gallery, others, args.phase, limit)
         if skip_pin:
             print(f"[resolve] 경고: {names_csv.name}에 없는 {args.city} bbox 안 pending 핀 {skip_pin}건은 검색하지 않음"
                   "(names CSV에 더한 뒤 다시).")
@@ -663,6 +708,9 @@ def main(argv=None):
         print_plan(p, args.phase, ready, skipped)
         conn.commit()
         if args.dry_run:
+            return
+        if limit == 0:
+            print("[resolve] 이번 달 Pro 가드에 도달해 구글을 부르지 않고 멈춥니다. 다음 달(태평양 시간 1일)에 이어서.")
             return
         # autocommit: 읽기가 암묵 트랜잭션을 열지 않아, 행마다의 conn.transaction()이 바로 커밋된다(중간에 멈춰도 진행분 저장)
         conn.autocommit = True
@@ -680,10 +728,11 @@ def main(argv=None):
             print(f"[resolve] 중단: {e} — 끝난 행은 저장됨. {hint}.")
             raise SystemExit(1)
         finally:
+            record_pro_usage(args.city, client.calls.get("search_pro", 0))
             print_stats(f"resolve {args.phase} 처리", stats)
             print_stats("resolve 실제 호출", client.calls)
             print(f"[resolve] 이번 실행 Text Search Pro {client.calls.get('search_pro', 0)}건"
-                  f"(월 무료 {PRO_MONTHLY_FREE:,}건, 누계는 구글 콘솔에서 확인)")
+                  f"(월 무료 {PRO_MONTHLY_FREE:,}건, 이번 달 기록 누계 {pro_used_this_month():,}건 — 콘솔 값과 대조)")
         if p["left"]:
             print(f"[resolve] 남은 {p['left']}곳은 다음 실행(쿼터 초기화 뒤)에서 이어집니다.")
 
