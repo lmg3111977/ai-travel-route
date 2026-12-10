@@ -101,6 +101,8 @@ def main(argv=None) -> int:
     conn = None
     if args.fixture:
         rows = fixture_rows(args.city)
+        if not rows:  # 0곳을 '바뀐 장소 없음'으로 보이지 않게
+            p.error(f"--fixture에 {args.city} 장소가 없다(app/fixtures/osaka_places.json)")
     else:
         from app.db import connect
         conn = connect()

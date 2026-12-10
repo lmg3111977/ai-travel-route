@@ -259,7 +259,7 @@ def fetch_pages(city: str = CITY) -> list[dict]:
     """본 문서 + '<본 문서>/' 하위 문서(예: Osaka/·Tokyo/)의 최신 wikitext와 수정 시각."""
     main_page = get_city(city).wikivoyage_main
     sub = _api({"action": "query", "list": "allpages", "apprefix": main_page + "/",
-                "apnamespace": "0", "apfilterredir": "nonredirects", "aplimit": "50"})
+                "apnamespace": "0", "apfilterredir": "nonredirects", "aplimit": "49"})  # 본 문서 + 49 = titles 상한 50, 넘으면 continue로 멈춤
     titles = [main_page] + [p["title"] for p in sub["query"]["allpages"]]
     data = _api({"action": "query", "prop": "revisions", "titles": "|".join(titles),
                  "rvprop": "content|timestamp", "rvslots": "main"})

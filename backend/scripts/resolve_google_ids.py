@@ -7,9 +7,10 @@
   python -X utf8 scripts/resolve_google_ids.py --phase gallery --review                → 수동 확인(1시간 상자)
   python -X utf8 scripts/resolve_google_ids.py --city tokyo --phase gallery --dry-run   → 도쿄(기본 --city osaka)
 
-도시(--city): place는 city 열, 갤러리 핀(mymaps_row, city 열 없음)은 그 도시 bbox 안 pending 핀만 고른다.
-  seed CSV는 도시별 파일(오사카 seed/mymaps_*.csv, 도쿄 seed/tokyo_mymaps_*.csv)이라 수동 결정이 섞이지 않는다.
-  manual 행은 핀 좌표가 이미 NULL이라 bbox로 못 가르므로, 그 도시 names CSV에 있는 키만 그 도시 것으로 본다.
+도시(--city): place는 city 열로 가른다. 갤러리 핀(mymaps_row)은 city 열이 없고 좌표도 검색 뒤·30일 뒤 NULL이 되므로,
+  그 도시 names CSV(오사카 seed/mymaps_names.csv, 도쿄 seed/tokyo_mymaps_names.csv)에 있는 키만 그 도시 것으로 본다
+  (pending·manual 모두). names CSV에 없는 그 도시 bbox 안 pending 핀은 검색하지 않고 경고만 한다 → names CSV에 더한 뒤 다시.
+  수동 확인 CSV도 도시별 파일(seed/mymaps_manual.csv, seed/tokyo_mymaps_manual.csv)이다.
 
 갤러리 장소: Text Search Pro(id·displayName·location), 핀은 locationBias 힌트. 핀과 구글 위치가 100m 안이고
   이름이 맞으면 place(origin=mymaps, geom NULL, coord_source=google_cache) + place_geo_cache.
@@ -267,13 +268,24 @@ def upsert_manual(path, cand):
 
 # ---------- DB ----------
 
-# mymaps_row에는 city 열이 없다 → 그 도시 bbox 안 핀만(import_mymaps_kml이 bbox 안 핀만 넣고, pending 핀은 좌표가 있다).
+# mymaps_row에는 city 열이 없다 → 그 도시 bbox 안 핀과 좌표 없는 핀(30일 만료·manual을 되돌린 행)을 받고,
+# main에서 그 도시 names CSV 키만 남긴다(city_gallery_rows).
 GALLERY_SQL = """
 SELECT map_id, layer, name_norm, name, lat, lng FROM mymaps_row
 WHERE match_status = 'pending'
-  AND lat BETWEEN %(min_lat)s AND %(max_lat)s AND lng BETWEEN %(min_lng)s AND %(max_lng)s
+  AND ((lat BETWEEN %(min_lat)s AND %(max_lat)s AND lng BETWEEN %(min_lng)s AND %(max_lng)s)
+       OR (lat IS NULL AND lng IS NULL))
 ORDER BY map_id, layer, name_norm
 """
+
+
+def city_gallery_rows(rows, names):
+    """반환 (이 도시 names CSV 키인 행, 빠진 bbox 안 핀 수, 빠진 좌표 없는 핀 수 — 어느 도시인지 모름)."""
+    kept = [r for r in rows if _key(r) in names]
+    with_pin = sum(1 for r in rows if _key(r) not in names and r["lat"] is not None)
+    return kept, with_pin, len(rows) - len(kept) - with_pin
+
+
 OTHERS_SQL = """
 SELECT id, name_ja, name_en, ST_Y(geom::geometry) AS lat, ST_X(geom::geometry) AS lng FROM place
 WHERE active AND city = %s AND google_place_id IS NULL AND NOT is_community_pick
@@ -346,11 +358,11 @@ def run_gallery(conn, client, names, todo, manual_path, stats, city=CITY):
 
 def apply_manual(conn, client, names, manual_path, city=CITY):
     """수동 결정 반영. accept·다른 place_id → Place Details Essentials로 위치 → 갤러리 장소.
-    manual 행은 핀 좌표가 없어 도시를 모른다 → 이 도시 names CSV에 있는 키만 이 도시 것으로 본다."""
+    manual 행은 핀 좌표가 없어 도시를 모른다 → 이 도시 names CSV 키만 이 도시 것으로 본다."""
     stats = {"accepted": 0, "rejected": 0, "undecided": 0}
     with conn.cursor() as cur:
-        waiting = {(r[0], r[1], r[2]): r[3] for r in cur.execute(MANUAL_ROWS_SQL).fetchall()
-                   if (r[0], r[1], r[2]) in names}
+        all_waiting = {(r[0], r[1], r[2]) for r in cur.execute(MANUAL_ROWS_SQL).fetchall()}
+    waiting = all_waiting & set(names)
     manual = load_manual(manual_path)
     missing = len(set(waiting) - {_key(c) for c in manual})
     if missing:
@@ -511,12 +523,19 @@ def main(argv=None):
     with connect() as conn:
         conn.row_factory = dict_row
         with conn.cursor() as cur:
-            gallery = cur.execute(GALLERY_SQL, city.bbox).fetchall() if args.phase == "gallery" else []
+            gallery, skip_pin, skip_null = (city_gallery_rows(cur.execute(GALLERY_SQL, city.bbox).fetchall(), names)
+                                            if args.phase == "gallery" else ([], 0, 0))
             others = cur.execute(OTHERS_SQL, [args.city]).fetchall() if args.phase == "others" else []
-            waiting = {k for r in cur.execute(MANUAL_ROWS_SQL) if (k := (r["map_id"], r["layer"], r["name_norm"])) in names}
+            all_waiting = {(r["map_id"], r["layer"], r["name_norm"]) for r in cur.execute(MANUAL_ROWS_SQL)}
         nogeom = [o for o in others if o["lat"] is None]
         geom = [o for o in others if o["lat"] is not None]
         p = plan(gallery, nogeom, geom, args.phase, args.limit)
+        if skip_pin:
+            print(f"[resolve] 경고: {names_csv.name}에 없는 {args.city} bbox 안 pending 핀 {skip_pin}건은 검색하지 않음"
+                  "(names CSV에 더한 뒤 다시).")
+        if skip_null:
+            print(f"[resolve] 참고: 좌표 없고 {names_csv.name}에 없는 pending 핀 {skip_null}건 건너뜀(다른 도시 핀이거나 names 누락).")
+        waiting = all_waiting & set(names)
         ready = sum(_key(c) in waiting and decision_place_id(c) not in (None, "reject")
                     for c in load_manual(args.manual_csv)) if args.phase == "gallery" else 0
         print_plan(p, args.phase, ready)

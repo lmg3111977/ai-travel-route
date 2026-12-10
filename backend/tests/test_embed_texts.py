@@ -117,7 +117,8 @@ def test_city_is_passed_to_select_and_fixture(capsys):
     et.db_rows(conn)
     assert conn.calls == [("tokyo",), ("osaka",)]
     assert len(et.fixture_rows()) > 0 and et.fixture_rows("tokyo") == []  # fixture는 오사카만
-    assert et.main(["--fixture", "--fake", "--city", "tokyo"]) == 0
-    assert "도시 tokyo" in capsys.readouterr().out
+    with pytest.raises(SystemExit):  # fixture에 도쿄 0곳 — '바뀐 장소 없음'으로 보이지 않게 멈춤
+        et.main(["--fixture", "--fake", "--city", "tokyo"])
+    assert et.main(["--fixture", "--fake"]) == 0 and "도시 osaka" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         et.main(["--fixture", "--city", "nagoya"])

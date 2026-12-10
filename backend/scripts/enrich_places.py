@@ -10,7 +10,7 @@ CSV(seed/enrich_places.csv, 도쿄는 seed/tokyo_enrich_places.csv)는 Claude Co
   basis = 채운 필드마다 근거 JSON: source(위키보이지 본문·내 지도 이름·Overture 이름) | knowledge(널리 알려진 일반 지식)
           | default(A-3 출처 기본값). 구글 영업시간·평점·주소는 근거로 쓰지 않는다.
   price_band [제안]: 1 = 1인 ¥1,500 이하(무료 포함), 2 = ¥5,000 이하, 3 = 그 이상. 본문에 가격이 있을 때만.
-반영: 채운 필드만 SET, enrich_basis는 기존 값에 필드별로 덮어 합침, updated_at = now(). 활성 장소가 아닌 id가 있으면
+반영: 채운 필드만 SET, enrich_basis는 기존 값에 필드별로 덮어 합침, updated_at = now(). 그 도시(--city) 활성 장소가 아닌 id가 있으면
   전부 되돌린다(재실행해도 결과가 같다).
 """
 import argparse
@@ -113,24 +113,24 @@ def summarize(parsed):
             "filled": filled, "basis": basis, "writes": sum(filled.values())}
 
 
-def build_update(pid, values, basis):
+def build_update(pid, values, basis, city=CITY):
     # 필드 이름은 FIELDS 안의 고정 값만. 빈 배열(휴무 없음)도 smallint[]로 들어가게 캐스트
     sets = [f"{f} = %s::smallint[]" if f == "closed_days" else f"{f} = %s" for f in FIELDS if f in values]
     sql = ("UPDATE place SET " + ", ".join(sets)
            + ", enrich_basis = COALESCE(enrich_basis, '{}'::jsonb) || %s::jsonb, updated_at = now()"
-           + " WHERE id = %s AND active")
-    params = [values[f] for f in FIELDS if f in values] + [json.dumps(basis), pid]
+           + " WHERE city = %s AND active AND id = %s")  # 다른 도시 id는 '없는 id'로 → 전부 되돌림
+    params = [values[f] for f in FIELDS if f in values] + [json.dumps(basis), city, pid]
     return sql, params
 
 
 def apply_updates(cur, parsed, city=CITY):
     missing = []
     for p in parsed:
-        cur.execute(*build_update(p["id"], p["values"], p["basis"]))
+        cur.execute(*build_update(p["id"], p["values"], p["basis"], city))
         if cur.rowcount != 1:
             missing.append(p["id"])
     if missing:
-        raise EnrichError(f"활성 장소에 없는 id {len(missing)}개(전부 되돌림): {', '.join(missing)}")
+        raise EnrichError(f"이 도시({city}) 활성 장소에 없는 id {len(missing)}개(전부 되돌림): {', '.join(missing)}")
     cur.execute(NO_THEME_SQL, (city,))
     if no_theme := [r[0] for r in cur.fetchall()]:  # CSV에 빠진 활성 장소가 있으면 끝 기준(테마 미정 0) 실패
         raise EnrichError(f"테마 없는 활성 장소 {len(no_theme)}개(전부 되돌림): {', '.join(no_theme)}")

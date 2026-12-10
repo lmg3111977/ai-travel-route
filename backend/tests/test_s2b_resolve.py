@@ -438,14 +438,80 @@ def test_apply_manual_only_touches_this_citys_names(tmp_path, capsys):
     conn = ManualConn([(*osaka_key, "오사카성"), (*tokyo_key, "센소지")])
     manual = tmp_path / "tokyo_manual.csv"
     rg.save_manual(manual, [
-        dict(zip(("map_id", "layer", "name_norm"), tokyo_key), candidate_place_id="", reason="far",
-             distance_m="", decision="reject"),
-        dict(zip(("map_id", "layer", "name_norm"), osaka_key), candidate_place_id="", reason="far",
-             distance_m="", decision="reject"),  # 잘못 섞여 들어온 오사카 행
+        dict(zip(("map_id", "layer", "name_norm"), k), candidate_place_id="", reason="far", distance_m="",
+             decision="reject")
+        for k in (tokyo_key, osaka_key)  # osaka_key: 잘못 섞여 들어온 오사카 행
     ])
     names = {tokyo_key: {"name_ja": "浅草寺"}}  # 도쿄 이름표
     stats = rg.apply_manual(conn, rg.PlacesClient("K", transport=FakeTransport([])), names, manual, "tokyo")
     assert stats == {"accepted": 0, "rejected": 1, "undecided": 0}
     ups = [p for s, p in conn.sql if s == rg.UPDATE_MYMAPS_SQL]
-    assert [u["name_norm"] for u in ups] == ["센소지"]
-    assert "경고" not in capsys.readouterr().out  # 오사카 manual 행을 '빠졌다'고 세지 않음
+    assert [u["name_norm"] for u in ups] == ["센소지"]  # 오사카 manual 행은 건드리지 않음
+    assert "DB의 manual" not in capsys.readouterr().out  # 오사카 행을 '도쿄 CSV에서 빠졌다'고 세지 않음
+
+
+def test_gallery_rows_are_this_citys_names_only():
+    pin = {"map_id": "M", "layer": "L", "name_norm": "a", "name": "a", "lat": 35.7, "lng": 139.8}
+    expired = dict(pin, name_norm="b", lat=None, lng=None)   # 30일 만료·manual을 되돌린 행
+    not_listed = dict(pin, name_norm="c")                    # bbox 안이지만 names CSV에 없음
+    unknown = dict(pin, name_norm="d", lat=None, lng=None)   # 좌표 없고 names에도 없음(다른 도시일 수 있음)
+    names = {rg._key(pin): {}, rg._key(expired): {}}
+    assert rg.city_gallery_rows([pin, expired, not_listed, unknown], names) == ([pin, expired], 1, 1)
+    assert "(lat IS NULL AND lng IS NULL)" in rg.GALLERY_SQL
+
+
+def test_main_gallery_dry_run_plans_only_this_citys_names(monkeypatch, tmp_path, capsys):
+    import app.db
+
+    names_csv = tmp_path / "names.csv"
+    with names_csv.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["map_id", "layer", "name_norm", "name_ja", "name_en", "confidence"])
+        w.writerow(["M", "L", "listed", "", "", "high"])
+        w.writerow(["M", "L", "expired", "", "", "high"])
+    pending = [{"map_id": "M", "layer": "L", "name_norm": n, "name": n, "lat": lat, "lng": lng}
+               for n, lat, lng in [("listed", 35.7, 139.8), ("expired", None, None),
+                                   ("not_listed", 35.7, 139.8), ("unknown", None, None)]]
+    seen = {}
+
+    class Cur:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def execute(self, sql, params=None):
+            seen.setdefault(sql, params)
+            self.rows = pending if sql == rg.GALLERY_SQL else []
+            return self
+
+        def fetchall(self):
+            return self.rows
+
+        def __iter__(self):
+            return iter(self.rows)
+
+    class Conn:
+        row_factory = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def cursor(self):
+            return Cur()
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr(app.db, "connect", lambda: Conn())
+    monkeypatch.setattr(type(rg.get_city("tokyo")), "seed_path", lambda self, name: names_csv
+                        if name == "mymaps_names.csv" else tmp_path / name)
+    rg.main(["--city", "tokyo", "--phase", "gallery", "--dry-run"])
+    out = capsys.readouterr().out
+    assert seen[rg.GALLERY_SQL] == rg.get_city("tokyo").bbox
+    assert "갤러리=2" in out  # listed + expired
+    assert "pending 핀 1건은 검색하지 않음" in out and "pending 핀 1건 건너뜀" in out
