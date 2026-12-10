@@ -777,3 +777,34 @@ def test_route_for_spreads_same_theme_without_changing_place_count():
     # 테마가 하나뿐이면 벌점을 쓰지 않는다
     one = [dc_replace(r, theme="cafe") for r in rows]
     assert pipeline.route_for(one, dict.fromkeys("abcd", 8.0), choices, (4, 4)).order == list("abcd")
+
+
+def test_must_visit_with_excerpt_gets_ai_intro_even_after_the_top_intros():
+    # 꼭 갈 곳(발췌 있음)은 점수 상위 소개 수에 밀려도 AI 소개를 받는다(소개 수 밖, ps-5)
+    must = "pl_fx_35"  # 스미요시 대사(발췌 있음)
+    seen = {}
+
+    def make(user):
+        rows = [json.loads(line) for line in user.splitlines() if line.startswith('{"alias"')]
+        seen["must"] = [r["alias"] for r in rows if r.get("must_visit")]
+        others = [r["alias"] for r in rows if not r.get("must_visit")][:llm.INTRO_COUNT]
+        scores = [{"alias": r["alias"], "score": 10 if r["alias"] in others else 0} for r in rows]
+        intros = [{"alias": a, "intro": "조용히 둘러보기 좋은 곳이에요."} for a in [*others, *seen["must"]]]
+        return json.dumps({"scores": scores, "intros": intros}, ensure_ascii=False)
+
+    ev = run(req(must_visit=[must]), services(ScriptLLM([make])))
+    assert len(seen["must"]) == 1
+    intro = next(e for e in ev if e.type == "intro" and e.id == must)
+    assert intro.basis == "wikivoyage"
+
+
+def test_candidate_marks_must_visit_only_with_excerpt_and_keeps_custom_name_hidden():
+    by_id = {p.id: p for p in FixtureRepository(FIXTURE).places("osaka")}
+    assert pipeline._candidate("c01", by_id["pl_fx_35"], must=True).must_visit is True
+    assert pipeline._candidate("c01", by_id["pl_fx_35"]).must_visit is None
+    no_excerpt = next(p for p in by_id.values() if not p.excerpt)
+    assert pipeline._candidate("c01", no_excerpt, must=True).must_visit is None
+    custom = recommend.custom_row("pl_custom_1", type("C", (), {"name": "비밀 카페", "lat": 34.67, "lng": 135.5,
+                                                                "google_place_id": "g1"})(), "cafe")
+    c = pipeline._candidate("c01", custom, must=True)
+    assert c.name_ko == pipeline.CUSTOM_PROMPT_NAME and c.must_visit is None  # 발췌 없음 → 템플릿, 이름은 가림

@@ -160,10 +160,12 @@ def _intro(p: Pick, note: str | None = None) -> IntroEvent:
 CUSTOM_PROMPT_NAME = "사용자가 고른 장소"  # D-081: 임시 지도 장소는 구글 이름 대신 이 문구만 Claude에 보낸다(규칙 11번·D-038)
 
 
-def _candidate(alias: str, r: PlaceRow) -> llm.Candidate:
+def _candidate(alias: str, r: PlaceRow, must: bool = False) -> llm.Candidate:
+    """must(ps-5): 꼭 갈 곳이면 발췌가 있을 때만 must_visit 표시(소개를 항상 받게). 발췌 없는 곳(지도 선택 임시 장소 포함)은
+    표시하지 않는다(서버가 템플릿 소개)."""
     name = CUSTOM_PROMPT_NAME if r.id.startswith(CUSTOM_ID_PREFIX) else r.name_ko
-    return llm.Candidate(alias=alias, name_ko=name, theme=r.theme, price_band=r.price_band,
-                         lesser_known=r.lesser_known, excerpt=r.excerpt)
+    return llm.Candidate(alias=alias, name_ko=name, theme=r.theme, price_band=r.price_band, lesser_known=r.lesser_known,
+                         excerpt=r.excerpt, must_visit=True if must and r.excerpt else None)
 
 
 def _best_route(ids: list[str], table: search.Scores, costs: search.Minutes, k: tuple[int, int], lam: float,
@@ -248,6 +250,7 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
     별칭은 후보 순서대로 c01부터(단일 루트 c01~c20, P5 여러 날 c01~c50)."""
     by_alias = {a: r for a, r in zip(llm.MULTI_ALIASES, cands)}
     aliases = list(by_alias)
+    must_aliases = {a for a, r in by_alias.items() if r.id in st.must_ids}  # ps-5: 꼭 갈 곳 소개는 소개 수 밖
     intros: dict[str, str] = {}
     decided = False
     fallback: str | None = None
@@ -280,7 +283,7 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
                 except ValueError:
                     result = {}
                 got = llm.valid_intros(result.get("intros") if isinstance(result, dict) else None, aliases,
-                                       intro_limit)
+                                       intro_limit, must_aliases)
                 intros.update({by_alias[a].id: t for a, t in got.items()})
 
         sink_token = llm.USAGE_SINK.set(sink)
@@ -341,7 +344,7 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     hints가 루트를 정하기 전에 오면 걷기 적게를 다시 정한다(A안: control_less가 켜져 있으면 그대로).
     control_range(PS): 문장 범위에서 방문 수를 줄여야만 루트가 되면 같은 후보·점수로 사용자가 고른 범위 단계로 다시 정하고
     st.range를 그 값으로 바꾼다(routable은 축소 목록 없이 보므로 여기서 한 번 더 막는다, 추가 호출 없음)."""
-    user = llm.build_user_prompt([_candidate(a, r) for a, r in zip(llm.ALIASES, cands)], req,
+    user = llm.build_user_prompt([_candidate(a, r, r.id in st.must_ids) for a, r in zip(llm.ALIASES, cands)], req,
                                  st.start.code if st.start else None)
     system = llm.system_prompt(req)
     k_range = llm.PICK_RANGE[req.duration]

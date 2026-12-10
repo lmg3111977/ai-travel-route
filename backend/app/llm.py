@@ -16,7 +16,7 @@ import itertools
 import json
 import os
 import re
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -33,11 +33,13 @@ MULTI_ALIASES = [f"c{i:02d}" for i in range(1, 51)]
 PICK_RANGE = {"half": (3, 4), "full": (5, 7), "multi": (5, 7)}  # 루트 장소 수(D-071 ⑤, 여러 날은 날마다), 서버 탐색이 고른다
 INTRO_COUNT = 10  # 소개를 받을 곳 수(점수 상위)
 SCORE_MAX = 10
-PROMPT_VERSION = "ps-4"  # R3: note 블록·규칙 / r3-2: 소개의 지어낸 사실 유형 명시 / p1-1: 고르기 → 후보 점수 + 상위 소개(P1)
+PROMPT_VERSION = "ps-5"  # R3: note 블록·규칙 / r3-2: 소개의 지어낸 사실 유형 명시 / p1-1: 고르기 → 후보 점수 + 상위 소개(P1)
 # / ps-1: note가 있으면 hints(출발지·걷기 싫음) 출력 필드와 그 규칙(PS). note가 없으면 p1-1과 같은 프롬프트·형식
 # / ps-3(D-080): hints.tags(메모의 조건·선호 짧은 구). "ps-2"는 PS 보강 배포 이름으로 이미 쓰여 건너뜀. note가 없으면 그대로
 # / ps-4: 소개는 발췌 있는 후보 중 점수 상위만, 소개에 숫자·순위·다른 장소와의 방문 순서를 쓰지 않음(note 유무 공통),
 #   메모가 로컬·노포·체인 기피를 말하면 체인·백화점 입점 매장 낮은 점수(note 규칙)
+# / ps-5: 꼭 갈 곳(발췌 있음)은 후보에 must_visit: true를 달고 점수와 상관없이 소개(소개 수 밖),
+#   "○○ 관람 뒤"·"둘러본 후" 같은 순서 가정도 금지(서버도 recommend._ORDER_RE로 거름). 꼭 갈 곳이 없으면 사용자 메시지는 ps-4와 같다
 SAMPLE_FIXTURE = Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "llm" / "sample.json"
 
 
@@ -48,6 +50,7 @@ class Candidate(BaseModel):
     price_band: int | None
     lesser_known: bool
     excerpt: str | None = Field(default=None, max_length=300)  # 위키보이지 발췌만(구글 콘텐츠 금지)
+    must_visit: bool | None = None  # ps-5: 발췌 있는 꼭 갈 곳만 True(아니면 프롬프트에서 빠짐 — exclude_none)
 
 
 @dataclass(frozen=True)
@@ -154,13 +157,15 @@ SYSTEM_PROMPT = """너는 일본 오사카 당일 여행 루트를 돕는 한국
 - scores: 후보 전부를 한 번씩, 이 여행자의 조건과 취향에 얼마나 맞는지 0~10 정수로 매긴다(10이 가장 잘 맞음).
   후보끼리 비교해 고르게 나눠 매긴다(모두 같은 점수로 두지 않는다).
 - intros: 발췌(excerpt)가 있는 후보 중에서만 점수가 높은 순서로 지정한 곳 수만큼, 각 곳의 소개 intro를 쓴다.
+  must_visit가 true인 후보(여행자가 꼭 가겠다고 고른 곳)는 점수와 상관없이 소개를 쓰고, 지정한 곳 수에 세지 않는다.
   발췌가 없는 후보는 소개를 쓰지 않는다. 같은 별칭을 두 번 쓰지 않는다.
 - intro: 한국어 한 문장(60자 이내). 후보에 적힌 정보(이름·테마·발췌)만 근거로 쓴다. 지어내지 않는 것:
   영업시간·가격·대기 시간·개수 같은 사실, '가장·최고·대표·명가' 같은 순위나 평판(발췌에 있어도 쓰지 않는다),
   발췌에 없는 분위기나 성격(조용함·신선함 등). lesser_known은 고르기용 표시라 intro에 '숨은'·'덜 알려진'으로 쓰지 않는다.
   발췌가 아쉬운 점이나 조건을 말하면 그 뜻을 뒤집지 않는다.
   발췌에 숫자·높이·층수·가격·연도나 '가장·최고' 같은 말이 있어도 intro에는 숫자와 순위 표현을 빼고 특징만 자연스럽게 쓴다.
-  방문 순서는 서버가 정하므로 '○○ 방문 후/전'처럼 다른 장소와의 순서를 가정해 쓰지 않는다."""
+  방문 순서는 서버가 정하므로 '○○ 방문 후/전'·'○○ 관람 뒤'·'둘러본 후'처럼 다른 장소를 다녀온 전후를 가정해 쓰지 않는다
+  (발췌에 그런 말이 있어도 쓰지 않는다)."""
 
 # R3: 자유 입력이 있을 때만 붙인다(없으면 시스템 프롬프트가 예전과 같다)
 NOTE_RULES = """
@@ -214,9 +219,11 @@ def build_user_prompt(candidates: Sequence[Candidate], req: RouteRequest, start:
     if req.companion is None:  # 동행을 고르지 않음(D-062, null): 조건에서 빼 입력 문장과 부딪히지 않게
         del conditions["companion"]
     rows = [c.model_dump(exclude_none=True) for c in candidates]
-    with_excerpt = sum(1 for c in candidates if c.excerpt)  # ps-4: 소개는 발췌 있는 후보만(없는 곳은 서버 템플릿)
+    musts = sum(1 for c in candidates if c.must_visit)  # ps-5: 꼭 갈 곳(발췌 있음)은 소개 수 밖으로 항상
+    with_excerpt = sum(1 for c in candidates if c.excerpt and not c.must_visit)  # ps-4: 소개는 발췌 있는 후보만
+    must_part = f"꼭 갈 곳(must_visit) {musts}곳 전부 + 그 밖에 " if musts else ""
     return (f"조건: {json.dumps(conditions, ensure_ascii=False)}\n"
-            f"점수: 후보 {len(rows)}곳 전부 · 소개: 발췌 있는 후보 중 점수 상위 {min(intro_count, with_excerpt)}곳\n"
+            f"점수: 후보 {len(rows)}곳 전부 · 소개: {must_part}발췌 있는 후보 중 점수 상위 {min(intro_count, with_excerpt)}곳\n"
             + (_note_block(req.note) if req.note else "")
             + f"후보 {len(rows)}곳:\n" + "\n".join(json.dumps(r, ensure_ascii=False) for r in rows))
 
@@ -302,13 +309,17 @@ def validate_scores(items: object, candidate_aliases: Sequence[str]) -> list[str
     return errors
 
 
-def valid_intros(items: object, candidate_aliases: Sequence[str], limit: int = INTRO_COUNT) -> dict[str, str]:
-    """소개는 검증 실패해도 다시 묻지 않는다: 형식이 맞는 것만 별칭 → 문장(처음 것만, 앞 limit곳)."""
+def valid_intros(items: object, candidate_aliases: Sequence[str], limit: int = INTRO_COUNT,
+                 always: Collection[str] = ()) -> dict[str, str]:
+    """소개는 검증 실패해도 다시 묻지 않는다: 형식이 맞는 것만 별칭 → 문장(처음 것만, 앞 limit곳).
+    always(ps-5 꼭 갈 곳 별칭)는 limit에 세지 않고 받는다."""
     out: dict[str, str] = {}
+    n = 0
     for x in items if isinstance(items, list) else []:
         if (isinstance(x, dict) and x.get("alias") in candidate_aliases and isinstance(x.get("intro"), str)
-                and x["alias"] not in out and len(out) < limit):
+                and x["alias"] not in out and (x["alias"] in always or n < limit)):
             out[x["alias"]] = x["intro"]
+            n += x["alias"] not in always
     return out
 
 
@@ -352,11 +363,12 @@ class PromptFakeLLM:
         rows = [json.loads(line) for line in user.splitlines() if line.startswith('{"alias"')]
         rng = random.Random(zlib.crc32(user.encode("utf-8")))
         scores = [{"alias": r["alias"], "score": rng.randint(0, SCORE_MAX)} for r in rows]
-        m = re.search(r"소개: 발췌 있는 후보 중 점수 상위 (\d+)곳", user)  # P5 여러 날은 소개 수가 다르다
-        excerpt = {r["alias"] for r in rows if r.get("excerpt")}  # ps-4: 소개는 발췌 있는 후보만
-        top = sorted((x for x in scores if x["alias"] in excerpt),
-                     key=lambda x: -x["score"])[:int(m.group(1)) if m else INTRO_COUNT]
-        out = {"scores": scores, "intros": [{"alias": x["alias"], "intro": rng.choice(self.INTROS)} for x in top]}
+        m = re.search(r"발췌 있는 후보 중 점수 상위 (\d+)곳", user)  # P5 여러 날은 소개 수가 다르다
+        must = [r["alias"] for r in rows if r.get("must_visit")]  # ps-5: 꼭 갈 곳은 소개 수 밖으로 항상
+        excerpt = {r["alias"] for r in rows if r.get("excerpt") and not r.get("must_visit")}  # ps-4: 발췌 있는 후보만
+        top = [x["alias"] for x in sorted((x for x in scores if x["alias"] in excerpt),
+                                          key=lambda x: -x["score"])[:int(m.group(1)) if m else INTRO_COUNT]]
+        out = {"scores": scores, "intros": [{"alias": a, "intro": rng.choice(self.INTROS)} for a in [*top, *must]]}
         if wants_hints(user):  # PS: 메모를 키워드 규칙으로 읽어 채점 힌트를 흉내 낸다
             note = _unescape(user.split(NOTE_OPEN, 1)[1].split("</user_note>", 1)[0])
             kw = note_parser.parse(note)

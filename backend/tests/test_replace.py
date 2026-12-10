@@ -269,3 +269,31 @@ def test_replace_uses_the_start_point_chosen_at_recommend_time(client, svc):
     assert route["start"]["code"] == rec["result"]["limits"]["start_point"] == "umeda"
     out = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0])).json()
     assert out["route"]["start"] == route["start"]
+
+
+def test_replace_pool_skips_kept_brands_dedupes_and_puts_chains_last():
+    # 추천과 같게: 남은 곳(꼭 갈 곳·지도 선택 포함)과 같은 브랜드는 빼고, 같은 브랜드는 앞 한 곳만, 전국 체인은 뒤로
+    from dataclasses import replace as dc_replace
+    from app import replace
+    rows = [r for r in FixtureRepository(FIXTURE_PATH).places("osaka") if r.theme == "food"][:5]
+    named = [dc_replace(r, name_ko=n, name_local="") for r, n in zip(rows, (
+        "스키야 난바점", "라멘 하나 본점", "라멘 하나 우메다점", "로컬 식당 미나미", "이치란 난바점"))]
+    kept = [dc_replace(rows[0], id="kept", name_ko="이치란 도톤보리점", name_local="")]
+    got = [r.name_ko for r in replace.pool_order(named, kept)]
+    assert got == ["라멘 하나 본점", "로컬 식당 미나미", "스키야 난바점"]
+    # 중복 제거로 후보가 비면 빠진 곳을 되살린다(바꾸기 실패를 새로 만들지 않음)
+    assert [r.name_ko for r in replace.pool_order(named[4:], kept)] == ["이치란 난바점"]
+
+
+def test_replace_uses_same_theme_penalty_like_recommend(client, svc, monkeypatch):
+    rec, themes = recommend(client, svc, seed=SEED)
+    seen = []
+    real = search.best_route
+
+    def spy(*a, **kw):
+        seen.append(kw.get("same_theme_penalty", 0.0))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(search, "best_route", spy)
+    r = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
+    assert r.status_code == 200 and seen and set(seen) == {pipeline.SAME_THEME_PENALTY}  # 테마 2개(BODY)
