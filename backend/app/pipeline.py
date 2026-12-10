@@ -32,6 +32,8 @@ filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 
   must_visit_unmatched(이름), 같은 구글 place id(또는 50m 안 같은 이름)의 우리 장소가 있으면 그 장소, 없으면 이 요청에만 쓰는
   메모리 행 pl_custom_N(템플릿 소개). rec_log에는 pl_custom_N의 id·이름·좌표·구글 place id를 남기지 않는다
   (candidate_ids·picked_ids·result에서 빼고 개수만 result.custom·meta.must_visit.custom).
+- 3차 T1-2(D-060 ⑤): 요청 도시(req.city, main이 활성 도시만 받음)의 지명 사전(note_parser.parse(note, city))·출발 지점·
+  프롬프트 도시 이름(llm.system_prompt(req, 도시))을 끝까지 쓴다. 오사카면 그 전과 같다.
 """
 import asyncio
 import contextvars
@@ -131,6 +133,7 @@ class _State:
     applied_note_tags: list[str] = field(default_factory=list)  # D-080 done.applied_note_tags(rec_log에는 개수만)
     multi_meta: dict | None = None                    # P5 rec_log.meta.multi(일수·채점 호출 묶음·후보 수·출발점 출처)
     custom_city: dict[str, str] = field(default_factory=dict)  # D-081 임시 장소 id(pl_custom_N) → 도시 코드(rec_log에서 뺌)
+    prompt_cities: list[CityInfo] = field(default_factory=list)  # 3차 T1-2 프롬프트의 여행 도시(비면 오사카)
 
 
 class _Abort(Exception):
@@ -297,7 +300,7 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
                 # PS: 루트를 정하기 전에 온 hints만 쓴다
                 if parser.obj is not None and on_hints is not None and not hints_seen and not decided:
                     hints_seen = True
-                    st.llm_hints = llm.parse_hints(parser.obj)
+                    st.llm_hints = llm.parse_hints(parser.obj, llm.wants_cities(user))
                     await on_hints(st.llm_hints)
                 if parser.closed and errors and errors[0].startswith("json:"):
                     st.invalid_aliases += sum(1 for x in items if x.get("alias") not in by_alias)
@@ -346,9 +349,10 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
     hints가 루트를 정하기 전에 오면 걷기 적게를 다시 정한다(A안: control_less가 켜져 있으면 그대로).
     control_range(PS): 문장 범위에서 방문 수를 줄여야만 루트가 되면 같은 후보·점수로 사용자가 고른 범위 단계로 다시 정하고
     st.range를 그 값으로 바꾼다(routable은 축소 목록 없이 보므로 여기서 한 번 더 막는다, 추가 호출 없음)."""
+    codes = [c.code for c in st.prompt_cities] or llm.DEFAULT_CITIES
     user = llm.build_user_prompt([_candidate(a, r, r.id in st.must_ids) for a, r in zip(llm.ALIASES, cands)], req,
-                                 st.start.code if st.start else None)
-    system = llm.system_prompt(req)
+                                 st.start.code if st.start else None, cities=codes)
+    system = llm.system_prompt(req, st.prompt_cities)
     k_range = llm.PICK_RANGE[req.duration]
     stage = recommend.RANGES[req.range]
     chosen: list[Pick] = []
@@ -414,11 +418,12 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
     emit(StageEvent(name="filtering"))
     # PS: 후보를 고르기 전 키워드 규칙. 아래 req는 유효 조건(A안: 기본값 컨트롤만 문장 단서로 바꿈), control은 사용자가 보낸 값
     control = req
-    st.kw_hints = note_parser.parse(req.note)
+    st.kw_hints = note_parser.parse(req.note, req.city)
     st.less_walking = note_parser.effective_less_walking(control.less_walking, st.kw_hints.less_walking_hint)
     city = next((c for c in await asyncio.to_thread(svc.repo.cities) if c.code == req.city), None)
     if city is None:
         raise _Abort(ErrorCode.INTERNAL, "도시 정보가 없습니다")
+    st.prompt_cities = [city]
     index = await svc.vectors.get(svc.repo, req.city, svc.embedder.model)
     note_task = None
     if not req.note:

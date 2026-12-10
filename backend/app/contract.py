@@ -42,8 +42,11 @@ MUST_VISIT_MAX = 3  # P4: 꼭 갈 곳 상한(요청 id + 입력 문장 이름 �
 DAYS_MIN, DAYS_MAX = 2, 7  # P5(D-073 ①): 여러 날 일수 [제안]
 DAY_PLACES_MAX = 7  # 하루 장소 최대(D-071 ⑤ 하루 5~7곳)
 # P5(D-072·D-073): 지원하는 여행 지역 묶음 → 기준 도시(앞이 거점). 근교 데이터를 넣기 전까지 간사이 = 오사카만(D-072 ①).
-# 묶음을 더하면 여기와 repo의 도시 데이터를 함께 넣는다(모르는 묶음은 422)
-REGIONS: dict[str, tuple[str, ...]] = {"kansai": ("osaka",)}
+# 묶음을 더하면 여기와 repo의 도시 데이터를 함께 넣는다(모르는 묶음은 422). 3차 T1-2: 간토 = 도쿄. 여기 있는 묶음이라도
+# 기준 도시가 활성(city.active, migrations/0008)이 아니면 main이 422로 막는다(도쿄 데이터 적재 전)
+REGIONS: dict[str, tuple[str, ...]] = {"kansai": ("osaka",), "kanto": ("tokyo",)}
+CITY_CODE_PATTERN = r"^[a-z][a-z0-9_]{1,30}$"  # 3차 T1-2: 도시 코드 모양만 검사, 서비스 중인 도시인지는 main이 city 표로
+CityCode = Annotated[str, StringConstraints(pattern=CITY_CODE_PATTERN)]
 HINT_ERROR = "hint"  # 422 hint 뒤에 붙일 한국어 안내(main.invalid_request)
 
 
@@ -127,11 +130,10 @@ def _custom_key(c: CustomMustVisit) -> tuple:
 
 
 class RouteRequest(BaseModel):
-    # 모르는 필드는 버린다(pydantic 기본 ignore). P1c(D-071 ⑩)로 없앤 start_time을 보내던 옛 화면은 이미 사라졌다
-    # (디자인 쪽 배포 e4bb0059 뒤). start_time이 와도 이 기본 동작으로 무시된다.
-    # P4(D-071 ④): start_point(난바·우메다 선택)를 없앴다 — 출발점은 서버가 문장·조건으로 고른다(RouteEvent.start).
-    # 배포된 옛 화면이 start_point를 계속 보내도 같은 기본 동작으로 무시된다(한 배포 동안)
-    city: Literal["osaka"] = "osaka"
+    # 모르는 필드는 버린다(pydantic 기본 ignore — 없앤 start_time·start_point를 보내도 무시).
+    # P4(D-071 ④): 출발점은 서버가 문장·조건으로 고른다(RouteEvent.start).
+    # 3차 T1-2: city·base_city는 도시 코드 모양만 여기서 보고, 서비스 중인(활성) 도시인지는 main이 city 표로 검사한다(아니면 422)
+    city: CityCode = "osaka"
     trip_date: date = Field(default_factory=lambda: jst_today() + timedelta(days=1))
     duration: Literal["half", "full", "multi"]  # P5: multi = 여러 날(days 필수, 날마다 하루 기준)
     budget: Literal["low", "mid", "high"]
@@ -145,9 +147,9 @@ class RouteRequest(BaseModel):
     exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
     # R3: 자유 입력 1줄(선호). 프롬프트에는 지시가 아닌 데이터 블록으로만 넣고, rec_log에는 길이만 남긴다
     note: str | None = Field(default=None, max_length=NOTE_MAX * 5)  # 정리 전 상한: 큰 입력은 정리 전에 거절
-    # P2(D-071 ①③⑦, D-073): 기준 도시(auto = 코드가 고름, 지금은 오사카) · 이동 범위 3단계 · 걷기 적게.
+    # P2(D-071 ①③⑦, D-073): 기준 도시(auto = 코드가 고름, 지금은 city) · 이동 범위 3단계 · 걷기 적게.
     # 기본값이면 P2 전과 같은 결과(옛 화면이 보내지 않아도 됨)
-    base_city: Literal["auto", "osaka"] = "auto"
+    base_city: Literal["auto"] | CityCode = "auto"
     range: Literal["near", "city", "far"] = "city"  # 한 동네 위주 · 시내 곳곳 · 멀어도 괜찮아요
     less_walking: bool = False
     # P4(D-065): 꼭 갈 곳(우리 장소 id, 장소 검색 /api/places/search로 고름). 필터·이동 상한·방문 수와 상관없이 루트에 넣는다.
@@ -227,11 +229,16 @@ class LatLng(BaseModel):
 
 
 class City(BaseModel):
-    """GET /api/cities 항목: 도시 목록·지도 범위·출발 지점 후보."""
+    """GET /api/cities 항목: 서비스 중인(활성) 도시 목록·지도 범위·출발 지점 후보.
+    3차 T1-2(D-060 ⑤): 나라·시간대·통화·현지어를 더함(옛 화면은 모르는 키를 무시, 기본값 = 일본)."""
     code: str
     name_ko: str
     bbox: dict[str, float]            # min_lat·max_lat·min_lng·max_lng
-    start_points: dict[str, LatLng]   # namba·umeda
+    start_points: dict[str, LatLng]   # 오사카 namba·umeda, 도쿄 shinjuku·shibuya·tokyo·asakusa
+    country_code: str = "JP"
+    timezone: str = "Asia/Tokyo"
+    currency: str = "JPY"
+    local_lang: str = "ja"
 
 
 class ErrorCode(StrEnum):
@@ -296,7 +303,7 @@ class Leg(BaseModel):
 
 
 class StartPoint(BaseModel):
-    """P4: 서버가 고른 출발점(구간 'start'의 위치). code = 지명 코드(note_parser.AREAS, 예: namba·umeda·shinsaibashi).
+    """P4: 서버가 고른 출발점(구간 'start'의 위치). code = 지명 코드(note_parser.areas_for(도시), 예: namba·umeda·shinjuku).
     좌표는 도시 출발 지점(city.start_points)이나 역·공개 지도 기준 대표 좌표(구글 값 아님)."""
     code: str
     name_ko: str

@@ -10,7 +10,6 @@ from collections.abc import AsyncIterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
-from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -20,8 +19,8 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app import db, embed, guard, jobs, llm, logs, pipeline, recommend, replace, routing
 from app.contract import (
-    HINT_ERROR, PLACE_QUERY_MAX, City, ErrorCode, ErrorEvent, FeedbackRequest, PlaceSearchItem, ReplaceRequest, ReplaceResponse,
-    RouteRequest,
+    CITY_CODE_PATTERN, HINT_ERROR, PLACE_QUERY_MAX, REGIONS, City, ErrorCode, ErrorEvent, FeedbackRequest, PlaceSearchItem,
+    ReplaceRequest, ReplaceResponse, RouteRequest,
 )
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import GooglePlaceStatus
@@ -227,8 +226,9 @@ async def health_deep(h: DbHealth | None = Depends(get_db_health)) -> JSONRespon
 
 @app.get("/api/cities")
 async def cities(svc: pipeline.Services = Depends(get_services)) -> list[City]:
-    rows = await asyncio.to_thread(svc.repo.cities)
-    return [City(code=c.code, name_ko=c.name_ko, bbox=c.bbox, start_points=c.start_points) for c in rows]
+    rows = _selectable(await asyncio.to_thread(svc.repo.cities))
+    return [City(code=c.code, name_ko=c.name_ko, bbox=c.bbox, start_points=c.start_points, country_code=c.country_code,
+                 timezone=c.timezone, currency=c.currency, local_lang=c.local_lang) for c in rows]
 
 
 class Refused(Exception):
@@ -243,6 +243,33 @@ async def refused(request: Request, exc: Refused) -> JSONResponse:
     return error_response(exc.status, exc.code, exc.hint, exc.cap)
 
 
+def _selectable(rows) -> list:
+    """서비스 중인(활성, repo.cities) 도시 중 여행 지역 묶음(REGIONS)에 있는 것(3차 T1-2). 묶음이 없으면 파이프라인이 돌 수
+    없어 DB에서 켜져 있어도 고를 수 없다. 도시 목록·요청 검사가 같은 기준을 쓴다."""
+    region_cities = {c for cities in REGIONS.values() for c in cities}
+    return [c for c in rows if c.code in region_cities]
+
+
+async def _active_cities(svc: pipeline.Services) -> set[str]:
+    """고를 수 있는 도시 코드(_selectable). 읽지 못하면 503(닫힌 쪽)."""
+    try:
+        return {c.code for c in _selectable(await asyncio.to_thread(svc.repo.cities))}
+    except Exception:
+        log.exception("도시 목록 읽기 실패")
+        raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+
+
+def _inactive_city_hint(req: RouteRequest, active: set[str]) -> str | None:
+    """요청의 도시·기준 도시·여행 지역 묶음의 도시가 모두 활성인지. 아니면 422 안내(invalid_request와 같은 모양)."""
+    if req.city not in active:
+        return "다시 확인할 항목: 도시 — 아직 고를 수 없는 도시예요"
+    if req.base_city != "auto" and req.base_city not in active:
+        return "다시 확인할 항목: 기준 도시 — 아직 고를 수 없는 도시예요"
+    if any(c not in active for r in req.trip_regions() for c in REGIONS[r]):
+        return "다시 확인할 항목: 여행 지역 — 아직 고를 수 없는 지역이 있어요"
+    return None
+
+
 @lru_cache(maxsize=1)
 def get_guard() -> guard.Guard:
     return guard.build_guard(os.environ)
@@ -253,11 +280,15 @@ get_guard()  # Cloud Run에서 TURNSTILE_SECRET이 비면 서버 시작에서 �
 
 @app.get("/api/places/search", responses={422: {}, 429: {}, 503: {}})
 async def places_search(request: Request, q: str = Query(min_length=1, max_length=PLACE_QUERY_MAX),
-                        city: Literal["osaka"] = "osaka", limit: int = Query(default=8, ge=1, le=10),
+                        city: str = Query(default="osaka", pattern=CITY_CODE_PATTERN),
+                        limit: int = Query(default=8, ge=1, le=10),
                         svc: pipeline.Services = Depends(get_services),
                         g: guard.Guard = Depends(get_guard)) -> list[PlaceSearchItem]:
     """P4 꼭 갈 곳 고르기: 우리 장소(활성·위치 있음)를 이름(한글·현지어)·구역 부분 일치로 찾는다(recommend.search_places).
-    읽기만 하고 구글·Claude·임베딩을 부르지 않는다. IP 속도 제한은 별도 키(search:ip:…, 시간당 search_ip_cap), Turnstile 없음."""
+    읽기만 하고 구글·Claude·임베딩을 부르지 않는다. IP 속도 제한은 별도 키(search:ip:…, 시간당 search_ip_cap), Turnstile 없음.
+    3차 T1-2: 서비스 중인(활성) 도시가 아니면 422(속도 제한 몫을 쓰기 전에)."""
+    if city not in await _active_cities(svc):
+        raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 도시 — 아직 고를 수 없는 도시예요")
     key = "search:" + guard.ip_key(_request_ip(request), g.ip_hash_key)
     try:
         allowed = await asyncio.to_thread(g.limiter.take, key, guard.hour_start(datetime.now(timezone.utc)), 1,
@@ -313,7 +344,10 @@ def _give_back(g: guard.Guard, adm: Admission, rec_n: int, routes_n: int) -> Non
 async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = Depends(get_services),
                 g: guard.Guard = Depends(get_guard)) -> Admission:
     """스트림 열기 전 검사: IP 속도 제한(429 RATE_LIMITED) → Turnstile(403 BOT_CHECK_FAILED, X-Job-Secret이 맞으면 건너뜀) →
-    서비스 일일 상한(실제 Claude일 때만, 429 DAILY_CAP) → 구글 호출 카운터(실제 구글일 때만, 429 DAILY_CAP)."""
+    서비스 일일 상한(실제 Claude일 때만, 429 DAILY_CAP) → 구글 호출 카운터(실제 구글일 때만, 429 DAILY_CAP).
+    그 전에 3차 T1-2: 도시·기준 도시·여행 지역이 서비스 중인(활성) 도시가 아니면 422 INVALID_REQUEST(몫을 쓰지 않음)."""
+    if hint := _inactive_city_hint(req, await _active_cities(svc)):
+        raise Refused(422, ErrorCode.INVALID_REQUEST, hint)
     now = datetime.now(timezone.utc)
     ip = _request_ip(request)
     ip_key, hour = guard.ip_key(ip, g.ip_hash_key), guard.hour_start(now)
