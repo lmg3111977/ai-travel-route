@@ -4,11 +4,23 @@ import type { LegPath } from "./timeline";
 import { color, font } from "./design-tokens";
 import { START_COLOR, START_LABEL, TRANSIT_COLOR, WALK_COLOR, type MapFocus } from "./static-map";
 
+/** [전체] 지도(P5)에서 한 날을 그리는 데 필요한 값: 방문 순서의 장소·구간 선·출발점, 날짜 색. */
+export interface DayDraw {
+  day: number;
+  color: string;
+  places: Place[];
+  paths: LegPath[];
+  start: LatLng | null;
+  startName?: string;
+}
+
 export interface MapRenderer {
   addPlace(p: Place): void;
   removePlace(id: string): void;
   /** 동선: 핀 번호를 방문 순서로 바꾸고, 출발 지점 핀(start가 있을 때만, 말풍선 "{이름} 출발")과 구간 선(도보 실선·전철 추정 점선 + "추정" 표시)을 그린다. */
   showRoute(paths: LegPath[], order: string[], start: LatLng | null, startName?: string): void;
+  /** [전체] 지도(P5): 모든 날의 핀(날마다 ①부터, 핀 이름 "{d}일차 {n}번 {이름}")·선·출발 핀을 날짜별 색으로 한꺼번에 그린다(다시 불러오지 않고 핀·선만 교체). */
+  showAll(days: DayDraw[]): void;
   /** 카드 강조: 구간이면 다른 선을 연하게 하고 그 선에 맞춰 확대, 장소면 그 위치로 이동, null이면 원래 색·전체 보기. */
   focus(f: MapFocus | null): void;
   /** 루트 전체 보기(showRoute가 맞춘 시점)로 돌아간다. 강조는 그대로. */
@@ -20,18 +32,18 @@ const FADED = 0.2;
 const LINE = 5, LINE_ON = 7; // 노선도형 굵은 선(V6), 강조한 구간은 더 굵게
 
 /** 노선도형 핀(V6, D-048 ⑫): 정거장 = 흰 원 + 파란 테두리·파란 번호, 출발 = 검은 사각 "출발". 가운데가 좌표에 오게 내린다. */
-function pinEl(label: string, start = false): HTMLElement {
+function pinEl(label: string, start = false, tone: string = WALK_COLOR): HTMLElement {
   const el = document.createElement("span");
   el.textContent = label;
   el.style.cssText = (start
     ? `padding:3px 6px;border-radius:5px;background:${START_COLOR};color:${color.onDark};`
-    : `width:28px;height:28px;border-radius:50%;background:${color.bg};border:3px solid ${WALK_COLOR};color:${WALK_COLOR};`)
+    : `width:28px;height:28px;border-radius:50%;background:${color.bg};border:3px solid ${tone};color:${tone};`)
     + `display:flex;align-items:center;justify-content:center;box-sizing:border-box;transform:translateY(50%);`
     + `font:800 ${start ? 12 : 13}px ${font.family};`;
   return el;
 }
-const dashIcon = (opacity: number) =>
-  [{ icon: { path: "M 0,-1 0,1", strokeOpacity: opacity, strokeColor: TRANSIT_COLOR, scale: 4 }, offset: "0", repeat: "14px" }];
+const dashIcon = (opacity: number, tone: string = TRANSIT_COLOR) =>
+  [{ icon: { path: "M 0,-1 0,1", strokeOpacity: opacity, strokeColor: tone, scale: 4 }, offset: "0", repeat: "14px" }];
 
 function estimateLabel(): HTMLElement {
   const el = document.createElement("span");
@@ -48,7 +60,7 @@ export async function createMapRenderer(
     apiKey: string; mapId: string; center: google.maps.LatLngLiteral; zoom?: number;
     onAuthFailure?: () => void; // 키·리퍼러 문제는 importLibrary가 실패하지 않고 이 전역 콜백만 불린다
     onMoved?: (moved: boolean) => void; // 지도가 멈출 때마다: 전체 보기에서 벗어났는지(위치 초기화 버튼용)
-    onPick?: (placeId: string) => void; // 장소 번호 핀을 누르면(마우스·키보드, gmpClickable) — 카드를 누른 것과 같게
+    onPick?: (placeId: string, day?: number) => void; // 장소 번호 핀을 누르면(마우스·키보드, gmpClickable) — 카드를 누른 것과 같게. [전체] 지도 핀은 일차(day)도 넘긴다
   },
 ): Promise<MapRenderer> {
   if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
@@ -61,7 +73,7 @@ export async function createMapRenderer(
   // 스트리트뷰 버튼(기본 오른쪽 아래)은 화면의 지도 전환 버튼과 겹쳐 끈다(따로 과금되는 기능이기도 함)
   const map = new GoogleMap(el, { center: opts.center, zoom: opts.zoom ?? 13, mapId: opts.mapId, streetViewControl: false });
   let markers = new Map<string, { marker: google.maps.marker.AdvancedMarkerElement; pin: HTMLElement; name: string }>();
-  let lines: { to: string; dashed: boolean; path: google.maps.LatLngLiteral[]; line: google.maps.Polyline }[] = [];
+  let lines: { to: string; dashed: boolean; path: google.maps.LatLngLiteral[]; line: google.maps.Polyline; tone?: string }[] = [];
   let home: google.maps.LatLngBounds | undefined; // 루트 전체 보기 범위
   let homeCam: { zoom: number; lat: number; lng: number } | undefined;
   let capture = false; // 다음 멈춤의 시점을 전체 보기로 기억
@@ -95,7 +107,7 @@ export async function createMapRenderer(
     const leg = f?.kind === "leg" ? lines.find((l) => l.to === f.to) : undefined;
     for (const l of lines) {
       const on = !leg || l === leg;
-      l.line.setOptions(l.dashed ? { icons: dashIcon(on ? 1 : FADED) }
+      l.line.setOptions(l.dashed ? { icons: dashIcon(on ? 1 : FADED, l.tone) }
         : { strokeOpacity: on ? 0.85 : FADED, strokeWeight: leg && on ? LINE_ON : LINE });
     }
     if (leg) {
@@ -150,6 +162,38 @@ export async function createMapRenderer(
         }
       }
       markers.forEach(({ marker }) => marker.position && bounds.extend(marker.position));
+      home = bounds;
+      goHome();
+    },
+    showAll(days) {
+      clearRoute();
+      markers.forEach(({ marker }) => (marker.map = null));
+      markers = new Map();
+      const bounds = new LatLngBounds();
+      for (const d of days) {
+        if (d.start) {
+          bounds.extend(d.start);
+          routeMarkers.push(new AdvancedMarkerElement({
+            map, position: d.start, title: d.startName ? `${d.day}일차 ${d.startName} 출발` : `${d.day}일차 출발 지점`, content: pinEl(START_LABEL, true),
+          }));
+        }
+        for (const p of d.paths) {
+          p.path.forEach((pt) => bounds.extend(pt));
+          lines.push({ to: p.to, dashed: p.dashed, path: p.path, tone: d.color, line: p.dashed
+            ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1, d.color) })
+            : new Polyline({ map, path: p.path, strokeColor: d.color, strokeOpacity: 0.85, strokeWeight: LINE }) });
+        }
+        d.places.forEach((p, i) => {
+          const n = String(i + 1);
+          const pin = pinEl(n, false, d.color);
+          const marker = new AdvancedMarkerElement({
+            map, position: { lat: p.lat, lng: p.lng }, title: `${d.day}일차 ${n}번 ${p.name_ko}`, content: pin, gmpClickable: !!opts.onPick,
+          });
+          if (opts.onPick) marker.addEventListener("gmp-click", () => opts.onPick!(p.id, d.day));
+          markers.set(p.id, { pin, name: p.name_ko, marker });
+          bounds.extend({ lat: p.lat, lng: p.lng });
+        });
+      }
       home = bounds;
       goHome();
     },

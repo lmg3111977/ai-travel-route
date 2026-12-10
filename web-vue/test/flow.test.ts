@@ -20,7 +20,7 @@ vi.mock("@ai-travel/core", async (orig) => ({
   createMapRenderer: vi.fn(async (_el: HTMLElement, opts: { onAuthFailure?: () => void; onPick?: (id: string) => void }) => {
     maps.onAuthFailure = opts.onAuthFailure;
     maps.onPick = opts.onPick;
-    return { addPlace() {}, removePlace() {}, showRoute(_p: unknown, _o: unknown, start: unknown, name: unknown) { maps.routes.push([start, name]); }, focus() {}, resetView() {}, clear() { maps.draws++; } };
+    return { addPlace() {}, removePlace() {}, showAll() {}, showRoute(_p: unknown, _o: unknown, start: unknown, name: unknown) { maps.routes.push([start, name]); }, focus() {}, resetView() {}, clear() { maps.draws++; } };
   }),
 }));
 
@@ -1375,15 +1375,19 @@ it("추천 범위 지도: 권역 목록의 포함 값을 바꾸면 칠한 곳과
   expect(all.findAll(".cov-region").every((p) => (p.attributes("d") ?? "").startsWith("M"))).toBe(true); // 모든 권역에 그림이 있음
   // 기본: 장소 데이터가 있는 간사이만 칠함(민규 2026-12-09 "간사이만 칠하기")
   expect(painted(all)).toEqual(["kansai"]);
-  expect(all.find("summary").text()).toContain("추천 범위: 간사이");
-  expect(all.find("summary").text()).not.toContain("권역");
+  expect(all.find("details").exists()).toBe(false); // 민규 2026-12-10: 접지 않고 항상 보임
+  expect(all.find("summary").exists()).toBe(false);
+  expect(all.get(".cov-title").text()).toContain("추천 범위: 간사이");
+  expect(all.get(".cov-title").text()).not.toContain("권역");
+  expect(all.get(".cov-title").text()).not.toContain("›");
+  expect(all.get("svg").isVisible()).toBe(true);
   expect(all.get("[data-testid=coverage-detail]").text()).toContain("추천 범위: 간사이. 범위 밖: 홋카이도");
   expect(all.get(".cov-legend").text()).toContain("점선 = 범위 밖");
   for (const city of ["교토", "나라", "고베", "오사카"]) expect(all.text()).not.toContain(city); // D-072 ①
   expect(all.get("svg").attributes("aria-labelledby")).toBe("cov-detail"); // 그림은 글과 같은 내용으로 읽힘
   const one = mount(CoverageMap, { props: { regions: COVERAGE_REGIONS.map((r) => ({ ...r, included: true })) } });
   expect(painted(one)).toHaveLength(8);
-  expect(one.find("summary").text()).toContain("추천 범위: 간사이 등 8개 권역");
+  expect(one.get(".cov-title").text()).toContain("추천 범위: 간사이 등 8개 권역");
   expect(one.get(".cov-legend").text()).not.toContain("점선");
   all.unmount(); one.unmount();
 });

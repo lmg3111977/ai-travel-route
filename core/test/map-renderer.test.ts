@@ -168,6 +168,29 @@ describe("map renderer showRoute", () => {
     expect(made.find((m) => m.kind === "map")!.opts.streetViewControl).toBe(false);
   });
 
+  it("P5 showAll: 모든 날을 날짜 색 핀·선으로 그리고 핀 이름 '{d}일차 {n}번 {이름}', 누르면 장소 id와 일차를 넘긴다", async () => {
+    const picked: [string, number | undefined][] = [];
+    const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 }, onPick: (id, day) => picked.push([id, day]) });
+    const s1 = { lat: 34.66, lng: 135.5 }, s2 = { lat: 34.72, lng: 135.5 };
+    r.showAll([
+      { day: 1, color: color.route, places: [place("a", 34.67)], start: s1, startName: "난바",
+        paths: [{ to: "a", dashed: false, estimated: false, path: [s1, { lat: 34.67, lng: 135.5 }] }] },
+      { day: 2, color: color.day2, places: [place("b", 34.73), place("c", 34.74)], start: s2,
+        paths: [{ to: "b", dashed: true, estimated: true, path: [s2, { lat: 34.73, lng: 135.5 }] }] },
+    ]);
+    const pins = made.filter((m) => m.kind === "marker" && m.opts.gmpClickable) as any[];
+    expect(pins.map((p) => p.opts.title)).toEqual(["1일차 1번 a", "2일차 1번 b", "2일차 2번 c"]); // 날마다 ①부터
+    expect(pins[1].opts.content.style.cssText).toContain(`border:3px solid ${color.day2}`);
+    pins[1].on["gmp-click"]();
+    expect(picked).toEqual([["b", 2]]);
+    const lines = made.filter((m) => m.kind === "polyline") as any[];
+    expect(lines[0].opts.strokeColor).toBe(color.route);
+    expect(lines[1].opts.icons[0].icon.strokeColor).toBe(color.day2); // 추정 점선도 그날 색
+    expect(made.some((m) => m.kind === "marker" && m.opts.title === "1일차 난바 출발")).toBe(true);
+    r.clear();
+    expect(pins.every((p) => p.map === null)).toBe(true);
+  });
+
   it("does not take a hand-dragged view as home when the home fit never settled", async () => {
     const moved: boolean[] = [];
     const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 }, onMoved: (m) => moved.push(m) });

@@ -1,10 +1,10 @@
-import type { ErrorBody, Place, ReplaceRequest, ReplaceResponse } from "./contract";
+import { EXCLUDE_MAX, type ErrorBody, type Place, type ReplaceRequest, type ReplaceResponse } from "./contract";
 import { errorNotice } from "./notices";
-import type { RouteState } from "./route-state";
+import { dayPlaces, isMultiDay, type RouteState } from "./route-state";
 import { HttpError } from "./sse-client";
 
 /** R2a: 이미 본 장소 id. 서버 RouteRequest.exclude_ids 상한(contract.py EXCLUDE_MAX)과 같게. */
-export const SEEN_MAX = 40;
+export const SEEN_MAX = EXCLUDE_MAX;
 const SEEN_KEY = "ai-travel:seen-ids";
 const PLACE_ID = /^pl_[A-Za-z0-9_]{1,60}$/;
 
@@ -46,8 +46,22 @@ export async function replaceRoute(baseUrl: string, req: ReplaceRequest,
   return (await res.json()) as ReplaceResponse;
 }
 
-/** 바꾸기 응답 → 화면 상태(순수 함수). 장소는 새 루트 순서로, 구간은 통째로 바꾸고 바뀐 장소의 소개는 지운다. */
-export function applyReplace(s: RouteState, r: ReplaceResponse): RouteState {
+/** P5 바꾸기 요청: 단일 루트는 지금까지와 같고, 여러 날이면 day(지금 탭의 날)와 그날 루트의 장소 id만 kept_ids로 보낸다. */
+export function buildReplaceRequest(s: RouteState, recId: string, replaceId: string, exclude: string[], day: number | null): ReplaceRequest {
+  const multi = isMultiDay(s) && day != null;
+  return {
+    rec_id: recId, replace_id: replaceId,
+    kept_ids: (multi ? dayPlaces(s, day) : s.places).map((p) => p.id),
+    exclude_ids: exclude.slice(-EXCLUDE_MAX),
+    ...(multi ? { day } : {}),
+  };
+}
+
+/** 바꾸기 응답 → 화면 상태(순수 함수). 장소는 새 루트 순서로, 구간은 통째로 바꾸고 바뀐 장소의 소개는 지운다.
+ * 여러 날이면(응답 route에 day가 있거나 day를 넘김) 그날의 장소·소개·루트만 바꾸고 다른 날은 그대로 둔다. */
+export function applyReplace(s: RouteState, r: ReplaceResponse, day: number | null = null): RouteState {
+  const d = r.route.day ?? r.place.day ?? day;
+  if (isMultiDay(s)) return d != null ? applyReplaceDay(s, r, d) : s; // 일차를 모르면 다른 날을 덮어쓰지 않고 그대로 둔다
   const byId = new Map<string, Place>(s.places.filter((p) => p.id !== r.replaced_id).map((p) => [p.id, p]));
   byId.set(r.place.id, r.place);
   const { [r.replaced_id]: _gone, ...intros } = s.intros;
@@ -58,6 +72,26 @@ export function applyReplace(s: RouteState, r: ReplaceResponse): RouteState {
     start: r.route.start !== undefined ? r.route.start : s.start,
     // 휴무인 꼭 갈 곳을 바꾸면 그 줄을 띠에서 지운다(비면 띠가 사라짐, 결과.md 5절)
     mustVisitClosed: s.mustVisitClosed.filter((c) => c.id !== r.replaced_id),
+    intros: { ...intros, [r.intro.id]: r.intro },
+  };
+}
+
+function applyReplaceDay(s: RouteState, r: ReplaceResponse, day: number): RouteState {
+  const { [r.replaced_id]: _gone, ...intros } = s.intros;
+  const place: Place = { ...r.place, day };
+  const prev = s.dayRoutes.find((x) => x.day === day);
+  const next = {
+    day, order: r.route.order, legs: r.route.legs,
+    start: r.route.start !== undefined ? r.route.start : prev?.start ?? null,
+    region: r.route.region ?? prev?.region ?? null, baseCity: r.route.base_city ?? prev?.baseCity ?? null,
+    relaxed: r.route.relaxed ?? prev?.relaxed ?? [],
+  };
+  return {
+    ...s,
+    places: s.places.map((p) => (p.id === r.replaced_id ? place : p)),
+    dayRoutes: s.dayRoutes.map((x) => (x.day === day ? next : x)),
+    // 그 날짜의 휴무 줄만 지운다(day와 id가 모두 같은 줄)
+    mustVisitClosed: s.mustVisitClosed.filter((c) => !(c.id === r.replaced_id && (c.day == null || c.day === day))),
     intros: { ...intros, [r.intro.id]: r.intro },
   };
 }

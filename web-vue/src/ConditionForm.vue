@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
-  MUST_VISIT_MAX, NOTE_MAX, PLACE_QUERY_MAX, RANGE_STEPS, addDays, baseCityRowText, defaultTripDate, formatTripDate, maxTripDate, minTripDate,
+  DAYS_MAX, DAYS_MIN, DEFAULT_DAYS, MUST_VISIT_MAX, NOTE_MAX, PLACE_QUERY_MAX, RANGE_STEPS, addDays, baseCityRowText, defaultTripDate, formatTripDate, maxTripDate, minTripDate,
   mustVisitRowText, rangeRowText,
   type City, type Companion, type ConditionValues, type PlaceSearchItem, type Theme,
 } from "@ai-travel/core";
@@ -51,8 +51,11 @@ const STEPS = [
 const BASE_CITIES: [ConditionValues["base_city"], string, string?][] = [["auto", "자동", "알아서 정해요."], ["osaka", "오사카"]];
 const MORE = STEPS.length;
 const MUST = STEPS.findIndex((s) => s.key === "must_visit");
+const DAY_CHOICES = Array.from({ length: DAYS_MAX - DAYS_MIN + 1 }, (_, i) => DAYS_MIN + i); // 2~7일
+const durationText = computed(() => form.value.duration === "half" ? "반나절"
+  : form.value.duration === "multi" ? `여러 날 · ${form.value.days ?? DEFAULT_DAYS}일` : "하루");
 const stepValue = computed(() => [
-  cityName.value, formatTripDate(form.value.trip_date), form.value.duration === "half" ? "반나절" : "하루",
+  cityName.value, formatTripDate(form.value.trip_date), durationText.value,
   mustVisitRowText(places.value.map((p) => p.name_ko)), themesText.value,
   rangeRowText(form.value).text, baseCityRowText(form.value.base_city).text,
 ]);
@@ -92,6 +95,30 @@ function pick<K extends keyof ConditionValues>(i: number, key: K, v: ConditionVa
   if (cityChanged) clearForCity();
   mark(key);
   go(STEPS.findIndex((s, n) => n > i && s.key !== "must_visit" && !chosen.value.includes(s.key))); // 꼭 갈 곳은 눌러야만 열린다
+}
+// ───── 기간·여러 날(P5, 메인.md 3절 추천안 A): "여러 날"을 눌러도 질문이 닫히지 않고 같은 질문 안에 일수 줄이 나타난다 ─────
+const daysMsg = ref(""); // 일수 줄이 나타날 때 한 번 읽는 숨은 알림
+/** 반나절·하루: 일수를 비우고 지금까지처럼 다음 줄로. 여러 날: 처음 누르면 3일을 미리 골라(요청이 422로 거절되지 않게) 질문을 연 채 두고,
+ * 이미 여러 날이면 아무것도 바꾸지 않는다(일수 유지, 질문 안 닫힘). */
+function pickDuration(i: number, v: ConditionValues["duration"]) {
+  if (v !== "multi") {
+    form.value.days = null;
+    daysMsg.value = "";
+    pick(i, "duration", v);
+    return;
+  }
+  if (form.value.duration === "multi") return;
+  form.value.duration = "multi";
+  form.value.days = DEFAULT_DAYS;
+  mark("duration");
+  daysMsg.value = `여행 일수를 골라 주세요. 지금은 ${DEFAULT_DAYS}일이에요.`;
+}
+/** 일수 버튼(3일 포함): 일수를 정하고 질문을 닫아 다음 기본값 줄을 연다. */
+function pickDays(i: number, n: number) {
+  form.value.days = n;
+  mark("duration");
+  daysMsg.value = "";
+  go(STEPS.findIndex((s, k) => k > i && s.key !== "must_visit" && !chosen.value.includes(s.key)));
 }
 function toggleTheme(t: Theme) {
   const has = form.value.themes.includes(t);
@@ -318,11 +345,17 @@ onBeforeUnmount(cancelSearch);
                 <span class="a">{{ n }}</span><span class="b">{{ formatTripDate(d) }}</span></button>
               <DateSegments :ref="setDateSeg" :min="minTripDate()" :max="maxTripDate()" @pick="pick(i, 'trip_date', $event)" />
             </div>
-            <div v-else-if="s.key === 'duration'" class="opts two" role="group" aria-labelledby="q">
-              <button v-for="[v, a, b] in [['half', '반나절', '약 4시간'], ['full', '하루', '약 8시간']] as const" :key="v" type="button"
-                      class="opt" :class="{ on: form.duration === v }" :aria-pressed="form.duration === v" :data-testid="`opt-${v}`"
-                      @click="pick(i, 'duration', v)"><span class="a">{{ a }}</span><span class="b">{{ b }}</span></button>
-            </div>
+            <template v-else-if="s.key === 'duration'">
+              <div class="opts three" role="group" aria-labelledby="q">
+                <button v-for="[v, a, b] in [['half', '반나절', '약 4시간'], ['full', '하루', '약 8시간'], ['multi', '여러 날', '2~7일']] as const" :key="v" type="button"
+                        class="opt" :class="{ on: form.duration === v }" :aria-pressed="form.duration === v" :data-testid="`opt-${v}`"
+                        @click="pickDuration(i, v)"><span class="a">{{ a }}</span><span class="b">{{ b }}</span></button>
+              </div>
+              <div v-if="form.duration === 'multi'" class="opts days" role="group" aria-label="여행 일수" data-testid="days-group">
+                <button v-for="n in DAY_CHOICES" :key="n" type="button" class="opt day" :class="{ on: form.days === n }"
+                        :aria-pressed="form.days === n" :data-testid="`days-${n}`" @click="pickDays(i, n)"><span class="a">{{ n }}일</span></button>
+              </div>
+            </template>
             <div v-else-if="s.key === 'must_visit'" :ref="(el) => { mvBox = (el ?? undefined) as HTMLElement | undefined; }" class="mv" role="group" aria-labelledby="q">
               <div v-if="places.length" class="mv-chips" role="group" aria-label="고른 꼭 갈 곳">
                 <span v-for="(p, n) in places" :key="p.id" class="mv-chip" data-testid="mv-chip">
@@ -410,6 +443,7 @@ onBeforeUnmount(cancelSearch);
       </div>
     </div>
 
+    <p class="sr" role="status" data-testid="days-status">{{ daysMsg }}</p>
     <!-- 꼭 갈 곳 알림은 눈에 안 보이는 이 한 곳에서만 읽는다(보이는 안내 줄에는 role을 달지 않음) -->
     <p class="sr" role="status" data-testid="mv-status">{{ announce }}</p>
     <slot name="check" />
@@ -420,6 +454,10 @@ onBeforeUnmount(cancelSearch);
 </template>
 
 <style scoped>
+/* 여행 일수 줄(P5): 375에서도 3 × 2 격자, 버튼 44 × 44px 이상 */
+.opts.days { grid-template-columns: repeat(3, 1fr); margin-top: var(--space-sm); }
+.opt.day { min-height: var(--size-touch); padding: 0 var(--space-sm); }
+.opt.day .a { font-size: var(--font-size-lg); }
 /* 꼭 갈 곳 줄(메인.md 3절): 375에서 가로 스크롤 0, 누르는 곳은 모두 44px 이상 */
 .row .k { white-space: nowrap; }
 .row .chev { flex: none; }
