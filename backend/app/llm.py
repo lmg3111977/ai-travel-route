@@ -422,8 +422,9 @@ class PromptFakeLLM:
         out = {"scores": scores, "intros": [{"alias": a, "intro": rng.choice(self.INTROS)} for a in [*top, *must]]}
         if wants_hints(user):  # PS: 메모를 키워드 규칙으로 읽어 채점 힌트를 흉내 낸다(여행 도시마다 읽어 단서가 나온 첫 도시)
             note = _unescape(user.split(NOTE_OPEN, 1)[1].split("</user_note>", 1)[0])
-            for city in wants_cities(user):
-                kw = note_parser.parse(note, city)
+            trip = wants_cities(user)
+            for city in trip:
+                kw = note_parser.parse(note, city, trip)
                 if kw.start_hint or kw.lodging_hint:
                     break
             walk = {True: "yes", False: "no", None: "unknown"}[kw.less_walking_hint]

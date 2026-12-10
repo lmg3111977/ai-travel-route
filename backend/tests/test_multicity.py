@@ -303,12 +303,19 @@ def test_shared_alias_is_ignored_only_when_both_cities_are_in_the_trip(use):
         assert note_parser.parse(note, "osaka", both).lodging_hint is None
         assert note_parser.parse(note, "tokyo", both).lodging_hint is None
     assert note_parser.parse("난바 숙소", "osaka", both).lodging_hint == "namba"  # 겹치지 않는 별칭은 그대로
+    # 여러 도시 여행에서 빠지는 별칭은 이것뿐(사전에 별칭을 더해 겹침이 늘면 여기서 알게)
+    for city in both:
+        dropped = set(note_parser._CITY_ALIASES[city]) - set(note_parser._trip_aliases(city, both))
+        assert {a for a, _ in dropped} == {"니혼바시", "日本橋"}, city
     assert note_parser.parse("니혼바시 숙소", "osaka", ("osaka",)) == note_parser.parse("니혼바시 숙소")
     svc = services(tokyo_repo())
     events = run_sse(use(svc), {**BODY, "duration": "multi", "days": 2, "regions": ["kansai", "kanto"],
                                 "themes": ["sight", "food", "cafe"], "budget": "high", "note": "니혼바시 숙소에 묵어요"})
-    assert svc.repo.rec_logs[-1]["meta"]["multi"]["start_sources"] == ["auto", "auto"]
-    assert [e for k, e in events if k == "route"][1]["start"]["code"] != "nihonbashi"
+    rec = svc.repo.rec_logs[-1]
+    assert rec["meta"]["multi"]["start_sources"] == ["auto", "auto"]
+    assert rec["meta"]["note_hints"]["llm_start"] is None  # 가짜 LLM 단서도 같은 기준
+    (tokyo_day,) = [e for k, e in events if k == "route" and e["base_city"] == "tokyo"]
+    assert tokyo_day["start"]["code"] != "nihonbashi"
 
 
 def test_active_city_without_region_is_422_not_500(use, monkeypatch):

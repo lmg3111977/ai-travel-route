@@ -127,11 +127,11 @@ _CITY_ALIASES = {city: _alias_list(areas) for city, areas in CITY_AREAS.items()}
 
 
 @lru_cache(maxsize=32)
-def _trip_aliases(city: str, trip_cities: tuple[str, ...]) -> list[tuple[str, str]]:
+def _trip_aliases(city: str, trip_cities: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
     """그 도시 별칭 중 같은 여행의 다른 도시 별칭과 같거나 서로 포함되는 것을 뺀다(어느 도시 지명인지 모름 → 지명 단서 없음).
     다른 도시가 없으면 그 도시 별칭 그대로."""
     others = [a for o in trip_cities if o != city for a, _ in _CITY_ALIASES.get(o, ())]
-    return [(a, code) for a, code in _CITY_ALIASES.get(city, ()) if not any(a in b or b in a for b in others)]
+    return tuple((a, code) for a, code in _CITY_ALIASES.get(city, ()) if not any(a in b or b in a for b in others))
 
 # 지명 바로 뒤(after)·앞(before) 말로 역할을 정한다
 # 숙소 낱말: 구어체·영문("에어비앤비가 신사이바시쪽"·"난바역앞 비지니스호텔"·"namba hotel")
