@@ -808,3 +808,13 @@ def test_candidate_marks_must_visit_only_with_excerpt_and_keeps_custom_name_hidd
                                                                 "google_place_id": "g1"})(), "cafe")
     c = pipeline._candidate("c01", custom, must=True)
     assert c.name_ko == pipeline.CUSTOM_PROMPT_NAME and c.must_visit is None  # 발췌 없음 → 템플릿, 이름은 가림
+
+
+def test_note_with_two_must_names_joined_by_particle_puts_both_in_route():
+    # ps-5 실제 확인: "A이랑 B은 꼭 가고 싶어요"를 꼭 갈 곳으로 못 읽던 것
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(note="오사카성이랑 구로몬 시장은 꼭 가고 싶어요. 걷는 건 적게 해 주세요"), services(repo=repo))
+    order = next(e for e in ev if e.type == "route").order
+    assert {"pl_fx_01", "pl_fx_13"} <= set(order)
+    meta = repo.rec_logs[-1]["meta"]["must_visit"]
+    assert meta["note_names"] == 2 and meta["used"] == 2 and meta["unmatched"] == 0

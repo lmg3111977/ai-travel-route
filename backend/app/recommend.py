@@ -173,7 +173,7 @@ def auto_start(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *, m
 
 # ---------- P4 꼭 갈 곳·장소 검색(D-065) ----------
 
-_NORM_RE = re.compile(r"[\s·・\-_.,'’()（）「」]")
+_NORM_RE = re.compile(r"[\s·・\-_.,'’‘\"“”()（）「」]")
 
 
 def norm_name(s: str | None) -> str:
@@ -184,6 +184,11 @@ def norm_name(s: str | None) -> str:
 def closed_on(row: PlaceRow, weekday: int) -> bool:
     """그 요일(ISO)에 쉬는 것이 알려진 곳(closed_days가 NULL이면 모름 → False)."""
     return row.closed_days is not None and weekday in row.closed_days
+
+
+def place_names(rows: Sequence[PlaceRow]) -> note_parser.PlaceNames:
+    """그 도시 장소 사전(한글·현지어 이름): 문장의 꼭 갈 곳 이름·소개 옮겨 적기 예외를 이것에 맞춰 읽는다."""
+    return note_parser.PlaceNames((x for r in rows for x in (r.name_ko, r.name_local)), norm_name)
 
 
 def match_name(name: str, rows: Sequence[PlaceRow]) -> PlaceRow | None:
@@ -410,17 +415,22 @@ def _squash(s: str) -> str:
     return re.sub(r"\s+", "", s).casefold()
 
 
-def echoes_note(text: str, note: str | None) -> bool:
-    """소개가 note를 옮겨 적었는지(주입 문장이 화면·rec_log.result에 새어 나오지 않게)."""
+def echoes_note(text: str, note: str | None, exempt: Sequence[str] = ()) -> bool:
+    """소개가 note를 옮겨 적었는지(주입 문장이 화면·rec_log.result에 새어 나오지 않게). exempt = 꼭 갈 곳 이름 부분
+    (note_parser.must_phrases, 장소 사전에 맞은 것만)."""
     if not note:
         return False
     n, t = _squash(note), _squash(text)
     if any(w in t for w in re.findall(r"[a-z]{4,}", n)):  # 소개는 한국어라 note의 영문 낱말(SYSTEM 등)이 나오면 옮긴 것
         return True
+    # ps-5: 꼭 갈 곳 이름 부분("우메다 스카이 빌딩 공중정원은 꼭")은 소개가 그 장소 이름을 쓰는 것이라 옮겨 적기로 보지 않는다
+    # 양쪽에서 지운 뒤 비교: note에서만 지우면 이름 사이에 끼운 주입 조각("…오사카성…오사카성")이 검사를 빠져나간다
+    for phrase in sorted(map(_squash, exempt), key=len, reverse=True):  # 겹치면 긴 것부터
+        n, t = n.replace(phrase, ""), t.replace(phrase, "")
     return any(n[i:i + NOTE_ECHO_MIN] in t for i in range(len(n) - NOTE_ECHO_MIN + 1))
 
 
-def acceptable_intro(text: str, note: str | None = None) -> bool:
+def acceptable_intro(text: str, note: str | None = None, exempt: Sequence[str] = ()) -> bool:
     text = text.strip()
     return (0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text) and not _ORDER_RE.search(text)
-            and not echoes_note(text, note))
+            and not echoes_note(text, note, exempt))
