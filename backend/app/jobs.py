@@ -5,7 +5,7 @@
 2. 30일 삭제 — 내 지도 핀 좌표(retrieved_at + 30일) NULL.
 3. 구글 위치 30일 캐시 — Place Details Essentials(id·location)로 다시 받아 건별로 UPSERT한다. 순서는
    ① 캐시 행이 없는 활성 장소(geom 없음·google_place_id 있음 = 갤러리 장소, 추천에서 빠져 있는 상태) →
-   ② 추천에 쓰는 장소의 27일 넘은 행을 오래된 것(만료 임박)부터(추천에 안 쓰는 캐시는 재조회하지 않음).
+   ② 추천에 쓰는 장소의 REFRESH_AFTER_DAYS(20일) 넘은 행을 오래된 것(만료 임박)부터(추천에 안 쓰는 캐시는 재조회하지 않음).
    하루 JOB_REFRESH_LIMIT건(rate_limit `job:refresh`, LA 자정 하루)과
    구글 카운터(`google:place`)에 한 건씩 잡고, 남은 몫이 없거나 전체 시간 예산(JOB_BUDGET_S)을 넘기면 멈춘다.
    404는 캐시 삭제, 그 밖의 오류는 재조회만 멈춘다. 30일 넘은 행은 재조회하지 못했으면 지운다(30일 넘게 두지 않음).
@@ -33,9 +33,17 @@ from app import guard
 
 log = logging.getLogger(__name__)
 
-REFRESH_AFTER_DAYS = 27  # [조정] 30일 전에 여유를 두고 재조회
+# [제안] D-085 전국 적재 대비(2026-12-10): 27일·20건 → 20일·60건. 근거:
+#  - 같은 날 받은 캐시도 20~30일 사이 10일 × 60건 = 600건까지 제때 재조회(전: 3일 × 20 = 60건, 운영 실측 122행이 이미 넘음).
+#    날짜가 흩어지면 장소마다 20일쯤에 한 번이라 1,200건(60 × 20)까지.
+#  - 월 호출 상한 60 × 31 = 1,860건 ≤ Place Details Essentials 월 무료 10,000건(SKU 6E05-E1C3-8D85, 공식 가격표
+#    https://developers.google.com/maps/billing-and-pricing/pricing "Free Usage Cap", 2026-12-10 확인).
+#  - 하루 google:place 카운터(GOOGLE_PLACE_DAILY_CAP 기본 150) 중 60 + 영업 확인 JOB_STATUS_LIMIT 20 = 80. 남는 70건은
+#    같은 날 손 실행(expire_cache.py)과 콘솔 GetPlace 일일 쿼터 150을 함께 쓸 수 있는 브라우저 지도 고르기(D-081) 몫 [추정].
+#  - 시간: 영업 확인 몫 30초를 빼도 60초에 60건(건당 1초 안). 넘으면 time_budget으로 멈추고 다음 날 이어서.
+REFRESH_AFTER_DAYS = 20  # [제안] 30일 전 10일 창에서 재조회
 MAX_DAYS = 30            # 구글 서비스 약관 B.14.3·D-025
-JOB_REFRESH_LIMIT = 20   # [제안] 하루 재조회 상한(27~30일 사이 3일 × 20 = 60건 ≥ 갤러리 장소 수). 나머지는 사용자 요청 몫
+JOB_REFRESH_LIMIT = 60   # [제안] 하루 재조회 상한(위 근거)
 JOB_REFRESH_KEY = "job:refresh"  # 하루 상한 카운터(LA 자정, google:place와 같은 창)
 JOB_BUDGET_S = 90.0      # [제안] 재조회 전체 시간 예산(Scheduler attempt-deadline 120초 안)
 RATE_LIMIT_KEEP_DAYS = 2

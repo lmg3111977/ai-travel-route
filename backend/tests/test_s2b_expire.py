@@ -17,11 +17,11 @@ def days_ago(n):
 
 
 def test_refresh_targets_before_30_days():
-    rows = [{"google_place_id": "A", "fetched_at": days_ago(1)},
-            {"google_place_id": "B", "fetched_at": days_ago(28)},
+    rows = [{"google_place_id": "A", "fetched_at": days_ago(19)},
+            {"google_place_id": "B", "fetched_at": days_ago(21)},
             {"google_place_id": "C", "fetched_at": days_ago(31)}]
     t = ec.refresh_targets(rows, NOW)
-    assert [r["google_place_id"] for r in t["refresh"]] == ["B", "C"]   # 27일 넘으면 재조회
+    assert [r["google_place_id"] for r in t["refresh"]] == ["B", "C"]   # 20일 넘으면 재조회(D-085 [제안])
     assert [r["google_place_id"] for r in t["overdue"]] == ["C"]        # 30일 넘으면 실패 시 삭제
 
 

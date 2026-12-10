@@ -136,6 +136,14 @@ def test_refresh_respects_job_limit_and_deletes_overdue_left_over():
     assert jobs.needs_attention(out)                     # 지운 행이 있으면 스케줄러가 실패로 본다
 
 
+def test_refresh_limits_stay_in_free_tier_and_daily_counter():
+    """D-085 [제안] 상한·창: 월 호출 ≤ Place Details Essentials 월 무료 10,000건, 하루 google:place 카운터 안,
+    같은 날 받은 운영 캐시(2026-12-10 실측 122행)를 창 안에 다 재조회."""
+    assert jobs.JOB_REFRESH_LIMIT * 31 <= 10_000
+    assert jobs.JOB_REFRESH_LIMIT + jobs.JOB_STATUS_LIMIT < guard.DEFAULT_GOOGLE_PLACE_CAP
+    assert jobs.JOB_REFRESH_LIMIT * (jobs.MAX_DAYS - jobs.REFRESH_AFTER_DAYS) >= 122
+
+
 def test_job_limit_is_per_day_not_per_run():
     lim = guard.MemoryLimiter()
     day = guard.la_day_start(NOW)

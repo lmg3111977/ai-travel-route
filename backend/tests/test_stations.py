@@ -152,7 +152,7 @@ def test_fixture_path_is_per_city():
     assert bs.fixture_path("tokyo") == BACKEND / "app" / "fixtures" / "tokyo_stations.json"
     assert bs.parse_args([]).city == "osaka"
     with pytest.raises(SystemExit):
-        bs.parse_args(["--city", "nagoya"])
+        bs.parse_args(["--city", "seoul"])
 
 
 def test_filter_tokyo_bbox_sets_tokyo_city():

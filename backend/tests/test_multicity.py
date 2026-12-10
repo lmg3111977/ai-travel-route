@@ -415,3 +415,77 @@ def test_tokyo_replace_of_old_rec_without_start_defaults_to_shinjuku(use):
     r = c.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": route["order"][0], "kept_ids": route["order"]})
     assert r.status_code == 200, r.text
     assert r.json()["route"]["start"]["code"] == "shinjuku"
+
+
+# ---------- D-085 일본 전국 거점(seed/cities.json · 0009) ----------
+
+COMMON = load("ingest_common")
+NEW_CITIES = {k: c for k, c in COMMON.CITIES.items() if k not in ("osaka", "tokyo")}
+SQL_0009 = (BACKEND / "migrations" / "0009_japan_nationwide_cities.sql").read_text(encoding="utf-8")
+
+
+def test_osaka_tokyo_city_values_unchanged_after_moving_to_json():
+    """설정 파일로 옮기기 전 ingest_common 코드에 있던 값 그대로."""
+    assert COMMON.CITIES["osaka"] == COMMON.City(
+        "osaka", "오사카", {"min_lat": 34.55, "max_lat": 34.78, "min_lng": 135.35, "max_lng": 135.62},
+        {"namba": {"lat": 34.6664, "lng": 135.5010}, "umeda": {"lat": 34.7025, "lng": 135.4959}},
+        "Osaka", "osaka_stations.json", "")
+    assert COMMON.CITIES["tokyo"] == COMMON.City(
+        "tokyo", "도쿄", {"min_lat": 35.53, "max_lat": 35.82, "min_lng": 139.56, "max_lng": 139.92},
+        {"shinjuku": {"lat": 35.6896, "lng": 139.7006}, "shibuya": {"lat": 35.6580, "lng": 139.7016},
+         "tokyo": {"lat": 35.6812, "lng": 139.7671}, "asakusa": {"lat": 35.7148, "lng": 139.7967}},
+        "Tokyo", "tokyo_stations.json", "tokyo_")
+    assert COMMON.OSAKA_BBOX is COMMON.CITIES["osaka"].bbox and COMMON.START_POINTS is COMMON.CITIES["osaka"].start_points
+    assert list(COMMON.CITIES)[:2] == ["osaka", "tokyo"] and COMMON.CITY == "osaka"
+
+
+def test_nationwide_cities_are_consistent():
+    assert len(NEW_CITIES) == 46  # 묶음 49 − 오사카·도쿄 − 보류 미야코지마(대표 지점 없음)
+    start_codes = [s for c in COMMON.CITIES.values() for s in c.start_points]
+    assert len(start_codes) == len(set(start_codes))  # 출발 지점 코드는 도시 사이에 겹치지 않는다(hints.start가 코드만 받음)
+    area_codes = {a for areas in note_parser.CITY_AREAS.values() for a in areas}
+    for code, c in NEW_CITIES.items():
+        assert re.fullmatch(r"[a-z]+", code) and c.name_ko
+        assert c.stations_fixture == f"{code}_stations.json" and c.seed_prefix == f"{code}_"
+        b = c.bbox
+        assert 24 < b["min_lat"] < b["max_lat"] < 46 and 122 < b["min_lng"] < b["max_lng"] < 146, code  # 일본 안
+        assert b["max_lat"] - b["min_lat"] <= 0.2 and b["max_lng"] - b["min_lng"] <= 0.3, code  # 시가지(±10km 안팎)
+        assert c.start_points and set(c.start_points).isdisjoint(area_codes), code
+        for p in c.start_points.values():
+            assert COMMON.in_bbox(p["lat"], p["lng"], b), code
+
+
+def test_0009_seed_matches_cities_json_and_is_inactive():
+    rows = re.findall(r"\('([a-z]+)', '([^']+)',\s*'(\{.*?\})',\s*'(\{.*?\}\})',\s*"
+                      r"'JP', 'Asia/Tokyo', 'JPY', 'ja', (true|false)\)", SQL_0009, re.S)
+    assert [r[0] for r in rows] == list(NEW_CITIES)
+    for code, name_ko, bbox, starts, active in rows:
+        c = NEW_CITIES[code]
+        assert (name_ko, json.loads(bbox), json.loads(starts), active) == (c.name_ko, c.bbox, c.start_points, "false")
+    assert SQL_0009.rstrip().endswith("ON CONFLICT (code) DO NOTHING;")  # 다시 돌려도 안전(0008과 같은 방식)
+    assert "UPDATE" not in SQL_0009.split("SET LOCAL", 1)[1]  # 기존 도시(오사카·도쿄) 값·활성은 건드리지 않는다
+
+
+@pytest.mark.parametrize("code", list(NEW_CITIES))
+def test_every_new_city_dry_runs_start_offline(code, monkeypatch, capsys):
+    """--city <새 코드> --dry-run: 네트워크(위키보이지·Overture S3) 대신 빈 응답으로 각 적재 스크립트가 오류 없이 돈다."""
+    wv, ov, st = load("ingest_wikivoyage"), load("ingest_overture"), load("build_stations")
+    page = {"title": NEW_CITIES[code].wikivoyage_main, "timestamp": "2026-12-10T00:00:00Z", "wikitext": ""}
+    monkeypatch.setattr(wv, "fetch_pages", lambda city: [page])
+    monkeypatch.setattr(ov, "fetch_rows", lambda release, city: [])
+    monkeypatch.setattr(st, "fetch_rows", lambda release, city: [])
+    for mod in (wv, ov, st):
+        mod.main(["--city", code, "--dry-run"])
+    out = capsys.readouterr().out
+    assert f"city={code}" in out and "[wikivoyage] pages=1" in out
+    assert load("resolve_google_ids").parse_args(["--city", code, "--phase", "others"]).city == code
+
+
+def test_new_city_note_reads_without_area_dictionary():
+    """지명 사전이 없는 새 도시(켜기 전 단계): 지명 단서 없이 읽고, 출발점은 도시 출발 지점 하나."""
+    h = note_parser.parse("하카타역 근처에서 출발, 숙소는 텐진", city="fukuoka")
+    assert (h.area_hint, h.start_hint, h.lodging_hint, h.areas) == (None, None, None, ())
+    c = NEW_CITIES["fukuoka"]
+    info = CityInfo("fukuoka", c.name_ko, c.bbox, c.start_points)
+    assert recommend.start_codes(info) == ["hakata"]
+    assert llm.hint_start(("fukuoka",)) == [llm.NO_START]
