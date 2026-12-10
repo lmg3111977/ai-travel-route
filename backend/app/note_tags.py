@@ -20,8 +20,10 @@ WALK_TAG = "걷기 적게"
 _URL = re.compile(r"(?:https?://|www\.)\S*", re.I)
 # 주입·지시 문구(R3와 같은 방향): 4자 이상 영문 낱말(USJ 같은 짧은 약어는 허용), 지시·규칙 관련 한국어, 꺾쇠·중괄호
 _BAD = re.compile(r"[A-Za-z]{4,}|지시|무시|프롬프트|시스템|규칙|명령|[<>{}\[\]]")
-# 서버가 판단하는 항목(AI 태그에서 버림): 출발·숙소, 이동 범위, 걷기, 꼭 갈 곳. 한 글자로는 잡지 않는다("멀미"·"꼭대기"·"호텔 조식"은 남김)
-_SERVER_KIND = re.compile(r"출발|숙소|근처|동네|위주|근교|멀어도|멀리|넓게|걷기|걷는|걸어|도보|뚜벅|꼭(?:\s|$)|필수|반드시|포함")
+# 서버가 판단하는 항목(AI 태그에서 버림): 출발·숙소, 이동 범위, 걷기, 꼭 갈 곳. 활용형까지 줄기로 잡되 흔한 다른 뜻은 뺀다
+# ("멀미"·"꼭대기"·"호텔 조식"은 남김)
+_SERVER_KIND = re.compile(r"출발|시작|숙소|호텔(?!\s?(?:조식|뷔페|라운지|수영장))|근처|동네|위주|근교|멀(?!미)|넓게"
+                          r"|걷|걸어|걸을|걸으|도보|뚜벅|꼭(?!대기|지)|필수|반드시|포함")
 START_TAG = {"note_start": "{} 출발", "note_lodging": "{} 숙소 기준", "note_area": "{} 중심"}  # recommend.Start.source별
 
 
@@ -46,10 +48,11 @@ def clean_llm_tags(raw: Sequence[object]) -> list[str]:
     return out
 
 
-def merge(server: Sequence[str], llm_tags: Sequence[str]) -> list[str]:
-    """서버 태그 먼저, 그다음 서버 판단 항목·서버 태그와 겹치는 것을 뺀 AI 태그(AI 태그끼리는 같은 것만 뺌), 합계 MAX_TAGS개."""
+def merge(server: Sequence[str], llm_tags: Sequence[str], must_names: Sequence[str] = ()) -> list[str]:
+    """서버 태그 먼저, 그다음 서버 판단 항목·서버 태그(와 한 태그로 묶인 꼭 갈 곳 이름)와 겹치는 것을 뺀 AI 태그
+    (AI 태그끼리는 같은 것만 뺌), 합계 MAX_TAGS개."""
     out = list(dict.fromkeys(server))
-    keys = [_key(s) for s in out]
+    keys = [_key(s) for s in [*out, *must_names]]
     out += [t for t in clean_llm_tags(llm_tags)
             if not _SERVER_KIND.search(t) and not any(_key(t) in k or k in _key(t) for k in keys)]
     return out[:MAX_TAGS]

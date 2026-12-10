@@ -160,3 +160,16 @@ def test_specific_ai_tags_are_not_dropped_by_shorter_ones():
 def test_lodging_note_is_not_tagged_as_departure():
     ev = run(req(note="숙소가 신사이바시예요"), services(ScriptLLM([tagged([])])))
     assert done(ev).applied_note_tags == ["신사이바시 숙소 기준"]
+
+
+# --- 2회차 리뷰 반영 ---------------------------------------------------------------
+
+@pytest.mark.parametrize("tag", ["멀지 않게", "너무 멀지 않은 곳", "적게 걷고 싶음", "걷지 않게", "호텔에서 시작",
+                                 "호텔 기준", "꼭가볼곳", "오사카성 꼭!"])
+def test_server_judged_inflections_are_dropped(tag):
+    assert note_tags.merge([], [tag]) == []
+
+
+def test_grouped_must_names_suppress_ai_name_tags():
+    assert note_tags.merge(["오사카성 외 1곳 포함"], ["구로몬시장", "오사카성", "야경"],
+                           must_names=["오사카성", "구로몬시장"]) == ["오사카성 외 1곳 포함", "야경"]

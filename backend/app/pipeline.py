@@ -529,12 +529,13 @@ def applied_tags(req: RouteRequest, st: _State) -> list[str]:
     """D-080: 서버가 문장 단서로 실제로 바꾼 것(req = 사용자가 보낸 컨트롤) + 채점 hints.tags. note가 없으면 빈 목록."""
     if not req.note:
         return []
+    must_names = [name for pid, name in st.note_must.items() if pid in st.picked_ids]
     server = note_tags.server_tags(
         start=st.note_start,
         range_code=st.range if st.range != req.range else None,
         less_walking=st.less_walking and not req.less_walking,
-        must_names=[name for pid, name in st.note_must.items() if pid in st.picked_ids])
-    return note_tags.merge(server, st.llm_hints.tags if st.llm_hints else ())
+        must_names=must_names)
+    return note_tags.merge(server, st.llm_hints.tags if st.llm_hints else (), must_names)
 
 
 def start_event(s: recommend.Start) -> StartPoint:
