@@ -243,35 +243,57 @@ ON CONFLICT (place_id, source, lang) DO UPDATE SET
 
 # ---------- MediaWiki API ----------
 
+REV_BATCH = 20     # prop=revisions 한 번에 보낼 제목 수(titles 상한 50·응답 크기 상한 대비 소배치)
+MAX_CONTINUE = 20  # 요청 하나에서 continue를 이어받는 상한(넘으면 무한 루프로 보고 멈춘다)
+
+
 def _api(params: dict) -> dict:
+    """MediaWiki API 요청 한 번. continue는 그대로 돌려주고 이어받기는 _api_all이 한다."""
     query = urllib.parse.urlencode({**params, "format": "json", "formatversion": "2", "maxlag": "5"})
     req = urllib.request.Request(f"{API}?{query}", headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = json.load(resp)
     if "error" in data:
         raise RuntimeError(f"MediaWiki API 오류: {data['error'].get('code')}")
-    if "continue" in data:  # 문서 50개 초과·본문 크기 상한 — 일부만 받은 채 적재하지 않는다
-        raise RuntimeError("MediaWiki 응답이 잘렸습니다(continue). 요청을 나눠야 합니다.")
     return data
+
+
+def _api_all(params: dict) -> list[dict]:
+    """continue가 없을 때까지 이어받은 응답 전부(continue 키를 다음 요청 파라미터에 합친다)."""
+    responses, cont = [], {}
+    for _ in range(MAX_CONTINUE + 1):
+        data = _api({**params, **cont})
+        responses.append(data)
+        if "continue" not in data:
+            return responses
+        cont = data["continue"]
+    raise RuntimeError(f"MediaWiki continue가 {MAX_CONTINUE}회를 넘었습니다(무한 루프 방지).")
 
 
 def fetch_pages(city: str = CITY) -> list[dict]:
     """본 문서 + '<본 문서>/' 하위 문서(예: Osaka/·Tokyo/)의 최신 wikitext와 수정 시각."""
     main_page = get_city(city).wikivoyage_main
-    sub = _api({"action": "query", "list": "allpages", "apprefix": main_page + "/",
-                "apnamespace": "0", "apfilterredir": "nonredirects", "aplimit": "49"})  # 본 문서 + 49 = titles 상한 50, 넘으면 continue로 멈춤
-    titles = [main_page] + [p["title"] for p in sub["query"]["allpages"]]
-    data = _api({"action": "query", "prop": "revisions", "titles": "|".join(titles),
-                 "rvprop": "content|timestamp", "rvslots": "main"})
-    pages = []
-    for p in data["query"]["pages"]:
-        if p.get("missing"):
-            continue
-        rev = p["revisions"][0]
-        pages.append({"title": p["title"], "timestamp": rev["timestamp"],
-                      "wikitext": rev["slots"]["main"]["content"]})
-    pages.sort(key=lambda p: titles.index(p["title"]))  # 본 문서를 먼저(중복 시 본 문서가 남게)
-    return pages
+    subs = _api_all({"action": "query", "list": "allpages", "apprefix": main_page + "/",
+                     "apnamespace": "0", "apfilterredir": "nonredirects", "aplimit": "max"})
+    titles = list(dict.fromkeys([main_page] + [p["title"] for d in subs for p in d["query"]["allpages"]]))
+    got, missing = {}, set()
+    for i in range(0, len(titles), REV_BATCH):
+        for data in _api_all({"action": "query", "prop": "revisions", "titles": "|".join(titles[i:i + REV_BATCH]),
+                              "rvprop": "content|timestamp", "rvslots": "main"}):
+            for p in data["query"]["pages"]:
+                if p.get("missing"):
+                    missing.add(p["title"])
+                    continue
+                if p.get("revisions"):  # 응답 크기 상한에 걸린 문서는 continue 뒤 응답에서 본문이 온다
+                    rev = p["revisions"][0]
+                    got[p["title"]] = {"title": p["title"], "timestamp": rev["timestamp"],
+                                       "wikitext": rev["slots"]["main"]["content"]}
+    if main_page in missing:
+        raise RuntimeError(f"위키보이지 본 문서가 없습니다: {main_page}")
+    lost = [t for t in titles if t not in got and t not in missing]  # 응답에 아예 없던 제목도 포함
+    if lost:  # 일부만 받은 채 적재하지 않는다
+        raise RuntimeError(f"MediaWiki 본문을 받지 못한 문서: {', '.join(lost)}")
+    return sorted(got.values(), key=lambda p: titles.index(p["title"]))  # 본 문서를 먼저
 
 
 def parse_args(argv=None):
