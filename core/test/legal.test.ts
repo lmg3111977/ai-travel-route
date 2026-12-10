@@ -128,8 +128,9 @@ describe("새 판·이전판 문구", () => {
     const n = sec7(LEGAL_DOCS["/privacy"]);
     expect(n).toContain("꼭 갈 곳");
     expect(n).toContain("입력한 검색어와 고른 장소 정보가 이용자 브라우저에서 Google Maps Platform으로 직접 전달됩니다");
-    expect(n).toContain("운영자는 검색어를 받지 않고");
+    expect(n).toContain("운영자는 이 창에 입력한 검색어를 받지 않고");
     expect(n).toContain("처리할 때만 쓰며 저장하지 않습니다");
+    expect(n).toContain("서비스에 등록된 장소와 같으면 그 장소는 추천 결과(추천 기록)에 장소 ID로 남습니다");
     const o = sec7(LEGAL_PREV_DOCS["/privacy"]);
     expect(o).not.toContain("검색어");
     expect(o).not.toContain("꼭 갈 곳");
