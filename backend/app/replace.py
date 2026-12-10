@@ -19,7 +19,7 @@
   422(BadCustom). 그 장소 자체를 바꾸면 같은 테마의 rec 후보로 바꾼다.
 - 추천과 같은 고르기 규칙: 남은 곳(꼭 갈 곳·지도 선택 포함)과 같은 브랜드 후보는 빼고 같은 브랜드는 rec 후보 순서 앞 한 곳만
   (뺀 곳은 다른 후보가 모두 상한을 넘을 때만 고름, 바꾸는 장소의 브랜드도 미룸), 전국 체인은 동점일 때 뒤로(pool_order),
-  요청 테마가 2개 이상이면 같은 테마 연속 벌점(pipeline.SAME_THEME_PENALTY).
+  그 rec(그날) 후보 테마가 2개 이상이면 같은 테마 연속 벌점(pipeline.SAME_THEME_PENALTY).
 - Claude를 부르지 않는다. 소개는 템플릿(A-5: AI 소개가 없으면 템플릿).
 - rec_log에 새 행을 쓰지 않는다(스키마 그대로). Routes 호출 수는 usage로 알려 main이 카운터를 정산한다.
 """
@@ -106,8 +106,9 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
                                    | {r.id: (r.lat, r.lng) for r in [*kept, *pool]}, stations, walk_weight, walk_cap)
     minutes = routing.cost_table(choices, leg_cap)
     table = {r.id: {r.theme: float(scores.get(r.id, search.DEFAULT_SCORE))} for r in [*kept, *pool]}
-    # 추천(route_for)은 후보 테마가 2개 이상일 때 — 후보는 요청 테마를 모두 담으므로 요청 테마 수로 본다
-    pen = SAME_THEME_PENALTY if len(set(cond.themes)) >= 2 else 0.0
+    # 추천(route_for)과 같게 그 rec(그날) 후보의 테마가 2개 이상일 때(지도 선택 장소는 rec_log에 없어 남은 것만 더함)
+    cand_themes = {rows[i].theme for i in candidate_ids if i in rows} | {rows[i].theme for i in custom}
+    pen = SAME_THEME_PENALTY if len(cand_themes) >= 2 else 0.0
     best = None
     for group in (preferred, rest):  # 브랜드 중복으로 미룬 곳은 앞 묶음에 상한 안 후보가 없을 때만
         for r in group:
@@ -139,11 +140,14 @@ async def replace_place(req: ReplaceRequest, rec: dict, svc: Services, usage: di
 
 def pool_order(pool: list, kept: list, replaced=None) -> tuple[list, list]:
     """추천(select_candidates)과 같게 (먼저 볼 후보, 미룬 후보)로 나눈다. 남은 곳(꼭 갈 곳·지도 선택 포함)·바꾸는 장소와 같은
-    브랜드, 그리고 같은 브랜드의 두 번째부터는 미룬 후보(버리지 않음 — 바꾸기 실패를 새로 만들지 않게). 전국 체인은 먼저 볼
-    후보의 뒤로. pool은 rec 후보 순서(동점이면 앞이 뽑힘)."""
+    브랜드, 그리고 같은 브랜드의 두 번째부터는 미룬 후보(버리지 않음 — 바꾸기 실패를 새로 만들지 않게). 전국 체인은 두 묶음
+    모두 뒤로. pool은 rec 후보 순서(동점이면 앞이 뽑힘)."""
     keep = recommend.dedupe_brands(pool, [*kept, *([replaced] if replaced else [])])
-    rest = [r for r in pool if r not in keep]
-    return [r for r in keep if not recommend.is_chain(r)] + [r for r in keep if recommend.is_chain(r)], rest
+
+    def chains_last(rows: list) -> list:
+        return [r for r in rows if not recommend.is_chain(r)] + [r for r in rows if recommend.is_chain(r)]
+
+    return chains_last(keep), chains_last([r for r in pool if r not in keep])
 
 
 def _day_of(req: ReplaceRequest, result: dict) -> dict | None:

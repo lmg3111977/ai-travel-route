@@ -332,3 +332,20 @@ def test_replace_pool_skips_the_replaced_places_brand():
     old = dc_replace(rows[0], id="old", name_ko="스키야 난바점", name_local="")
     preferred, rest = replace.pool_order(named, [], old)
     assert [r.name_ko for r in preferred] == ["로컬 식당 미나미", "라멘 하나"] and [r.name_ko for r in rest] == ["스키야 우메다점"]
+
+
+def test_replace_penalty_follows_the_recs_candidate_themes_not_the_request(client, svc, monkeypatch):
+    # 요청 테마는 하나여도 다른 테마의 꼭 갈 곳이 후보에 있으면 추천(route_for)처럼 벌점을 쓴다
+    rec, themes = recommend(client, svc, seed=SEED, themes=["sight"], must_visit=["pl_fx_13"])  # 구로몬 시장(food)
+    seen = []
+    real = search.best_route
+
+    def spy(*a, **kw):
+        seen.append(kw.get("same_theme_penalty", 0.0))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(search, "best_route", spy)
+    old = next(i for i in rec["result"]["order"] if themes[i] == "sight")
+    r = client.post("/api/routes/replace", json=body(rec, old))
+    assert r.status_code == 200, r.text
+    assert set(seen) == {pipeline.SAME_THEME_PENALTY}
