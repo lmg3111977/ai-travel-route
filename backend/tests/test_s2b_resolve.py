@@ -312,8 +312,57 @@ def test_plan_respects_limit_and_counts_pro_calls():
 
 
 def test_plan_limit_cannot_exceed_daily_quota():
+    assert len(rg.plan([], [{"k": i} for i in range(700)], phase="others", limit=600)["others"]) == 600
     with pytest.raises(ValueError):
-        rg.plan([], [], phase="others", limit=151)
+        rg.plan([], [], phase="others", limit=601)
+
+
+def test_default_limit_is_within_daily_quota():
+    assert rg.DAILY_SEARCH_QUOTA == 600 and 0 < rg.DEFAULT_LIMIT <= rg.DAILY_SEARCH_QUOTA
+    assert rg.parse_args(["--phase", "others"]).limit == rg.DEFAULT_LIMIT
+
+
+# ---------- Pro 월 사용 가드 ----------
+
+from datetime import date  # noqa: E402
+
+
+def _usage(tmp_path, rows):
+    path = tmp_path / "usage.csv"
+    path.write_text("date,city,pro_calls\n" + "".join(f"{d},{c},{n}\n" for d, c, n in rows), encoding="utf-8")
+    return path
+
+
+def test_seed_usage_starts_with_december_187():
+    assert rg.pro_used_this_month(rg.USAGE_CSV, date(2026, 12, 11)) == 187
+
+
+def test_month_limit_shrinks_near_guard_and_stops_at_it(tmp_path):
+    today = date(2026, 12, 11)
+    path = _usage(tmp_path, [("2026-12-10", "seed", 187), ("2026-12-11", "osaka", 4000)])
+    assert rg.month_limit(590, path, today) == 590  # 남은 613 ≥ 590
+    path = _usage(tmp_path, [("2026-12-10", "seed", 4500)])
+    assert rg.month_limit(590, path, today) == 300
+    path = _usage(tmp_path, [("2026-12-10", "seed", rg.MONTHLY_PRO_GUARD), ("2026-12-11", "x", 50)])
+    assert rg.month_limit(590, path, today) == 0
+
+
+def test_month_limit_ignores_other_months_and_missing_file(tmp_path):
+    path = _usage(tmp_path, [("2026-11-30", "osaka", 4700), ("2027-01-02", "osaka", 10)])
+    assert rg.month_limit(590, path, date(2026, 12, 11)) == 590
+    assert rg.month_limit(590, tmp_path / "none.csv", date(2026, 12, 11)) == 590
+
+
+def test_record_pro_usage_appends_only_date_city_count(tmp_path):
+    path = tmp_path / "usage.csv"
+    rg.record_pro_usage("osaka", 0, path, date(2026, 12, 11))  # 0건은 기록하지 않음
+    assert not path.exists()
+    rg.record_pro_usage("osaka", 120, path, date(2026, 12, 11))
+    rg.record_pro_usage("tokyo", 30, path, date(2026, 12, 12))
+    assert path.read_text(encoding="utf-8").split() == [
+        "date,city,pro_calls", "2026-12-11,osaka,120", "2026-12-12,tokyo,30"]
+    assert rg.pro_used_this_month(path, date(2026, 12, 20)) == 150
+    assert set(rg.USAGE_FIELDS) == {"date", "city", "pro_calls"}  # 구글 데이터 열 없음
 
 
 def test_network_error_becomes_places_error(monkeypatch):
