@@ -179,6 +179,23 @@ async function multiResult() {
   return w;
 }
 
+it("D-080: 여러 날 결과도 route-cond 아래·탭 바 위에 반영 단서 배지, 빈 목록이면 없다", async () => {
+  (events[events.length - 1] as Record<string, unknown>).applied_note_tags = ["걷기 적게", "카페 포함", "야경"];
+  const w = await multiResult();
+  const box = w.get('[data-testid="applied-note-tags"]');
+  expect(box.get(".note-tags-label").text()).toBe("반영됨");
+  expect(box.findAll(".note-tag").map((x) => x.text())).toEqual(["걷기 적게", "카페 포함", "야경"]);
+  const html = w.get('[data-testid="result"]').html();
+  expect(html.indexOf('data-testid="route-cond"')).toBeLessThan(html.indexOf('data-testid="applied-note-tags"'));
+  expect(html.indexOf('data-testid="applied-note-tags"')).toBeLessThan(html.indexOf('role="tablist"'));
+});
+
+it("D-080: 여러 날 결과에서 applied_note_tags가 빈 목록이면 반영 단서 줄이 없다", async () => {
+  (events[events.length - 1] as Record<string, unknown>).applied_note_tags = [];
+  const w = await multiResult();
+  expect(w.find('[data-testid="applied-note-tags"]').exists()).toBe(false);
+});
+
 it("여러 날 결과: 머리·조건 요약·탭 바(전체 + 3일)·처음엔 [전체]가 열려 날짜별 요약 카드가 나온다", async () => {
   const w = await multiResult();
   const t = defaultTripDate();
@@ -373,6 +390,8 @@ it("[전체] 상세 지도에서도 날짜별 색 범례가 보인다(기본 지
   await vi.waitFor(() => expect(maps.calls).toContain("all:1,2,3"));
   const legend = w.get('[data-testid="day-legend"]');
   expect(legend.classes()).toContain("live");
+  // 권장-2: 범례는 상세 지도 칸(.map) 뒤에 있어야 구글 지도 위에 안정적으로 뜬다
+  expect(w.get(".map").element.compareDocumentPosition(legend.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(legend.element.closest('[data-testid="static-wrap"]')).toBeNull();
   expect(legend.element.closest('[data-testid="map-area"]')).not.toBeNull();
   expect((legend.element.closest(".static-wrap") as HTMLElement | null)?.style.display ?? "").not.toBe("none");

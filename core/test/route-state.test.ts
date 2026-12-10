@@ -53,6 +53,16 @@ describe("reduceRoute", () => {
     expect(s.fallback).toBe(true);
   });
 
+  it("keeps the applied note tags from done (D-080): empty · up to 5 · old server without the field", () => {
+    expect(initialRouteState().appliedNoteTags).toEqual([]); // 새 추천 시작
+    const done = (extra: object): RouteEvent => ({ type: "done", rec_id: "r1", fallback: false, ...extra }) as RouteEvent;
+    expect(run([done({ applied_note_tags: [] })]).appliedNoteTags).toEqual([]);
+    const five = ["a", "b", "c", "d", "e"];
+    expect(run([done({ applied_note_tags: five })]).appliedNoteTags).toEqual(five);
+    expect(run([done({})]).appliedNoteTags).toEqual([]); // 필드 없는 옛 응답
+    expect(run([{ type: "accepted", rec_id: "r1" }, { type: "stage", name: "filtering" }]).appliedNoteTags).toEqual([]); // done 전
+  });
+
   it("remembers when the note could not be used (R1, D-058)", () => {
     const s = run([{ type: "done", rec_id: "r1", fallback: false, note_unused: true }]);
     expect(s.noteUnused).toBe(true);

@@ -125,7 +125,7 @@ FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간"
             "exclude_ids": "이미 본 장소", "rec_id": "추천 번호", "replace_id": "바꿀 장소", "kept_ids": "지금 루트",
             "note": "하고 싶은 것", "kind": "의견 종류", "stars": "별점", "place_id": "신고할 장소", "reason": "신고 사유",
             "base_city": "기준 도시", "range": "이동 범위", "less_walking": "걷기 적게",
-            "must_visit": "꼭 갈 곳", "q": "장소 이름", "limit": "검색 개수",
+            "must_visit": "꼭 갈 곳", "custom_must_visit": "꼭 갈 곳", "custom_places": "꼭 갈 곳", "q": "장소 이름", "limit": "검색 개수",
             "days": "여행 일수", "regions": "여행 지역", "day": "바꿀 날"}
 
 
@@ -424,6 +424,8 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
         raise Refused(404, ErrorCode.REC_NOT_FOUND, "장소 정보가 바뀌어 이 추천은 더 바꿀 수 없습니다. 다시 추천을 받아 주세요") from None
     except replace.BadDay:
         raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 바꿀 날") from None
+    except replace.BadCustom:
+        raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 꼭 갈 곳") from None
     except replace.BadRoute:
         raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 지금 루트") from None
     except replace.NoCandidate:

@@ -71,6 +71,16 @@ describe("목업 API", () => {
     expect(api.searchPlaces("osaka", "없는이름zzz")).toEqual([]);
   });
 
+  it("D-080: note가 있으면 done에 applied_note_tags 예시, 없으면 빈 목록(단일·여러 날)", () => {
+    const api = createMockApi();
+    const tags = (ev: RouteEvent[]) => (ev.find((e) => e.type === "done") as Extract<RouteEvent, { type: "done" }>).applied_note_tags;
+    expect(tags(api.routeEvents({ ...REQ, note: "조용한 카페" }))).toEqual(["걷기 적게", "카페 포함"]);
+    expect(tags(api.routeEvents(REQ))).toEqual([]);
+    expect(tags(api.routeEvents({ ...REQ, note: "  " }))).toEqual([]);
+    expect(tags(api.routeEvents({ ...REQ, duration: "multi", days: 2, note: "카페" }))).toEqual(["걷기 적게", "카페 포함"]);
+    expect(tags(api.routeEvents({ ...REQ, duration: "multi", days: 2 }))).toEqual([]);
+  });
+
   it("P4: 바꾸기 응답의 route는 start를 유지한다", () => {
     const api = createMockApi();
     const ev = api.routeEvents(REQ);

@@ -205,7 +205,8 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
             pipeline.log.warning("메모 임베딩 실패 %s — 메모 없이 후보를 고름", st.embed_status)
     all_rows = [r for c in cities for r in rows_by_city[c]]
     city_of = {r.id: c for c in cities for r in rows_by_city[c]}
-    must = await pipeline._must_visit(control, st, all_rows, svc, merged)
+    must = await pipeline._must_visit(control, st, all_rows, svc, merged, [infos[c] for c in cities])
+    city_of |= st.custom_city  # D-081 지도에서 고른 임시 장소: 그 좌표가 든 도시
     must_ids = {m.id for m in must}
 
     # 문장 출발지·숙소(D-079 A안: 입력 칸 없이 문장에서)·near 지역 → 그 도시의 모든 날 출발점

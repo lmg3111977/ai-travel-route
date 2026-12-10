@@ -200,6 +200,40 @@ def match_name(name: str, rows: Sequence[PlaceRow]) -> PlaceRow | None:
     return min(inner, key=lambda lr: (-lr[0], lr[1].id))[1] if inner else None
 
 
+# ---------- D-081 지도에서 고른 꼭 갈 곳(우리 DB 밖 장소, 요청 1회만) ----------
+
+CUSTOM_BBOX_MARGIN = 0.5  # [제안] 도시 bbox 각 변의 여유(도, 약 50km): 근교·공항까지 받고 다른 도시·나라 좌표는 받지 않음
+CUSTOM_MATCH_M = 50       # [제안] 우리 장소와 이 거리 안이고 이름이 같으면 같은 곳으로 본다
+
+
+def near_city(city: CityInfo, lat: float, lng: float) -> bool:
+    """좌표가 도시 bbox ± CUSTOM_BBOX_MARGIN 안인지."""
+    b, m = city.bbox, CUSTOM_BBOX_MARGIN
+    return b["min_lat"] - m <= lat <= b["max_lat"] + m and b["min_lng"] - m <= lng <= b["max_lng"] + m
+
+
+def match_custom(item, rows: Sequence[PlaceRow]) -> PlaceRow | None:
+    """지도 선택 장소(name·lat·lng·google_place_id) → 우리 장소: 같은 구글 place id 먼저, 없으면 CUSTOM_MATCH_M 안에서
+    정규화한 이름(한글·현지어)이 같은 가장 가까운 곳. 없으면 None."""
+    if item.google_place_id:
+        same = next((r for r in rows if r.google_place_id == item.google_place_id), None)
+        if same is not None:
+            return same
+    n = norm_name(item.name)
+    near = [(distance_m((item.lat, item.lng), (r.lat, r.lng)), r.id, r) for r in rows
+            if n and n in (norm_name(r.name_ko), norm_name(r.name_local))]
+    near = [x for x in near if x[0] <= CUSTOM_MATCH_M]
+    return min(near)[2] if near else None
+
+
+def custom_row(pid: str, item, theme: str) -> PlaceRow:
+    """우리 DB에 없는 지도 선택 장소의 메모리 전용 행(저장하지 않음). 테마 = 요청 첫 테마, 소개 근거 없음(→ 템플릿 소개),
+    휴무 모름."""
+    return PlaceRow(id=pid, name_ko=item.name, name_local="", theme=theme, area=None, price_band=None, stay_min=None,
+                    closed_days=None, is_community_pick=False, lesser_known=False,
+                    google_place_id=item.google_place_id, lat=item.lat, lng=item.lng)
+
+
 def search_places(rows: Sequence[PlaceRow], q: str, limit: int) -> list[PlaceRow]:
     """GET /api/places/search: 이름(한글·현지어)·구역 부분 일치. 순위 = 같은 이름 → 앞부분 일치 → 이름 안 → 구역, 같으면 이름·id 순."""
     n = norm_name(q)
