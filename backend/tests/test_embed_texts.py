@@ -121,4 +121,4 @@ def test_city_is_passed_to_select_and_fixture(capsys):
         et.main(["--fixture", "--fake", "--city", "tokyo"])
     assert et.main(["--fixture", "--fake"]) == 0 and "도시 osaka" in capsys.readouterr().out
     with pytest.raises(SystemExit):
-        et.main(["--fixture", "--city", "nagoya"])
+        et.main(["--fixture", "--city", "seoul"])

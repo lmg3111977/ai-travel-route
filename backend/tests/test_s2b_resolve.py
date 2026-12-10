@@ -374,7 +374,7 @@ def test_seed_paths_are_per_city():
     t = rg.parse_args(["--phase", "gallery", "--city", "tokyo"])
     assert t.manual_csv == BACKEND / "seed" / "tokyo_mymaps_manual.csv"
     with pytest.raises(SystemExit):
-        rg.parse_args(["--phase", "gallery", "--city", "nagoya"])
+        rg.parse_args(["--phase", "gallery", "--city", "seoul"])
 
 
 def test_gallery_sql_takes_city_bbox():

@@ -219,4 +219,4 @@ def test_decisions_csv_is_per_city():
     assert mp.parse_args(["--city", "tokyo"]).decisions == BACKEND / "seed" / "tokyo_match_decisions.csv"
     assert mp.parse_args(["--city", "tokyo", "--decisions", "x.csv"]).decisions == Path("x.csv")
     with pytest.raises(SystemExit):
-        mp.parse_args(["--city", "nagoya"])
+        mp.parse_args(["--city", "seoul"])

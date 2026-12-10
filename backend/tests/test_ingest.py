@@ -501,14 +501,14 @@ def test_tokyo_bbox_has_sensoji_not_osaka_castle():
 
 
 def test_unknown_city_is_rejected():
-    with pytest.raises(ValueError, match="nagoya"):
-        common.get_city("nagoya")
+    with pytest.raises(ValueError, match="seoul"):
+        common.get_city("seoul")
     tokyo_kml = ["--kml", "a.kml", "--map-id", "m1"]  # 내 지도는 오사카 말고는 KML·map_id 필수
     for mod, extra in ((kml, tokyo_kml), (wv, []), (ov, [])):
         assert mod.parse_args([]).city == "osaka"
         assert mod.parse_args(["--city", "tokyo", *extra]).city == "tokyo"
         with pytest.raises(SystemExit):
-            mod.parse_args(["--city", "nagoya"])
+            mod.parse_args(["--city", "seoul"])
 
 
 def test_kml_defaults_only_for_osaka():

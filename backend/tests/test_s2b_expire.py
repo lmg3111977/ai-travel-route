@@ -17,11 +17,11 @@ def days_ago(n):
 
 
 def test_refresh_targets_before_30_days():
-    rows = [{"google_place_id": "A", "fetched_at": days_ago(1)},
-            {"google_place_id": "B", "fetched_at": days_ago(28)},
+    rows = [{"google_place_id": "A", "fetched_at": days_ago(19)},
+            {"google_place_id": "B", "fetched_at": days_ago(21)},
             {"google_place_id": "C", "fetched_at": days_ago(31)}]
     t = ec.refresh_targets(rows, NOW)
-    assert [r["google_place_id"] for r in t["refresh"]] == ["B", "C"]   # 27일 넘으면 재조회
+    assert [r["google_place_id"] for r in t["refresh"]] == ["B", "C"]   # 20일 넘으면 재조회(D-085 [제안])
     assert [r["google_place_id"] for r in t["overdue"]] == ["C"]        # 30일 넘으면 실패 시 삭제
 
 
@@ -130,11 +130,12 @@ def test_plan_counts_same_queue_as_daily_job(capsys):
     cache = [{"google_place_id": "B", "fetched_at": days_ago(28)},
              {"google_place_id": "U", "fetched_at": days_ago(31), "used": False}]
     t = ec.refresh_targets(cache, NOW)
-    assert jobs.refresh_queue(t, ["M1", "M2"]) == ["M1", "M2", "B"]
-    ec.print_plan(t, ["M1", "M2"], [], limit=20)
+    missing = [{"google_place_id": "M1"}, {"google_place_id": "M2"}]
+    assert jobs.refresh_queue(t, missing) == ["M1", "M2", "B"]
+    ec.print_plan(t, missing, [], limit=20)
     out = capsys.readouterr().out
     assert "Place Details Essentials 3(최대" in out
-    ec.print_plan(t, ["M1", "M2"], [], limit=2)
+    ec.print_plan(t, missing, [], limit=2)
     assert "Place Details Essentials 2(최대" in capsys.readouterr().out
 
 
