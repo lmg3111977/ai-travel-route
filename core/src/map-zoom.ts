@@ -42,20 +42,25 @@ export function coverOf(w: number, h: number, imgW: number, imgH: number) {
   return { k, ox: (w - imgW * k) / 2, oy: (h - imgH * k) / 2 };
 }
 
-/** 어떤 보기도 이미지 밖(빈 곳)이 틀 안에 보이지 않게 위치를 묶는다(배율은 그대로). */
-export function clampView(v: ZoomView, w: number, h: number, imgW: number, imgH: number): ZoomView {
+/** 어떤 보기도 이미지 밖(빈 곳)이 틀 안에 보이지 않게 위치를 묶는다(배율은 그대로). visW는 오른쪽이 패널에 가려졌을 때 실제로 보이는 폭(기본 w). */
+export function clampView(v: ZoomView, w: number, h: number, imgW: number, imgH: number, visW = w): ZoomView {
   const { ox, oy } = coverOf(w, h, imgW, imgH);
-  const lim = (t: number, size: number, o: number) => Math.min(-v.scale * o, Math.max(size - v.scale * (size - o), t));
-  return { scale: v.scale, x: lim(v.x, w, ox), y: lim(v.y, h, oy) };
+  const lim = (t: number, size: number, o: number, vis = size) => Math.min(-v.scale * o, Math.max(vis - v.scale * (size - o), t));
+  return { scale: v.scale, x: lim(v.x, w, ox, visW), y: lim(v.y, h, oy) };
 }
 
-/** 이미지 좌표 상자가 틀 가운데에 여백 pad를 두고 보이도록 하는 보기(배율은 1~4배, 위치는 이미지 밖이 안 보이게). */
-export function fitBox(b: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number, imgW: number, imgH: number, pad = 40): ZoomView {
+/**
+ * 이미지 좌표 상자가 틀 가운데에 여백 pad를 두고 보이도록 하는 보기(배율은 1~4배, 위치는 이미지 밖이 안 보이게).
+ * padRight > 0이면 틀 오른쪽 padRight px를 패널이 가린 것으로 보고, 가려지지 않은 왼쪽 영역(w − padRight)의 가운데에 맞춘다.
+ * 이미지는 실제 틀(w) 기준 cover로 놓여 있으므로 오프셋·cover 배율은 w로 계산하고, 배율과 목표 중심만 좁힌 영역으로 정한다.
+ */
+export function fitBox(b: { x0: number; y0: number; x1: number; y1: number }, w: number, h: number, imgW: number, imgH: number, pad = 40, padRight = 0): ZoomView {
   const { k, ox, oy } = coverOf(w, h, imgW, imgH);
   const bw = Math.max((b.x1 - b.x0) * k, 1), bh = Math.max((b.y1 - b.y0) * k, 1);
-  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min((w - 2 * pad) / bw, (h - 2 * pad) / bh)));
+  const tw = Math.max(1, w - Math.max(0, padRight)); // 가려지지 않은 영역의 너비
+  const scale = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min((tw - 2 * pad) / bw, (h - 2 * pad) / bh)));
   const cx = ox + k * (b.x0 + b.x1) / 2, cy = oy + k * (b.y0 + b.y1) / 2;
-  return clampView({ scale, x: w / 2 - scale * cx, y: h / 2 - scale * cy }, w, h, imgW, imgH);
+  return clampView({ scale, x: tw / 2 - scale * cx, y: h / 2 - scale * cy }, w, h, imgW, imgH, tw);
 }
 
 /**
@@ -85,16 +90,18 @@ export const mercLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y)
  * 이전 `fitBounds`처럼 짧은 구간도 한도 안에서 끝까지 확대한다.
  * 구글 지도 JS에는 줌 애니메이션이 없어 카드 이동을 직접 움직이려면 도착 시점을 미리 알아야 한다. 틀 크기를 모르면 null.
  */
-export function fitCamera(pts: { lat: number; lng: number }[], w: number, h: number, padding: number, maxZoom = 22): Camera | null {
+export function fitCamera(pts: { lat: number; lng: number }[], w: number, h: number, padding: number, maxZoom = 22, padRight = 0): Camera | null {
   if (!pts.length || !(w > 0) || !(h > 0)) return null;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const p of pts) {
     const x = mercX(p.lng), y = mercY(p.lat);
     if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
   }
-  const availW = Math.max(1, w - 2 * padding), availH = Math.max(1, h - 2 * padding);
+  const pr = Math.max(0, Math.min(padRight, w - 1)); // 오른쪽을 패널이 가린 폭: 가려지지 않은 왼쪽 영역에 맞춘다
+  const availW = Math.max(1, w - pr - 2 * padding), availH = Math.max(1, h - 2 * padding);
   const zoom = Math.min(maxZoom, Math.log2(Math.min(availW / (Math.max(x1 - x0, 1e-12) * 256), availH / (Math.max(y1 - y0, 1e-12) * 256))));
-  return { lat: mercLat((y0 + y1) / 2), lng: ((x0 + x1) / 2) * 360 - 180, zoom };
+  const cx = (x0 + x1) / 2 + pr / 2 / (256 * 2 ** zoom); // 구글 지도는 가운데가 틀 가운데라, 가려진 폭의 절반만큼 오른쪽으로
+  return { lat: mercLat((y0 + y1) / 2), lng: cx * 360 - 180, zoom };
 }
 
 /**

@@ -10,8 +10,9 @@ import {
 // names: 장소 id → 이름(번호 핀 버튼 이름 "{n}번 {이름}"용)
 // startTitle: 출발 핀 말풍선("{이름} 출발", 핀은 aria-hidden이라 눈으로 보는 보조)
 // active: 지금 보이는 지도인지(여러 날은 날짜 탭마다 지도 한 장씩 두고 숨겨 둠). 다시 보이게 되면 그 지도의 전체 보기로 돌아간다
-const props = withDefaults(defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null; names?: Record<string, string>; startTitle?: string; active?: boolean }>(),
-  { names: () => ({}), active: true });
+// padRight: 보정 패널이 지도 오른쪽을 가린 폭(px). 고른 구간 선이 그만큼 뺀 왼쪽 영역에 맞춰진다(결과.md 5-1-5)
+const props = withDefaults(defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null; names?: Record<string, string>; startTitle?: string; active?: boolean; padRight?: number }>(),
+  { names: () => ({}), active: true, padRight: 0 });
 // pick: 장소 번호 핀을 눌렀다(마우스·터치·Enter·Space) — 화면이 카드를 누른 것과 같게 처리. [전체] 지도(여러 날) 핀은 일차(day)도 넘긴다
 const emit = defineEmits<{ error: []; pick: [id: string, day?: number] }>();
 // 번호 핀에서 시작한 누름은 지도 끌기·더블클릭 확대가 아니라 핀 누르기
@@ -43,7 +44,7 @@ const css = (v: ZoomView) => `translate(${v.x}px, ${v.y}px) scale(${v.scale})`;
 function setView(target: ZoomView, animate = false) {
   const from = shown(); // 이동 중에 다시 누르면 지금 위치에서 이어 간다
   run?.cancel(); run = undefined;
-  const v = clampView(target, size.value.w, size.value.h, imgW.value, imgH.value); // 어떤 보기도 이미지 밖이 안 보이게
+  const v = clampView(target, size.value.w, size.value.h, imgW.value, imgH.value, Math.max(1, size.value.w - props.padRight)); // 어떤 보기도 이미지 밖이 안 보이게(패널이 가린 오른쪽은 빼고)
   view.value = v;
   const el = layer.value;
   if (!animate || !el?.animate || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
@@ -72,13 +73,15 @@ onMounted(() => {
 });
 watch(size, () => { if (!run) setView(view.value); }); // 칸 크기가 바뀌면 지금 보기도 이미지 밖이 안 보이게 다시 묶는다
 // 상세 지도와 같게: 장소 = 그 핀을 가운데로 + 구글 줌 max(현재, 16), 구간 = 그 선을 여백 80px로 맞춤, 해제 = 전체 보기
-watch(() => props.focus, (f) => {
+function refocus(f: MapFocus | null) {
   const { w, h } = size.value;
   const pin = f?.kind === "place" ? props.overlay.pins.find((p) => p.id === f.id) : undefined;
   const box = f?.kind === "leg" ? focusBox(props.overlay, f) : null;
   setView(pin ? zoomToward(pin, view.value, w, h, imgW.value, imgH.value, props.overlay.zoom ?? 0)
-    : box ? fitBox(box, w, h, imgW.value, imgH.value, 80) : home.value, true);
-});
+    : box ? fitBox(box, w, h, imgW.value, imgH.value, 80, props.padRight) : home.value, true);
+}
+watch(() => props.focus, refocus);
+watch(() => props.padRight, () => { if (props.focus?.kind === "leg") refocus(props.focus); else setView(view.value); }); // 패널을 열고 닫으면 고른 구간을 다시 맞춘다
 const moved = computed(() => !same(view.value, home.value));
 // 확대 끝에 닿으면 그 버튼은 더 할 일이 없으니 비활성(감사 A24). zoomAt이 1~4배로 묶는다
 const atMax = computed(() => view.value.scale >= MAX_ZOOM);
