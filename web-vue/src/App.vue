@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } fro
 import {
   addSeen, applyReplace, buildReplaceRequest, dayCount, dayDate, dayPlaces, dayView, drawAll, errorNotice, formatTripDate, isMultiDay, loadSeen, replaceErrorText, replaceRoute, saveSeen, shortDate, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticMapUrlAll, staticOverlay, staticOverlayAll, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type LatLng, type MapFocus, type PlaceSearchItem, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
+  type LatLng, type MapFocus, type PlaceSearchItem, type RouteState, LEGAL_DOCS, type LegalPath, legalChangeTag, minScrollDelta,
   COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
@@ -28,6 +28,7 @@ const siteKey = env.VITE_TURNSTILE_SITE_KEY || "";
 // 라우터 없이 경로만 나눈다(Workers not_found_handling=single-page-application이 /attributions·/privacy·/terms도 index.html로 보냄)
 const path = location.pathname.replace(/\/+$/, "");
 const legalPath = Object.hasOwn(LEGAL_DOCS, path) ? (path as LegalPath) : null;
+const changeTag = legalChangeTag(new Date()); // 약관·방침 개정 7일 전 고지: 푸터 링크 옆 "(12월 18일 변경)", 시행일부터 빈 글
 const isTextPage = isDocPath(path); // 글만 있는 화면(출처·방침·약관): 지도·도시 목록을 안 씀
 // 탭·방문 기록에서 화면을 구분하게 화면마다 제목(감사 A29, WCAG 2.4.2). 메인은 index.html 그대로
 if (isTextPage) document.title = `${DOC_TITLE[path]} · AI 여행 루트`;
@@ -558,8 +559,8 @@ async function run(excludeIds: string[] = []) {
       <LegalPage v-if="legalPath" :path="legalPath" />
       <AttributionsPage v-else />
       <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
-        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a> ·
-        <a href="/terms" data-testid="terms-link">이용약관</a></footer>
+        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg"> {{ changeTag }}</small></a> ·
+        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg"> {{ changeTag }}</small></a></footer>
     </section>
     <!-- 메인(조건)·대기: 가운데 열(D-059 ⑥ size-col) -->
     <section v-else-if="!showMap" class="page">
@@ -580,8 +581,8 @@ async function run(excludeIds: string[] = []) {
         </WaitingPanel>
       </div></div>
       <footer class="ft doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a>
-        <a href="/terms" data-testid="terms-link">이용약관</a>
-        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></footer>
+        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg"> {{ changeTag }}</small></a>
+        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg"> {{ changeTag }}</small></a></footer>
     </section>
     <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
@@ -599,8 +600,8 @@ async function run(excludeIds: string[] = []) {
         <template #footer>
           <!-- 누르면 팝업(DocDialog), 주소로 직접 들어오면 페이지(메인·대기 바닥 .ft도 같음) -->
           <span class="doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
-            <a href="/terms" data-testid="terms-link">이용약관</a> ·
-            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></span>
+            <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg"> {{ changeTag }}</small></a> ·
+            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg"> {{ changeTag }}</small></a></span>
         </template>
       </ResultPanel>
     </section>
@@ -659,6 +660,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .page-main { flex: 1; display: flex; justify-content: center; padding: var(--space-xxl) var(--space-xl) calc(var(--space-xxl) * 2); }
 .col { width: 100%; max-width: var(--size-col); }
 .ft { padding: 0 var(--space-xxl) var(--space-sm); font-size: var(--font-size-sm); display: flex; gap: var(--space-xl); justify-content: center; flex-wrap: wrap; }
+.chg { font-size: var(--font-size-xs); margin-left: var(--space-xs); }
 .ft a { color: var(--color-muted); display: inline-flex; align-items: center; min-height: var(--size-touch); }
 
 /* 메인: 주인공 = 제목 + 입력칸(D-055) */
