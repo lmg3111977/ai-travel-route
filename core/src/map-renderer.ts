@@ -1,7 +1,8 @@
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import type { LatLng, Place } from "./contract";
 import type { LegPath } from "./timeline";
-import { color, font } from "./design-tokens";
+import { color, font, motion } from "./design-tokens";
+import { fitCamera, type Camera } from "./map-zoom";
 import { START_COLOR, START_LABEL, TRANSIT_COLOR, WALK_COLOR, type MapFocus } from "./static-map";
 
 /** [전체] 지도(P5)에서 한 날을 그리는 데 필요한 값: 방문 순서의 장소·구간 선·출발점, 날짜 색. */
@@ -79,18 +80,47 @@ export async function createMapRenderer(
   let capture = false; // 다음 멈춤의 시점을 전체 보기로 기억
   let queued: MapFocus | undefined; // 전체 보기를 기억하기 전에 온 강조(상세 지도를 열 때)는 기억한 뒤 적용
 
-  function goHome() {
+  function goHome(animate = false) {
     if (!home) return;
+    if (animate && !capture && homeCam && fly(homeCam)) return; // 기억해 둔 전체 보기 시점으로 곧장(새 전체 보기가 확정되는 중이면 아님)
+    stopFly(); // 새 루트·날짜를 맞출 때 옛 움직임이 덮어쓰지 않게
     capture = true;
     map.fitBounds(home, 48);
   }
-  map.addListener("dragstart", () => { capture = false; }); // fitBounds가 안 움직여 idle이 없었으면, 손으로 옮긴 곳을 전체 보기로 잘못 기억하지 않게
+  // 카드 이동 애니메이션(M4): 구글 지도 JS는 줌을 움직여 주지 않아(panTo 뒤 setZoom은 바로 뛴다) 시점을 프레임마다 직접 옮긴다.
+  let raf: number | undefined;
+  let flying = false;
+  function stopFly() { if (raf !== undefined) globalThis.cancelAnimationFrame?.(raf); raf = undefined; flying = false; }
+  /** 지금 시점에서 to까지 motion.focus 동안 같은 속도로 옮긴다. 못 하면(reduced-motion·API 없음) false → 호출자가 바로 옮긴다. */
+  function fly(to: Camera | null): boolean {
+    stopFly();
+    const c = map.getCenter(), z = map.getZoom();
+    const dur = parseFloat(motion.focus);
+    if (!to || !c || z === undefined || !(dur > 0) || typeof map.moveCamera !== "function" || typeof globalThis.requestAnimationFrame !== "function"
+      || (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) return false;
+    const from = { lat: c.lat(), lng: c.lng(), zoom: z };
+    let t0: number | undefined;
+    flying = true;
+    const step = (now: number) => {
+      t0 ??= now;
+      const k = Math.min(1, (now - t0) / dur); // motion.easing = linear
+      map.moveCamera({ center: { lat: from.lat + (to.lat - from.lat) * k, lng: from.lng + (to.lng - from.lng) * k }, zoom: from.zoom + (to.zoom - from.zoom) * k });
+      if (k < 1) raf = globalThis.requestAnimationFrame(step); else stopFly();
+    };
+    raf = globalThis.requestAnimationFrame(step);
+    return true;
+  }
+  const lat = (p: google.maps.LatLng | google.maps.LatLngLiteral) => (typeof p.lat === "function" ? p.lat() : p.lat);
+  const lng = (p: google.maps.LatLng | google.maps.LatLngLiteral) => (typeof p.lng === "function" ? p.lng() : p.lng);
+  for (const e of ["wheel", "pointerdown", "dblclick", "touchstart"]) el.addEventListener?.(e, stopFly, { passive: true }); // 손으로 만지면 움직임을 멈춘다
+  map.addListener("dragstart", () => { stopFly(); capture = false; }); // fitBounds가 안 움직여 idle이 없었으면, 손으로 옮긴 곳을 전체 보기로 잘못 기억하지 않게
   map.addListener("idle", () => {
+    if (flying) return; // 움직이는 중의 멈춤은 무시, 끝난 뒤 멈춤에서 처리
     const c = map.getCenter(), zoom = map.getZoom();
     if (!c || zoom === undefined) return;
     if (capture) { homeCam = { zoom, lat: c.lat(), lng: c.lng() }; capture = false; }
     if (queued) { const f = queued; queued = undefined; applyFocus(f); return; }
-    opts.onMoved?.(!!homeCam && (zoom !== homeCam.zoom
+    opts.onMoved?.(!!homeCam && (Math.abs(zoom - homeCam.zoom) > 1e-6
       || Math.abs(c.lat() - homeCam.lat) > 1e-7 || Math.abs(c.lng() - homeCam.lng) > 1e-7));
   });
   let routeMarkers: google.maps.marker.AdvancedMarkerElement[] = []; // 출발 핀·"추정" 표시
@@ -113,11 +143,11 @@ export async function createMapRenderer(
     if (leg) {
       const b = new LatLngBounds();
       leg.path.forEach((pt) => b.extend(pt));
-      map.fitBounds(b, 80);
+      if (!fly(fitCamera(leg.path, el.clientWidth, el.clientHeight, 80))) map.fitBounds(b, 80);
     } else if (f?.kind === "place") {
       const pos = markers.get(f.id)?.marker.position;
-      if (pos) { map.panTo(pos); map.setZoom(Math.max(map.getZoom() ?? 0, 16)); }
-    } else goHome();
+      if (pos && !fly({ lat: lat(pos), lng: lng(pos), zoom: Math.max(map.getZoom() ?? 0, 16) })) { map.panTo(pos); map.setZoom(Math.max(map.getZoom() ?? 0, 16)); }
+    } else goHome(true);
   }
 
   return {
@@ -201,8 +231,9 @@ export async function createMapRenderer(
       queued = capture && f ? f : undefined;
       if (!queued) applyFocus(f);
     },
-    resetView: goHome,
+    resetView: () => goHome(true),
     clear() {
+      stopFly();
       markers.forEach(({ marker }) => (marker.map = null));
       markers = new Map();
       clearRoute();

@@ -73,3 +73,21 @@ export function zoomToward(pt: Point, cur: ZoomView, w: number, h: number, imgW:
 /** 배율 scale이 상세 지도(구글 지도)의 몇 줌에 해당하는지. */
 export const googleZoomOf = (scale: number, w: number, h: number, imgW: number, imgH: number, imgZoom: number) =>
   imgZoom + Math.log2(scale * coverOf(w, h, imgW, imgH).k);
+
+/** 상세 지도(구글)의 시점: 가운데와 줌. */
+export type Camera = { lat: number; lng: number; zoom: number };
+const mercY = (lat: number) => { const r = (lat * Math.PI) / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
+const mercLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+
+/**
+ * 점들을 w×h 틀에 사방 여백 padding으로 맞추는 시점(구글 `fitBounds(b, padding)`와 같은 뜻, 확대 한도 18).
+ * 구글 지도 JS에는 줌 애니메이션이 없어 카드 이동을 직접 움직이려면 도착 시점을 미리 알아야 한다. 틀 크기를 모르면 null.
+ */
+export function fitCamera(pts: { lat: number; lng: number }[], w: number, h: number, padding: number): Camera | null {
+  if (!pts.length || !(w > 0) || !(h > 0)) return null;
+  const xs = pts.map((p) => (p.lng + 180) / 360), ys = pts.map((p) => mercY(p.lat));
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const availW = Math.max(1, w - 2 * padding), availH = Math.max(1, h - 2 * padding);
+  const zoom = Math.min(18, Math.log2(Math.min(availW / (Math.max(x1 - x0, 1e-12) * 256), availH / (Math.max(y1 - y0, 1e-12) * 256))));
+  return { lat: mercLat((y0 + y1) / 2), lng: ((x0 + x1) / 2) * 360 - 180, zoom };
+}
