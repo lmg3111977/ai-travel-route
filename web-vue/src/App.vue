@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from "vue";
 import {
-  addSeen, applyReplace, errorNotice, formatTripDate, loadSeen, replaceErrorText, replaceRoute, saveSeen, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticOverlay, streamRoute,
+  addSeen, applyReplace, buildReplaceRequest, dayCount, dayDate, dayPlaces, dayView, drawAll, errorNotice, formatTripDate, isMultiDay, loadSeen, replaceErrorText, replaceRoute, saveSeen, shortDate, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticMapUrlAll, staticOverlay, staticOverlayAll, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
   type LatLng, type MapFocus, type PlaceSearchItem, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
   COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
@@ -55,19 +55,36 @@ const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 �
 const checkBox = ref<InstanceType<typeof TurnstileBox>>();
 const example = ref<InstanceType<typeof ExampleDialog>>();
 const THEME_KO = { sight: "관광지", food: "맛집", cafe: "카페" } as const;
+// P5 여러 날(결과.md 5절): 응답에 day가 있을 때만. 단일 루트는 multi가 false라 지금 화면 그대로.
+// tab = 지금 탭("all" = [전체], 숫자 = 그 일차). 결과가 새로 오면 [전체]로 시작한다
+const tab = ref<"all" | number>("all");
+const multi = computed(() => isMultiDay(state.value));
+/** 지도 한 장의 이름: 단일 루트 "one", [전체] "all", 일차 "1"~"7"(정적 지도 메모리 캐시 키). */
+const curKey = computed(() => (!multi.value ? "one" : tab.value === "all" ? "all" : String(tab.value)));
+const viewOf = (k: string): RouteState => (k === "one" ? state.value : dayView(state.value, Number(k)));
+const llOf = (v: RouteState): LatLng | null => (v.start ? { lat: v.start.lat, lng: v.start.lng } : null);
+/** 지금 시간표·지도가 보는 상태(일차 탭이면 그날만, 그 밖에는 전체 상태 그대로). */
+const curView = computed(() => (curKey.value === "all" ? state.value : viewOf(curKey.value)));
+const cityNames = computed(() => Object.fromEntries(cities.value.map((c) => [c.code, c.name_ko])));
 /** 결과 머리 아래 조건 요약 한 줄(D-059 ③). 도시를 맨 앞에(제목에 도시 이름이 없어서, 결과.md 5절 [제안]). */
 const condSummary = computed(() => {
   const f = form.value;
   const city = cities.value.find((c) => c.code === f.city)?.name_ko ?? "오사카";
   const themes = (["sight", "food", "cafe"] as const).filter((t) => f.themes.includes(t)).map((t) => THEME_KO[t]).join(", ");
+  if (multi.value) { // 출발지는 날마다 달라 뺀다(D-079)
+    const n = dayCount(state.value);
+    return `${city} · ${shortDate(f.trip_date)}–${shortDate(dayDate(f.trip_date, n))}(${n}일) · ${themes} · ${rangeSummary(f)}`;
+  }
   // P4: 출발점은 서버가 고른다(route.start). 없으면 출발 칸을 통째로 뺀다
   const start = state.value.start ? `${state.value.start.name_ko} 출발 · ` : "";
   return `${city} · ${formatTripDate(f.trip_date)} · ${f.duration === "half" ? "반나절" : "하루"} · ${start}${themes} · ${rangeSummary(f)}`;
 });
-const mapAlt = computed(() => {
-  const n = state.value.places.length, start = state.value.start;
-  return start ? `루트 지도: ${start.name_ko} 출발, ${n}곳을 번호 순서로 연결` : `루트 지도: ${n}곳을 번호 순서로 연결`;
-});
+/** 지도 대체 글(그 지도 것): 단일 "루트 지도: …", 일차 "루트 지도({d}일차): …", [전체] "루트 지도(전체 {days}일): 총 {N}곳을 날짜별 색으로 표시". */
+function paneAlt(k: string): string {
+  if (k === "all") return `루트 지도(전체 ${dayCount(state.value)}일): 총 ${state.value.places.length}곳을 날짜별 색으로 표시`;
+  const v = viewOf(k), n = v.places.length, label = k === "one" ? "루트 지도" : `루트 지도(${k}일차)`;
+  return v.start ? `${label}: ${v.start.name_ko} 출발, ${n}곳을 번호 순서로 연결` : `${label}: ${n}곳을 번호 순서로 연결`;
+}
 // R2a: 이미 본 장소 id(이 탭의 sessionStorage에만, 서버에 사용자별로 남기지 않음 D-018)
 const sessionStore = (() => { try { return window.sessionStorage; } catch { return undefined; } })();
 const seen = ref<string[]>(loadSeen(sessionStore));
@@ -88,11 +105,15 @@ let renderer: MapRenderer | undefined;
 let authFailed = false;
 let mapLoading: Promise<void> | undefined; // Maps JS는 [상세 지도 보기]를 처음 누를 때 한 번만 불러온다(D-044 ③)
 // 지금 보여 주는 결과의 출발 좌표(서버가 고른 출발점, 없으면 null = 출발 핀·선 없음)
-const startLL = computed<LatLng | null>(() => (state.value.start ? { lat: state.value.start.lat, lng: state.value.start.lng } : null));
+const startLL = computed<LatLng | null>(() => llOf(curView.value));
 // D-044: 지도 영역은 결과 화면에만. 기본은 정적 이미지, [상세 지도 보기] 뒤에만 라이브 지도
 const showMap = computed(() => !isTextPage && screen.value === "waiting" && state.value.phase === "done");
 const liveMap = ref(false);
-const staticFailed = ref(false);
+// 정적 지도 이미지는 지도 한 장(단일 "one"·[전체] "all"·일차)마다 처음 볼 때 한 번만 받아 메모리에 둔다(D-025 저장 없음, 탭을 오가도 재요청 0).
+// loaded = 받은(받는) 지도의 이름 → 버전. 바꾸기로 경로가 바뀐 날과 "all"은 지우고 다음에 다시 볼 때 받는다(미리 받지 않음)
+const loaded = ref<Record<string, number>>({});
+const failedKeys = ref<Record<string, boolean>>({});
+let imgVer = 0;
 // 결과 화면에서만 만든다: 숨은 지도 칸의 <img>도 브라우저가 받아 와서, 대기 중 장소마다 이미지 요청이 생긴다
 // 이미지 크기 = 지도 칸 비율(민규 2026-12-10 "칸에 맞추고"). 칸 크기는 결과마다 처음 보일 때 한 번만 재서 고정한다:
 // 창·칸 크기가 바뀌어도 주소가 안 바뀌어 다시 받지 않고(정적 지도 일일 쿼터), 받은 뒤 크기 차이는 StaticMap이 cover로 채운다
@@ -103,13 +124,38 @@ const measureMap = () => { mapBox.value = { w: mapWrap.value?.clientWidth ?? 0, 
 watch(state, () => { mapBox.value = null; if (showMap.value && mapWrap.value?.clientWidth) measureMap(); }, { flush: "pre" });
 // v-show의 display 바뀜은 이 갱신의 후처리에서 적용되므로, 한 틱 뒤(보이게 된 다음)에 잰다
 watch([showMap, mapBox], () => { if (showMap.value && !mapBox.value) nextTick(() => { if (showMap.value && !mapBox.value) measureMap(); }); }, { flush: "post" });
-const staticSrc = computed(() => showMap.value && mapBox.value && env.VITE_GOOGLE_MAPS_BROWSER_KEY
-  ? staticMapUrl(state.value, startLL.value, { key: env.VITE_GOOGLE_MAPS_BROWSER_KEY, box: mapBox.value }) : "");
-const overlay = computed(() => (staticSrc.value ? staticOverlay(state.value, startLL.value, mapBox.value ?? undefined) : { lines: [], pins: [] }));
-const canStatic = computed(() => !!staticSrc.value && !staticFailed.value); // 기본 지도(정적 이미지)를 보여 줄 수 있는지
+function paneSrc(k: string): string {
+  const key = env.VITE_GOOGLE_MAPS_BROWSER_KEY, box = mapBox.value;
+  if (!showMap.value || !key || !box) return "";
+  if (k === "all") return staticMapUrlAll(state.value, { key, box });
+  const v = viewOf(k);
+  return staticMapUrl(v, llOf(v), { key, box });
+}
+function paneOverlay(k: string) {
+  if (!paneSrc(k)) return { lines: [], pins: [] };
+  if (k === "all") return staticOverlayAll(state.value, mapBox.value ?? undefined);
+  const v = viewOf(k);
+  return staticOverlay(v, llOf(v), mapBox.value ?? undefined);
+}
+const startTitleOf = (k: string) => (k === "all" ? undefined : viewOf(k).start ? `${viewOf(k).start!.name_ko} 출발` : undefined);
+const staticFailed = computed(() => !!failedKeys.value[curKey.value]);
+const canStatic = computed(() => !!paneSrc(curKey.value) && !staticFailed.value); // 기본 지도(정적 이미지)를 보여 줄 수 있는지
+/** 지금 지도를 처음 보는 거라면 받기 시작(상세 지도를 보는 중에는 받지 않고, 기본 지도로 돌아올 때 받는다). */
+function ensureLoaded() {
+  if (canStatic.value && !liveMap.value && !(curKey.value in loaded.value)) loaded.value = { ...loaded.value, [curKey.value]: ++imgVer };
+}
+watch([canStatic, liveMap, curKey], ensureLoaded, { immediate: true });
+/** 바꾸기로 경로가 바뀐 날(과 [전체])의 메모리 지도를 버린다. */
+function dropMaps(day: number) {
+  const { [String(day)]: _d, all: _a, ...rest } = loaded.value;
+  const { [String(day)]: _fd, all: _fa, ...restFailed } = failedKeys.value;
+  loaded.value = rest;
+  failedKeys.value = restFailed;
+  ensureLoaded();
+}
 const placeNames = computed(() => Object.fromEntries(state.value.places.map((p) => [p.id, p.name_ko])));
-// 상세 지도에 마지막으로 그린 결과·강조(메모리에만). 기본↔상세를 오가도 같은 결과면 다시 그리지 않는다(구글 재요청 없음)
-let drawn: RouteState | undefined;
+// 상세 지도에 마지막으로 그린 결과·지도 이름·강조(메모리에만). 기본↔상세를 오가도 같은 결과면 다시 그리지 않는다(구글 재요청 없음)
+let drawn: { s: RouteState; key: string } | undefined;
 let liveFocus: MapFocus | null = null;
 const same = (a: MapFocus | null, b: MapFocus | null) => a === b || sameFocus(a, b);
 // 결과 카드를 누르면 지도에서 강조(이동 카드 = 그 선만 진하게·확대, 장소 카드 = 그 위치로). 같은 카드·지도 밖을 누르면 해제
@@ -128,7 +174,18 @@ function openDoc(e: MouseEvent) {
 }
 watch(focus, (f) => { if (liveMap.value && renderer) { renderer.focus(f); liveFocus = f; } });
 /** 지도(기본·상세)의 번호를 누름 = 카드를 누른 것과 같음. 고른 카드가 시간표 칸에서 잘려 있으면 잘린 만큼만 스크롤한다. */
-async function pickFromMap(id: string) {
+/** 날짜 탭 바꾸기: 고른 카드를 풀고(번호는 날마다 ①부터) 지도를 그 탭 것으로. 상세 지도는 다시 불러오지 않고 핀·선만 바꾼다. */
+function selectTab(t: "all" | number) {
+  if (tab.value === t) return;
+  tab.value = t;
+  focus.value = null;
+  if (liveMap.value) redrawLive();
+}
+async function pickFromMap(id: string, day?: number) {
+  if (multi.value && tab.value === "all" && day != null) { // [전체] 지도 핀: 그 일차 탭으로 가서 그 장소 카드를 고른다
+    selectTab(day);
+    await nextTick();
+  }
   pick({ kind: "place", id });
   if (!focus.value) return; // 해제는 스크롤하지 않는다
   await nextTick();
@@ -253,7 +310,7 @@ async function loadMap() {
     renderer = await createMapRenderer(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_MAP_ID, center: OSAKA_CENTER,
       onMoved: (m) => { liveMoved.value = m; },
-      onPick: (id) => { void pickFromMap(id); },
+      onPick: (id, day) => { void pickFromMap(id, day); },
       // 로드가 끝난 뒤에 와도 정적 지도로 돌아가게 liveMap도 끈다
       onAuthFailure: () => { authFailed = true; renderer = undefined; liveMap.value = false; mapNote.value = "구글 지도 인증 실패(키·허용 주소 확인)"; },
     });
@@ -268,10 +325,11 @@ async function loadMap() {
 function redrawLive() {
   if (!liveMap.value || !renderer) return;
   try {
-    const s = toRaw(state.value);
-    if (drawn !== s) {
-      drawState(renderer, s, startLL.value, s.start?.name_ko);
-      drawn = s;
+    const s = toRaw(state.value), key = curKey.value;
+    if (drawn?.s !== s || drawn.key !== key) {
+      if (key === "all") drawAll(renderer, s);
+      else { const v = key === "one" ? s : dayView(s, Number(key)); drawState(renderer, v, llOf(v), v.start?.name_ko); }
+      drawn = { s, key };
       liveFocus = null; // 다시 그리면 전체 보기·강조 없음
     }
     if (!same(liveFocus, focus.value)) { renderer.focus(focus.value); liveFocus = focus.value; } // 기본 지도에서 바꾼 강조
@@ -406,19 +464,20 @@ async function replacePlace(id: string) {
   replaceMsg.value = "";
   let focusOn: { id: string; what: "pick" | "replace" } | null = null;
   try {
-    const res = await replaceRoute(apiBase, {
-      rec_id: recId, replace_id: id, kept_ids: state.value.places.map((p) => p.id), exclude_ids: [...seen.value],
-    });
+    // 여러 날이면 지금 탭의 날(day)과 그날 장소만 보낸다. 바꾸는 중에는 탭이 잠겨 있어 응답이 다른 날에 붙지 않는다
+    const day = multi.value && typeof tab.value === "number" ? tab.value : null;
+    const res = await replaceRoute(apiBase, buildReplaceRequest(state.value, recId, id, [...seen.value], day));
     if (state.value.recId !== recId) return; // 그사이 새 추천을 받았으면 옛 응답은 버린다
     focus.value = null; // 루트가 바뀌면 강조를 푼다
-    state.value = applyReplace(state.value, res);
+    state.value = applyReplace(state.value, res, day);
     changedId.value = res.place.id;
-    const n = state.value.places.findIndex((p) => p.id === res.place.id) + 1;
-    replaceMsg.value = `${n}번 장소가 ${res.place.name_ko}${ro(res.place.name_ko)} 바뀌었어요.`;
+    const n = (day != null ? dayPlaces(state.value, day) : state.value.places).findIndex((p) => p.id === res.place.id) + 1;
+    replaceMsg.value = `${day != null ? `${day}일차 ` : ""}${n}번 장소가 ${res.place.name_ko}${ro(res.place.name_ko)} 바뀌었어요.`;
     focusOn = { id: res.place.id, what: "pick" }; // 누른 버튼이 바뀐 카드 안이니 그 카드로(감사 A7)
     remember([res.place.id]);
-    staticFailed.value = false; // 새 주소로 정적 이미지를 다시 받아 본다
-    redrawLive(); // 정적 지도는 staticSrc가 상태에서 다시 만든다
+    if (day != null) dropMaps(day); // 그날과 [전체]의 메모리 지도를 버림(미리 받지 않고 다시 볼 때 받는다)
+    else failedKeys.value = {}; // 새 주소로 정적 이미지를 다시 받아 본다(단일 루트는 주소가 상태에서 다시 만들어짐)
+    redrawLive();
   } catch (e) {
     if (!(e instanceof HttpError)) console.error("바꾸기 실패", e); // 화면 쪽 오류가 같은 안내 문구에 묻히지 않게
     if (state.value.recId === recId) {
@@ -463,7 +522,9 @@ async function run(excludeIds: string[] = []) {
   focus.value = null;
   liveMoved.value = false;
   liveMap.value = false; // 새 추천은 늘 정적 지도로 시작하고, 대기 중에는 라이브 지도에 그리지 않는다
-  staticFailed.value = false;
+  loaded.value = {};
+  failedKeys.value = {};
+  tab.value = "all";
   renderer?.clear();
   drawn = undefined;
   liveFocus = null;
@@ -524,8 +585,8 @@ async function run(excludeIds: string[] = []) {
     </section>
     <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
-      <ResultPanel :state="state" :conditions="condSummary" :range="form.range"
-                   :start-label="state.start?.name_ko ?? null" :trip-date="form.trip_date" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
+      <ResultPanel :state="state" :conditions="condSummary" :range="form.range" :tab="tab" :req-city="form.city" :city-names="cityNames" @tab="selectTab"
+                   :start-label="curView.start?.name_ko ?? null" :trip-date="form.trip_date" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
                    :stars="stars" :fb="fb" :vote-msg="voteMsg" :prompt="prompt"
@@ -549,11 +610,18 @@ async function run(excludeIds: string[] = []) {
      <div ref="mapWrap" class="map-wrap" data-testid="map-area">
       <!-- 기본 지도는 상세 지도를 보는 동안 숨기기만 한다(이미지를 다시 받지 않고, 확대·위치도 그대로) -->
       <div v-show="!liveMap" class="static-wrap" data-testid="static-wrap">
-        <StaticMap v-if="canStatic" :src="staticSrc" :overlay="overlay" :focus="focus" :alt="mapAlt" :names="placeNames"
-                   :start-title="state.start ? `${state.start.name_ko} 출발` : undefined"
-                   @error="staticFailed = true" @pick="pickFromMap" />
+        <!-- 지도 한 장마다 한 번만 받고 숨겨 둔다(v-show): 탭을 오가도 이미지를 다시 받지 않는다 -->
+        <div v-for="(ver, k) in loaded" v-show="k === curKey" :key="`${k}:${ver}`" class="static-wrap" :data-testid="`static-pane-${k}`">
+          <StaticMap v-if="paneSrc(k) && !failedKeys[k]" :src="paneSrc(k)" :overlay="paneOverlay(k)" :focus="k === curKey ? focus : null" :active="k === curKey"
+                     :alt="paneAlt(k)" :names="placeNames" :start-title="startTitleOf(k)"
+                     @error="failedKeys = { ...failedKeys, [k]: true }" @pick="pickFromMap" />
+        </div>
         <p v-if="staticFailed && !mapNote" class="map-note" data-testid="static-fail">
           기본 지도 이미지를 받지 못했어요. [상세 지도 보기]로 볼 수 있어요.</p>
+        <!-- 날짜별 색 범례(여러 날 [전체] 지도): 색 점 + 글자 "{d}일차" -->
+        <ul v-if="multi && curKey === 'all'" class="legend" data-testid="day-legend" aria-hidden="true">
+          <li v-for="d in dayCount(state)" :key="d"><span class="lg-dot" :style="{ background: d === 1 ? 'var(--color-route)' : `var(--color-day-${((d - 2) % 6) + 2})` }" />{{ d }}일차</li>
+        </ul>
       </div>
       <div v-show="liveMap" ref="mapEl" class="map" />
       <!-- 전환 버튼 하나(같은 요소라 전환할 때 파동이 다시 돌지 않고, 결과 지도가 새로 보일 때만 돈다). 기본 지도가 없으면 상세 지도에서는 숨김 -->
@@ -877,6 +945,9 @@ dialog.doc .doc-body { overflow-y: auto; padding: 0 var(--space-xxl) var(--space
 .static-layer img, .static-layer svg { position: absolute; pointer-events: none; } /* 크기·자리는 StaticMap이 칸 cover로 정함(칸 전체를 채우고 넘치는 쪽은 잘림) */
 .static-layer text { font-family: var(--font-family); }
 .static-wrap { display: contents; } /* 상자 없이 숨기기(v-show)만 하는 묶음 */
+/* [전체] 지도 날짜별 색 범례(여러 날): 색 점 + "{d}일차". 오른쪽 위 [위치 초기화]와 겹치지 않게 왼쪽 위·폭 제한 */
+.legend { position: absolute; z-index: 1; left: var(--space-md); top: var(--space-md); max-width: 60%; display: flex; flex-wrap: wrap; gap: var(--space-xxs) var(--space-md); margin: 0; padding: var(--space-xs) var(--space-sm); list-style: none; background: var(--color-scrim); border-radius: var(--radius-md); font-size: var(--font-size-xs); }
+.lg-dot { display: inline-block; width: var(--space-sm); height: var(--space-sm); margin-right: var(--space-xs); border-radius: 50%; }
 /* 번호 핀 버튼: 투명 44px 누름 영역만 포인터를 받고(SVG는 pointer-events: none), 초점은 검은 고리(D-052 선택 파랑과 구분) */
 .static-layer .pin-btn { pointer-events: all; cursor: pointer; }
 .pin-btn:focus { outline: none; }
