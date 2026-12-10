@@ -269,3 +269,83 @@ def test_replace_uses_the_start_point_chosen_at_recommend_time(client, svc):
     assert route["start"]["code"] == rec["result"]["limits"]["start_point"] == "umeda"
     out = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0])).json()
     assert out["route"]["start"] == route["start"]
+
+
+def test_replace_pool_skips_kept_brands_dedupes_and_puts_chains_last():
+    # 추천과 같게: 남은 곳(꼭 갈 곳·지도 선택 포함)과 같은 브랜드는 빼고, 같은 브랜드는 앞 한 곳만, 전국 체인은 뒤로
+    from dataclasses import replace as dc_replace
+    from app import replace
+    rows = [r for r in FixtureRepository(FIXTURE_PATH).places("osaka") if r.theme == "food"][:5]
+    named = [dc_replace(r, name_ko=n, name_local="") for r, n in zip(rows, (
+        "스키야 난바점", "라멘 하나 본점", "라멘 하나 우메다점", "로컬 식당 미나미", "이치란 난바점"))]
+    kept = [dc_replace(rows[0], id="kept", name_ko="이치란 도톤보리점", name_local="")]
+    preferred, rest = replace.pool_order(named, kept)
+    assert [r.name_ko for r in preferred] == ["라멘 하나 본점", "로컬 식당 미나미", "스키야 난바점"]
+    # 뺀 곳은 버리지 않고 뒤 묶음으로(앞 묶음에 상한 안 후보가 없을 때만 고름 — 바꾸기 실패를 새로 만들지 않음)
+    assert [r.name_ko for r in rest] == ["라멘 하나 우메다점", "이치란 난바점"]
+
+
+def test_replace_uses_same_theme_penalty_like_recommend(client, svc, monkeypatch):
+    rec, themes = recommend(client, svc, seed=SEED)
+    seen = []
+    real = search.best_route
+
+    def spy(*a, **kw):
+        seen.append(kw.get("same_theme_penalty", 0.0))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(search, "best_route", spy)
+    r = client.post("/api/routes/replace", json=body(rec, rec["result"]["order"][0]))
+    assert r.status_code == 200 and seen and set(seen) == {pipeline.SAME_THEME_PENALTY}  # 테마 2개(BODY)
+
+
+def test_replace_falls_back_to_deduped_brand_when_others_break_the_leg_cap(client, svc, monkeypatch):
+    # 브랜드 중복으로 뺀 후보만 상한 안이면 그 후보로 바꾼다(중복 제거가 바꾸기 실패를 새로 만들지 않게)
+    import math
+    from dataclasses import replace as dc_replace
+    rec, themes = recommend(client, svc, seed=SEED)
+    order = rec["result"]["order"]
+    old = order[0]
+    spares = same_theme_spares(rec, themes, old, svc.repo)
+    assert len(spares) >= 2
+    by_id = {r.id: r for r in svc.repo.places("osaka")}
+    renamed = {**by_id,
+               order[1]: dc_replace(by_id[order[1]], name_ko="라멘 하나 본점", name_local=""),
+               spares[0]: dc_replace(by_id[spares[0]], name_ko="라멘 하나 난바점", name_local="")}
+    svc.repo.places = lambda city: list(renamed.values())
+    real = search.best_route
+
+    def cap_breaks_other_spares(ids, *a, **kw):  # 다른 후보는 모두 한 번 이동 상한을 넘는다고 본다
+        return (-math.inf, []) if set(ids) & set(spares[1:]) else real(ids, *a, **kw)
+
+    monkeypatch.setattr(search, "best_route", cap_breaks_other_spares)
+    r = client.post("/api/routes/replace", json=body(rec, old))
+    assert r.status_code == 200, r.text
+    assert r.json()["place"]["id"] == spares[0]
+
+
+def test_replace_pool_skips_the_replaced_places_brand():
+    from dataclasses import replace as dc_replace
+    from app import replace
+    rows = [r for r in FixtureRepository(FIXTURE_PATH).places("osaka") if r.theme == "food"][:3]
+    named = [dc_replace(r, name_ko=n, name_local="") for r, n in zip(rows, ("스키야 우메다점", "로컬 식당 미나미", "라멘 하나"))]
+    old = dc_replace(rows[0], id="old", name_ko="스키야 난바점", name_local="")
+    preferred, rest = replace.pool_order(named, [], old)
+    assert [r.name_ko for r in preferred] == ["로컬 식당 미나미", "라멘 하나"] and [r.name_ko for r in rest] == ["스키야 우메다점"]
+
+
+def test_replace_penalty_follows_the_recs_candidate_themes_not_the_request(client, svc, monkeypatch):
+    # 요청 테마는 하나여도 다른 테마의 꼭 갈 곳이 후보에 있으면 추천(route_for)처럼 벌점을 쓴다
+    rec, themes = recommend(client, svc, seed=SEED, themes=["sight"], must_visit=["pl_fx_13"])  # 구로몬 시장(food)
+    seen = []
+    real = search.best_route
+
+    def spy(*a, **kw):
+        seen.append(kw.get("same_theme_penalty", 0.0))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(search, "best_route", spy)
+    old = next(i for i in rec["result"]["order"] if themes[i] == "sight")
+    r = client.post("/api/routes/replace", json=body(rec, old))
+    assert r.status_code == 200, r.text
+    assert set(seen) == {pipeline.SAME_THEME_PENALTY}

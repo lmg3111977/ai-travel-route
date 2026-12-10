@@ -44,6 +44,11 @@ _FACT_RE = re.compile(
     r"[0-9０-９¥￥$€₩円]"  # "원"·"엔"은 공원·이벤트엔처럼 흔해서 넣지 않음
     r"|가장(?!자리)|최고|최대(?!한)|제일|유일"
     r"|(?<![가-힣])(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무)\s?(?:시간|가지|개|년|세기|종류)")  # 층은 부사 "한층"과 겹쳐 뺌
+# ps-5: 다른 곳을 다녀온 전후를 가정한 소개("성 관람 뒤"·"둘러본 후"·"방문 전에"). 방문 순서는 서버가 정해, 순서가 바뀌면
+# 틀린 안내가 된다(발췌에 "post-castle"처럼 적혀 있어 프롬프트 규칙만으로는 남음 — 실제 Haiku 2026-12-10)
+_ORDER_RE = re.compile(r"(?:관람|방문|구경|쇼핑|산책|둘러본|들른|다녀온)\s?(?:[을를]\s?)?(?:한\s?)?(?:뒤|후|다음|전)"
+                       r"(?:에|엔|으로|로|에는|에도|도|는|부터)?(?![가-힣])"
+                       r"|(?:둘러보|구경하|관람하|방문하|쇼핑하|들르|다녀오)고\s?나(?:서|면)|다녀와서|들러서|마친\s?(?:뒤|후)")
 
 
 class NotEnoughCandidates(Exception):
@@ -417,4 +422,5 @@ def echoes_note(text: str, note: str | None) -> bool:
 
 def acceptable_intro(text: str, note: str | None = None) -> bool:
     text = text.strip()
-    return 0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text) and not echoes_note(text, note)
+    return (0 < len(text) <= INTRO_MAX and not _FACT_RE.search(text) and not _ORDER_RE.search(text)
+            and not echoes_note(text, note))

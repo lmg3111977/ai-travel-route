@@ -351,7 +351,8 @@ async def produce(req: RouteRequest, svc: pipeline.Services, st: pipeline._State
                 first_decided.set()
 
         try:
-            user = llm.build_user_prompt([pipeline._candidate(a, r) for a, r in zip(llm.MULTI_ALIASES, cands)],
+            user = llm.build_user_prompt([pipeline._candidate(a, r, r.id in st.must_ids)
+                                          for a, r in zip(llm.MULTI_ALIASES, cands)],
                                          req, None, intro_n)
             s = await pipeline._score(svc, st, cands, user, system, decide, on_hints if n == 0 else None,
                                       until=until, intro_limit=intro_n)

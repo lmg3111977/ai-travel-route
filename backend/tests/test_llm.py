@@ -319,7 +319,7 @@ def test_anthropic_llm_resets_usage_when_call_fails_before_streaming():
 # --- ps-4 소개·채점 규칙 ---
 
 def test_ps4_rules_in_prompts():
-    assert llm.PROMPT_VERSION == "ps-4"
+    assert llm.PROMPT_VERSION == "ps-5"  # ps-5: 꼭 갈 곳 소개·순서 가정 표현 규칙 보강(아래 시험)
     assert "발췌(excerpt)가 있는 후보 중에서만" in llm.SYSTEM_PROMPT
     assert "숫자와 순위 표현을 빼고" in llm.SYSTEM_PROMPT and "방문 후/전" in llm.SYSTEM_PROMPT
     assert "체인점을 피하고" in llm.NOTE_RULES and "낮은 점수(0~3)" in llm.NOTE_RULES
@@ -335,3 +335,20 @@ def test_intro_count_counts_only_candidates_with_excerpt():
     assert "소개: 발췌 있는 후보 중 점수 상위 2곳" in llm.build_user_prompt(cands, req, intro_count=2)
     answer = llm.PromptFakeLLM().answer(llm.build_user_prompt(cands, req))
     assert {x["alias"] for x in answer["intros"]} == set(llm.ALIASES[:3])
+
+
+def test_must_visit_candidates_get_intros_outside_the_limit():
+    from app.contract import RouteRequest
+    req = RouteRequest(duration="full", start_point="namba", budget="mid", companion="solo",
+                       themes=["sight"], lesser_known="mid")
+    cands = [llm.Candidate(alias=a, name_ko=a, theme="sight", price_band=None, lesser_known=False, excerpt="발췌",
+                           must_visit=True if n == 11 else None) for n, a in enumerate(llm.ALIASES[:12])]
+    user = llm.build_user_prompt(cands, req, intro_count=2)
+    assert "꼭 갈 곳(must_visit) 1곳" in user and "발췌 있는 후보 중 점수 상위 2곳" in user
+    assert '"must_visit": true' in user and user.count("must_visit") == 2  # 표시는 꼭 갈 곳에만
+    assert "must_visit" in llm.SYSTEM_PROMPT and "관람 뒤" in llm.SYSTEM_PROMPT
+    answer = llm.PromptFakeLLM().answer(user)
+    assert llm.ALIASES[11] in {x["alias"] for x in answer["intros"]} and len(answer["intros"]) == 3
+    items = [{"alias": a, "intro": a} for a in ALL[:5]] + [{"alias": "c12", "intro": "꼭"}]
+    got = llm.valid_intros(items, ALL, limit=2, always={"c12"})
+    assert list(got) == ["c01", "c02", "c12"]

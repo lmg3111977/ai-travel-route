@@ -314,3 +314,26 @@ def test_generic_first_word_is_not_a_brand_and_prefix_is_not_a_chain():
                                         ("난바 커피", "スターバックスコーヒー なんば店"), ("스키야난바점", None)])
 def test_chain_written_without_space_is_detected(name, local):
     assert recommend.is_chain(_named("x", name, local=local))
+
+
+@pytest.mark.parametrize("text, ok", [
+    ("성 관람 뒤 조용히 커피나 식사를 하기 좋습니다.", False),   # 실제 Haiku ps-4 출력(2026-12-10)
+    ("오사카성을 둘러본 뒤 커피나 식사를 하기 좋아요.", False),
+    ("시장 구경 후에 들르기 좋은 카페예요.", False),
+    ("성 방문 전에 잠깐 쉬어 가기 좋아요.", False),
+    ("천천히 둘러보기 좋은 곳이에요.", True),                 # 가짜 LLM 소개 문구
+    ("걷다가 들르기 좋은 곳이에요.", True),
+    ("전시를 보기 좋은 작은 미술관이에요.", True),
+    ("성 뒤편 정원이 조용한 산책로예요.", True),
+    ("오사카성을 둘러보고 나서 쉬어 가기 좋아요.", False),   # 1회차 리뷰 지적 표현들
+    ("공연 관람 후에도 들르기 좋아요.", False),
+    ("쇼핑을 한 뒤 쉬기 좋은 카페예요.", False),
+    ("시장을 구경하고 나면 들르기 좋아요.", False),
+    ("한 뒤뜰이 예쁜 정원이에요.", True),
+    ("오사카성 관람 후엔 들르기 좋은 카페예요.", False),   # 2회차 리뷰 지적 표현들
+    ("성에 다녀와서 쉬기 좋은 찻집이에요.", False),
+    ("관람을 마친 뒤 식사하기 좋아요.", False),
+])
+def test_ai_intro_rejects_route_order_assumptions(text, ok):
+    # 방문 순서는 서버가 정하므로 다른 곳을 다녀온 전후를 가정한 소개는 템플릿으로(순서가 바뀌면 틀린 안내가 됨)
+    assert recommend.acceptable_intro(text) is ok

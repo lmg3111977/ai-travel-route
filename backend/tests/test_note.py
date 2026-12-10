@@ -79,8 +79,8 @@ def test_note_goes_in_escaped_data_block_with_rule_in_system_prompt():
 
 
 def test_prompt_version_bumped_for_ps_hints():
-    # PS: note가 있으면 hints 필드·규칙, D-080 hints.tags, ps-4: 소개는 발췌 있는 후보만·숫자·순위·순서 가정 금지
-    assert llm.PROMPT_VERSION == "ps-4"
+    # PS: note가 있으면 hints 필드·규칙, D-080 hints.tags, ps-4: 소개는 발췌 있는 후보만·숫자·순위·순서 가정 금지, ps-5: 꼭 갈 곳 소개·관람 뒤 같은 순서 가정 금지
+    assert llm.PROMPT_VERSION == "ps-5"
 
 
 def test_note_rules_ask_to_reflect_note_in_intro_content_within_excerpt():
