@@ -3,9 +3,9 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 > 실행 방식 [제안]: 구현 세션 하나가 superpowers:executing-plans로 순서대로 하고, 각 작업의 "병렬" 표시가 있는 곳만 하위 에이전트(Agent 도구, `run_in_background:false`, 한 번에 최대 3개)를 쓴다. 이유: 작업들이 앞 작업의 파일(CSV·함수 이름)에 기대어 순서가 중요하고, 병렬 이득은 조사·CSV 채우기에서만 크다.
 
-**Goal:** 일본 전국을 시·정·촌 단위로 빈틈없는 권역(시내/A/B 링)으로 나누고 도시 규모를 분류한 뒤, 일관갤 핀 1,915개를 단위·권역과 함께 비활성 데이터로 적재한다(오사카 결과 무변경).
+**Goal:** 일본 전국을 시·정·촌 단위로 빈틈없는 권역(시내/A/B 링)으로 나누고 도시 규모를 분류한 뒤, 일관갤 핀 1,915개를 단위·권역과 함께 적재한다. 새 권역·도시는 비활성이고, 오사카 권역(주 권역이 오사카)의 새 핀은 시내·근교 A 장소를 보강 뒤 오사카 서비스에 넣는다(민규 2026-12-11: 오사카 결과가 바뀌어도 됨, 기존 오사카 장소는 지문으로 보호 — 설계 14.4·16절).
 
-**Architecture:** 공개 데이터(N03 행정경계·N02/S12 역·국세조사 인구·Wikidata)로 `seed/jp_units.csv`를 만들고, 거리 기반 시간 모델 + 시간표 확인으로 권역 CSV를 만든 뒤(DB 없음), 마이그레이션 0010(표)·0011(새 거점 city 행)과 적재 스크립트로 DB에 넣는다. 핀은 전국 KML을 단위로 배정해 `mymaps_row`에 넣고, 기존 갤러리 흐름(`resolve_google_ids` → `match_places` → `enrich_places` → `embed_texts`)을 전국용으로 넓혀 서비스 중이 아닌 도시 권역 핀을 `place`로 만든다.
+**Architecture:** 공개 데이터(N03 행정경계·N02/S12 역·국세조사 인구·Wikidata)로 `seed/jp_units.csv`를 만들고, 거리 기반 시간 모델 + 시간표 확인으로 권역 CSV를 만든 뒤(DB 없음), 마이그레이션 0010(표)·0011(새 거점 city 행)과 적재 스크립트로 DB에 넣는다. 핀은 전국 KML을 단위로 배정해 `mymaps_row`에 넣고, 기존 갤러리 흐름(`resolve_google_ids` → `match_places` → `enrich_places` → `embed_texts`)을 전국용으로 넓혀 모든 핀을 `place`로 만든다(오사카 권역 근교 B 장소는 비활성).
 
 **Tech Stack:** Python 3.11 스크립트(`backend/scripts/`), psycopg 3, PostGIS(Supabase), shapely 2 + pyshp(새 개발 의존성), pytest.
 
@@ -27,7 +27,7 @@
 - 하위 에이전트는 한 번에 최대 3개(`docs/claude-code-기능활용.md` 원칙 1). 나눌 묶음이 더 많으면 3개씩 차례로.
 - 실행 세션이 오케스트레이터가 만든 하위 세션이면 `설계/00_INDEX.md`·진행판은 쓰지 않고 보고에 적는다(오케스트레이터가 옮김). 진행 기록·pitfalls 덧붙이기는 직접.
 - 마이그레이션 번호: 이 계획의 0010·0011은 "다음 두 번호"를 뜻한다. 작업 9 Step 0에서 만들기 직전에 최신 번호를 다시 보고 정한다(설계 8.2).
-- 오사카 무변경: `--city osaka`로 `match_places`·`enrich_places`·`embed_texts`를 돌리지 않는다. DB 쓰기 단계 앞뒤로 `osaka_fingerprint.py` 값이 같아야 한다(설계 16절).
+- 오사카 장소 보호(설계 16절, 민규 2026-12-11로 "오사카 무변경"을 바꿈): 작업 14 앞에 `osaka_fingerprint.py --save`로 기준 파일을 만들고, DB 쓰기 단계마다 앞에서 `--save`, 뒤에서 `--compare <앞 파일> --base <기준 파일>`. 작업 전부터 있던 오사카 장소는 허용 변경(새 핀과 같은 구글 장소라 커뮤니티 픽이 된 장소의 정해진 열) 말고 같아야 하고, 다르면(종료 코드 1) 멈춘다. `--city osaka`로 `match_places`·`enrich_places`·`embed_texts`를 돌리는 것은 작업 16에서만이고(Step 2 짝짓기, Step 4 보강·임베딩), 그 오사카 보강 실행이 새 장소를 서비스에 넣는 **켜기**다(전후 비교 포함).
 - 적용된 마이그레이션(0001~0009)은 고치지 않는다. 새 번호 0010·0011.
 - `설계/결정기록.md`는 Edit 도구로 고치지 않는다(바이트·`open(..., newline="")`로, 바로 `git diff --stat` 줄 수 확인).
 - 테스트 전·커밋 전 `테스트범위` 스킬을 부른다. 작업 중에는 관련 시험만, 전체 pytest는 오케스트레이터가 병합 직전에 한 번(작업 17 Step 3). 구현 세션 끝에 `마무리` 스킬(전체 테스트 제외).
@@ -40,7 +40,7 @@
 1. **바다·부두 위 핀:** 핀이 어느 행정경계 다각형에도 안 든다 → 1 km 안 가장 가까운 단위, 그 밖은 덮어쓰기 CSV, 없으면 목록을 보이고 실패(조용히 빠지면 안 됨). 시험: 작업 2 `test_unit_at_inside_snap_and_far`, 작업 3 `test_unassigned_pin_fails_with_list`.
 2. **같은 레이어·같은 이름인데 다른 곳(184 m 쌍):** 기본키 때문에 뒤 핀이 빠진다 → 100 m 넘으면 경고로 보인다. 시험: 작업 3 `test_same_name_far_apart_is_warned`.
 3. **어디에도 연결 안 된 섬:** 시간 ∞ → 무한 반복·누락 없이 자기 섬 권역이 된다. 시험: 작업 5 `test_island_without_link_becomes_island_region`.
-4. **서비스 중인 도시(오사카) 권역 핀:** `place`에 INSERT·UPDATE가 하나도 없어야 한다. 시험: 작업 12 `test_live_city_pin_writes_manual_only`, `test_holder_in_live_city_is_not_marked`.
+4. **오사카 권역 핀이 준비 전에 서비스에 나오면 안 됨:** 시내·근교 A 새 장소는 theme 없이 만들어 보강 전까지 추천 질의에 안 나오고(이 관문을 시험으로 지킴), 근교 B 새 장소는 `active=false`. 작업 전부터 있던 오사카 장소는 허용 변경 말고 그대로. 시험: 작업 12 `test_live_city_core_a_place_is_active_without_theme`, `test_live_city_ring_b_place_is_inactive`, `test_places_sql_hides_unenriched_places`, 작업 10 `test_compare_flags_unexpected_changes`.
 5. **정령시 구·도쿄 23구·소속 미정지·북방영토:** 한 단위로 합치거나 뺀다(중복 단위·빈 코드 단위가 생기면 안 됨). 시험: 작업 2 `test_unit_code_rules`, `test_merge_units_joins_wards_and_23ku`.
 
 ---
@@ -64,10 +64,10 @@
 | `backend/app/note_parser.py` | `NATIONWIDE_AREAS`에 새 거점 출발 지점 이름 | 9 |
 | `backend/migrations/0010_jp_regions.sql` | 표 3개 + unit_code 열(0011과 같은 커밋) | 9 |
 | `backend/scripts/load_regions.py` | DB 적재·장소 unit_code 채우기 | 10 |
-| `backend/scripts/osaka_fingerprint.py` | 오사카 지문(읽기 전용) | 10 |
+| `backend/scripts/osaka_fingerprint.py` | 오사카 지문(읽기 전용, 장소별 저장·비교) | 10 |
 | `backend/seed/mymaps_names.csv` | 전국 이름표(새 핀 1,859행 추가) | 11 |
-| `backend/scripts/resolve_google_ids.py` | 전국 갤러리·서비스 중 도시 처리 | 12 |
-| `backend/seed/<도시>_enrich_places.csv` | 도시별 보강 | 16 |
+| `backend/scripts/resolve_google_ids.py` | 전국 갤러리·오사카 권역 근교 B 비활성 | 12 |
+| `backend/seed/<도시>_enrich_places.csv` | 도시별 보강(오사카는 접두어 없는 `seed/enrich_places.csv`) | 16 |
 | `backend/tests/test_jp_regions.py` | 2·4·5·7·9·10 시험 | 2~10 |
 | `backend/tests/test_ingest.py`, `test_s2b_resolve.py`, `test_multicity.py`, `test_backup.py` | 바뀐 동작 시험 | 3·9·10·12 |
 | `docs/운영_명령.md`, `설계/단계/4_설계.md`, `설계/00_INDEX.md`, `docs/ops/전국권역_진행기록.md` | 문서 | 각 작업·17 |
@@ -106,7 +106,7 @@ def load_units_csv(path: Path) -> dict[str, dict]: ...       # jp_units.csv 한 
 
 **Files:** Modify: `.gitattributes`(한 줄), `docs/ops/전국권역_진행기록.md`(덧붙이기) · Copy: KML → `DATA`
 
-- [ ] **Step 0: 시작 확인(민규에게 한 번에, 채팅에 직접)** — ① 설계 21절 결정 대기 1(단위 크기)·3(오사카 권역 새 핀)·4(씨앗 묶음 범위)의 답 ② 공개 자료 받기 승인(국토수치정보 N03 약 766MB·N02·S12, e-Stat 인구표, Wikidata·위키보이지 API 조회 — 모두 무료·키 없음, `DATA\jp_open\`에만, git 제외). 결정 1은 작업 2, 4는 작업 7, 3은 작업 12의 입력이라 답 없이 그 작업을 시작하지 않는다. 민규가 "추천대로"라고 하면 설계 21절 추천안. 답을 진행 기록에.
+- [ ] **Step 0: 시작 확인(민규에게 한 번에, 채팅에 직접)** — 설계 21절 결정 대기 1(단위 크기)·3(오사카 권역 새 핀)·4(씨앗 묶음 범위)는 민규가 2026-12-11에 답했다: 1 (가) 시 + 정·촌 각각, 3 (나) 지금 장소로 만듦·오사카 결과가 바뀌어도 됨, 4 (가) 같은 시간 모델 + 시간표로 다시 계산(진행 기록 "민규 답 반영" 덩이, 이 계획·설계에 반영됨). 남은 것만 묻는다: ① 가정 5(장소 세부 태그·권역 성격 자동 계산은 다음 작업) 확인 ② 공개 자료 받기 승인(국토수치정보 N03 약 766MB·N02·S12, e-Stat 인구표, Wikidata·위키보이지 API 조회 — 모두 무료·키 없음, `DATA\jp_open\`에만, git 제외). ②의 답 없이 작업 1 Step 2~5(받기)를 시작하지 않는다. ①은 이번 작업의 입력이 아니라(설계 20절 2·3번 순서만 바꿈) 답이 늦어도 진행한다. 결정 대기 5(오사카 권역 근교 B를 지금 켤지)는 승인 A(작업 13)에서 묻는다. 답을 진행 기록에.
 - [ ] **Step 1:** `git status --short`, `git log --oneline -5`로 main 상태 확인(남의 변경은 그대로 둔다). 설계 문서·이 계획·`설계/00_INDEX.md` "현재 상태"·`docs/ops/오케스트레이션_진행판.md` '작업 순서'를 읽는다. `.gitattributes`에 `docs/ops/전국권역_진행기록.md merge=union` 한 줄을 더한다(구현 세션 브랜치와 main이 같은 기록 끝에 덧붙여도 병합 충돌이 안 나게 — pitfalls 파일과 같은 방식, 덧붙이기 전용이라 안전).
 - [ ] **Step 2:** KML 사본(수정 시각 유지): bash `cp -p "C:/Users/lmg31/.t3/userdata/attachments/d349f765-1c11-4710-a1f1-86a8cf83bf43-bb61cd9d-9fbc-4443-8457-baae67efe658-kml.kml" "C:/Users/lmg31/Desktop/ai여행루트/data/mymaps_jp_2026-12-11.kml"`. 첨부 파일이 없으면 멈추고 보고(민규에게 KML 다시 받기).
 - [ ] **Step 3:** 확인: `python -I -c "import os,datetime;print(datetime.datetime.fromtimestamp(os.path.getmtime(r'C:\Users\lmg31\Desktop\ai여행루트\data\mymaps_jp_2026-12-11.kml')))"` → `2026-12-11 06:36`대. 다르면 `retrieved_at`이 늦춰져 기한이 바뀌므로 `(Get-Item C:\Users\lmg31\Desktop\ai여행루트\data\mymaps_jp_2026-12-11.kml).LastWriteTime = '2026-12-11 06:36:00'`로 맞춘다.
@@ -343,7 +343,7 @@ def test_frozen_units_keep_primary():
 **Files:** Create: `backend/scripts/load_regions.py`, `backend/scripts/osaka_fingerprint.py` · Modify: `backend/tests/test_jp_regions.py`
 
 **Interfaces:**
-- Produces: `validate(units: dict, regions: list[dict], members: list[dict], city_codes: set[str]) -> list[str]` · `load(conn, units, regions, members) -> dict` · `backfill_places(conn, index: UnitIndex) -> dict` · `FINGERPRINT_SQL: str`, `CACHE_FINGERPRINT_SQL: str` · `osaka_fingerprint.main(argv) -> None`(출력 `osaka places=<n> md5=<32자> city=<md5> cache=<n>/<md5>`).
+- Produces: `validate(units: dict, regions: list[dict], members: list[dict], city_codes: set[str]) -> list[str]` · `load(conn, units, regions, members) -> dict` · `backfill_places(conn, index: UnitIndex) -> dict` · `FINGERPRINT_SQL: str`(장소마다 한 행: id + 열별 md5), `CACHE_FINGERPRINT_SQL: str`(장소마다 캐시 md5) · `ALLOWED_MARK_COLS = ("is_community_pick", "lesser_known", "geom", "coord_source", "google_place_id", "name_ja", "name_en", "embedding")`(설계 16절 4번 허용 변경 열) · `compare(base: dict, before: dict, now: dict) -> dict`(키 `same, allowed, unexpected, gone, new, new_changed, city_same, cache_diff`와 목록 — 기준 파일의 장소만 판정: 앞 파일과 다른 열이 없으면 same, 기준에서 `is_community_pick` false였고 지금 true이며 앞 파일과 다른 열이 모두 `ALLOWED_MARK_COLS` 안이면 allowed(앞 단계에서 표시된 장소의 다음 단계 다시 임베딩도 여기), 그 밖에 다르면 unexpected, 지금 없으면 gone) · `osaka_fingerprint.main(argv) -> int`: `--save <csv>`(장소별 해시 파일, 출력 `osaka places=<n> city=<md5> cache=<n>`) / `--compare <앞 csv> --base <기준 csv>`(출력 `osaka base=<n> same=<n> allowed=<n> unexpected=<n> gone=<n> new=<n> new_changed=<n> city=<same|diff> cache_diff=<n>` + allowed·unexpected 목록(id·열 이름) + 새 장소 id 목록, unexpected·gone이 있거나 city가 diff면 1). 파일은 `DATA` 아래(git 제외), 해시만 담는다(구글 좌표·이름 값을 파일에 남기지 않음). 단 `is_community_pick`은 해시 옆에 참·거짓 값 열(`is_community_pick_value`)도 둔다 — 기준 파일에서 false였는지 판정해야 해서(비밀 아님).
 - 0010 SQL 머리말(작업 9): 목적·적용 순서·되돌리기(설계 8.1·18절) 주석, 0008·0009 머리말 모양.
 
 - [ ] **Step 1: 시험**
@@ -363,11 +363,16 @@ def test_fingerprint_sql_covers_served_columns_only():
         assert col in s
     c = fp.CACHE_FINGERPRINT_SQL
     assert "place_geo_cache" in c and "fetched_at" not in c
+def test_compare_allows_community_mark_only():      # 기준 장소가 커뮤니티 픽이 되며 geom·coord_source·lesser_known·google_place_id·빈 name_ja가 바뀜 → allowed 1, unexpected 0
+def test_compare_flags_unexpected_changes():         # 기준 장소의 theme 변경 / is_community_pick 그대로인데 geom 변경 / 표시 안 된 장소의 embedding만 변경 / 기준 장소 사라짐 → unexpected 3·gone 1, main 종료 코드 1
+def test_compare_allows_reembed_after_mark():        # 기준에서 false, 앞 파일에서 이미 true인 장소의 embedding만 바뀜 → allowed
+def test_compare_counts_new_places_separately():     # 기준에 없는 id(이번에 만든 장소)는 new·new_changed로만 세고 종료 코드 0
+def test_saved_file_holds_hashes_only(tmp_path):     # --save 파일 열 = id·열 이름별 32자 md5 + is_community_pick_value(true/false), 좌표·이름 글자 없음
 ```
 
 - [ ] **Step 2:** FAIL → 구현 → PASS. `load_regions.py` CLI: `--dry-run`(CSV 검사만, 출력 `units=… regions=… members=… primary_ok`), 기본(DB 한 트랜잭션: jp_unit·region upsert, region_unit 지우고 다시), `--backfill-places --n03 <shp>`(geom 있는 장소는 `UnitIndex`, 갤러리 장소는 `mymaps_row.unit_code` 조인, 구글 캐시만 있는 장소는 NULL로 두고 수 출력, 끝에 도시별 "city ≠ 주 권역 거점" 수).
 - [ ] **Step 3:** `load_regions.py --dry-run` → `primary_ok`. (임베딩 열 이름은 `migrations/0002_place_embedding.sql`을 보고 지문 SQL에 맞춘다.)
-- [ ] **Step 4:** 커밋(스크립트 2개·시험·진행 기록, `docs/운영_명령.md` 데이터 적재 절에 `load_regions`·`osaka_fingerprint` 명령 한 줄씩).
+- [ ] **Step 4:** 커밋(스크립트 2개·시험·진행 기록, `docs/운영_명령.md` 데이터 적재 절에 `load_regions`·`osaka_fingerprint`(`--save`/`--compare`, 기준 파일 뜻) 명령 한 줄씩).
 
 ### Task 11: 전국 이름표(병렬: 레이어별 하위 에이전트, 작업 3 직후부터 가능 — `parse_kml`을 씀)
 
@@ -384,11 +389,11 @@ def test_fingerprint_sql_covers_served_columns_only():
 
 **Interfaces:**
 - Consumes: DB `mymaps_row.unit_code`, `region_unit`, `region`, `city.active`(작업 9 스키마 0010).
-- Produces: `NAMES_CSV = BACKEND/"seed"/"mymaps_names.csv"`, `MANUAL_CSV = BACKEND/"seed"/"mymaps_manual.csv"`(도시와 무관) · `GALLERY_SQL`(아래) · `parse_args`의 `--city`는 공용 `add_city_arg` 대신 이 스크립트 전용(`choices = sorted(CITIES) + ["all"]`, 기본 osaka), `all`은 갤러리 단계만(`others`에서 `all`이면 오류) · `--details-limit N`(기본 `DETAILS_LIMIT = 50`, 수동 반영 Place Details 실행당 상한) · `apply_manual(conn, client, names, manual_path, details_limit)`(도시 인자·이 도시 이름표 교집합 없음 — 행마다 DB의 도시. `names`는 전국 이름표로 남겨 수동 확정 장소에도 `name_ja`·`name_en`이 들어가게) · `LIVE_CITY = "live_city"`(수동 CSV reason). `main`의 `get_city(args.city)` 호출(수동·이름 CSV 경로, 오프라인 이름표 확인, 검색 치우침)은 전국 경로와 행마다의 `city`로 바꾼다(`--city all`에서 `get_city("all")`이 ValueError가 되지 않게).
+- Produces: `NAMES_CSV = BACKEND/"seed"/"mymaps_names.csv"`, `MANUAL_CSV = BACKEND/"seed"/"mymaps_manual.csv"`(도시와 무관) · `GALLERY_SQL`(아래) · `parse_args`의 `--city`는 공용 `add_city_arg` 대신 이 스크립트 전용(`choices = sorted(CITIES) + ["all"]`, 기본 osaka), `all`은 갤러리 단계만(`others`에서 `all`이면 오류) · `--details-limit N`(기본 `DETAILS_LIMIT = 50`, 수동 반영 Place Details 실행당 상한) · `apply_manual(conn, client, names, manual_path, details_limit)`(도시 인자·이 도시 이름표 교집합 없음 — 행마다 DB의 도시·링. `names`는 전국 이름표로 남겨 수동 확정 장소에도 `name_ja`·`name_en`이 들어가게) · `place_active(live: bool, ring: str) -> bool`(= `not (live and ring == "b")`, 설계 14.4 — 새 갤러리 장소 INSERT의 `active`, 검색·수동 반영 둘 다). 서비스 중인 도시 핀을 수동 CSV로만 남기는 처리(옛 `live_city`)는 만들지 않는다(설계 21절 3 (나)). `main`의 `get_city(args.city)` 호출(수동·이름 CSV 경로, 오프라인 이름표 확인, 검색 치우침)은 전국 경로와 행마다의 `city`로 바꾼다(`--city all`에서 `get_city("all")`이 ValueError가 되지 않게).
 
 ```sql
--- GALLERY_SQL: 대기 핀 + 그 핀의 도시(단위의 주 권역 거점)와 서비스 여부
-SELECT m.map_id, m.layer, m.name_norm, m.name, m.lat, m.lng, m.unit_code, r.hub_city AS city, ci.active AS live
+-- GALLERY_SQL: 대기 핀 + 그 핀의 도시(단위의 주 권역 거점)·서비스 여부·링
+SELECT m.map_id, m.layer, m.name_norm, m.name, m.lat, m.lng, m.unit_code, r.hub_city AS city, ci.active AS live, ru.ring
 FROM mymaps_row m
 JOIN region_unit ru ON ru.unit = m.unit_code AND ru.is_primary
 JOIN region r ON r.code = ru.region
@@ -397,88 +402,99 @@ WHERE m.match_status = 'pending' AND (%(city)s = 'all' OR r.hub_city = %(city)s)
 ORDER BY r.round, r.code, m.layer, m.name_norm
 ```
 
-`MANUAL_ROWS_SQL`(수동 결정 반영)도 같은 조인으로 `unit_code`·`city`·`live`를 읽는다(수동 확정으로 만드는 장소에도 `unit_code`가 들어가게). `live`인 행은 `decision`이 있어도 장소를 만들지 않고 건너뛴다(켜기 작업이 그때 허용 옵션을 더한다 — 설계 20절 1번).
+`MANUAL_ROWS_SQL`(수동 결정 반영)도 같은 조인으로 `unit_code`·`city`·`live`·`ring`을 읽는다(수동 확정으로 만드는 장소에도 `unit_code`와 같은 `active` 규칙이 들어가게). 오사카 권역 행도 다른 도시와 같이 `--review`로 묻고 반영한다(설계 14.4). 새 갤러리 장소 INSERT는 지금처럼 theme을 넣지 않는다 — 보강 전까지 추천에 안 나오는 관문(설계 14.4).
 
 - [ ] **Step 1: 시험 바꾸기·추가** — 지우는 시험(도시별 이름표·bbox 거르기를 없애는 요구 변경, D-087): `test_seed_paths_are_per_city`, `test_gallery_sql_takes_city_bbox`, `test_tokyo_offline_gallery_needs_its_own_names_csv`, `city_gallery_rows` 시험. 바꾸는 시험(같은 이유): `test_run_gallery_tokyo_without_pin_biases_to_tokyo_and_sets_city` → 행의 `city`(DB 조인 값)로 치우침·`place.city`를 정하는지로, `test_apply_manual_only_touches_this_citys_names` → `apply_manual`이 DB가 돌려준 manual 행만 건드리는지로, `test_main_gallery_dry_run_plans_only_this_citys_names` → `--city tokyo`면 `GALLERY_SQL`에 `city='tokyo'`가 넘어가고 `--city all`이면 `'all'`인지로. 새 시험:
 
 ```python
 def test_names_and_manual_csv_are_national():          # --city tokyo여도 같은 두 경로
-def test_gallery_sql_joins_primary_region_and_live():  # "is_primary", "ci.active AS live", "%(city)s = 'all'"
+def test_gallery_sql_joins_primary_region_and_live():  # "is_primary", "ci.active AS live", "ru.ring", "%(city)s = 'all'"
 def test_city_all_only_for_gallery():                  # parse_args(["--phase","others","--city","all"]) → SystemExit
-def test_live_city_pin_writes_manual_only(tmp_path):   # live=True 핀, 판정 matched → FakeConn SQL에 INSERT INTO place·UPDATE place·
-                                                        # INSERT INTO place_geo_cache 없음, mymaps UPDATE는 match_status 'manual',
-                                                        # 수동 CSV 행 reason 'live_city'·candidate_place_id = 판정 id·decision ''
-def test_holder_in_live_city_is_not_marked(tmp_path):  # live=False 핀인데 HOLDER가 활성 도시 장소 → MARK_COMMUNITY_SQL·캐시 INSERT 없음, reason 'live_city'
-def test_inactive_city_pin_creates_place_with_pin_city(tmp_path):  # live=False → INSERT의 city = 행의 city(예 'kyoto'), unit_code = 행의 unit_code
+def test_place_active_rule():                          # place_active(True,"b") False / (True,"a")·(True,"core")·(False,"b") True
+def test_live_city_core_a_place_is_active_without_theme(tmp_path):  # live=True·ring 'a' 핀, 판정 matched → INSERT city 'osaka'·active true·
+                                                        # INSERT 열에 theme 없음, 캐시 UPSERT 있음(다른 도시와 같은 흐름)
+def test_live_city_ring_b_place_is_inactive(tmp_path): # live=True·ring 'b' → INSERT active false
+def test_inactive_city_pin_creates_place_with_pin_city(tmp_path):  # live=False(ring 'b' 포함) → INSERT의 city = 행의 city(예 'kyoto'), unit_code = 행의 unit_code, active true
+def test_holder_in_live_city_is_marked(tmp_path):      # HOLDER가 활성 도시(오사카) 장소 → MARK_COMMUNITY_SQL·캐시 UPSERT(다른 도시와 같은 규칙, 새 INSERT 없음)
+def test_places_sql_hides_unenriched_places():         # app.repo.PLACES_SQL을 공백 정리해 "p.active AND p.theme IS NOT NULL" 포함 — 보강 전 갤러리 장소가
+                                                        # 추천에 안 나오는 관문(설계 14.4). 이 관문을 바꾸려면 설계를 먼저 고친다
 def test_mark_community_fills_missing_unit_code():     # " ".join(MARK_COMMUNITY_SQL.split())에 "unit_code = COALESCE(unit_code, %(unit_code)s)"
 def test_apply_manual_respects_details_limit(tmp_path, capsys):  # accept 결정 5행·details_limit 2 → Place Details 2회, 나머지 3행 다음 실행으로(출력에 남은 수)
-def test_live_city_decision_is_skipped_by_apply_manual(tmp_path): # live 행에 decision 'accept'가 있어도 Place Details 0회·INSERT 없음
-def test_review_skips_live_city_rows(tmp_path):        # ask가 불리지 않음
+def test_apply_manual_uses_row_city_and_ring(tmp_path):  # 오사카 근교 B 행 accept → INSERT city 'osaka'·active false, 교토 행 → city 'kyoto'·active true
 def test_usage_recorded_as_all(tmp_path):              # --city all 실행 → 사용량 CSV 도시 칸 'all'
 def test_pins_without_unit_are_counted_not_searched(): # unit_code NULL 행 수 출력, 검색 0
 ```
 
-- [ ] **Step 2:** FAIL → 구현(설계 14.3·14.4): `HOLDER_SQL`에 holder의 `city.active`를 함께 읽어 활성이면 live_city 처리. `apply_manual`은 `decision`이 빈 행을 그대로 건너뛰므로 live_city 행은 켜기 때 `decision`을 채우면 된다. 단위 없는 핀 수는 `COUNT … WHERE unit_code IS NULL`로 출력.
+- [ ] **Step 2:** FAIL → 구현(설계 14.3·14.4): INSERT의 `active` = `place_active(row.live, row.ring)`. HOLDER 처리(커뮤니티 픽 표시)는 지금 그대로 — 활성 도시 장소도 다른 도시와 같이 표시한다. 단위 없는 핀 수는 `COUNT … WHERE unit_code IS NULL`로 출력.
 - [ ] **Step 3:** PASS(`pytest tests\test_s2b_resolve.py tests\test_multicity.py -q`) → `resolve_google_ids.py --phase gallery --city all --dry-run --offline`(DB·구글 없이 예상 호출 수) 출력이 이름표 행 수와 맞는지.
-- [ ] **Step 4:** `docs/운영_명령.md` S2b 줄에 `--city all`, live_city, 전국 이름표 설명 → 커밋(스크립트·시험·운영 문서·진행 기록).
+- [ ] **Step 4:** `docs/운영_명령.md` S2b 줄에 `--city all`, 오사카 권역 근교 B 비활성·보강 전 갤러리 장소는 추천에 안 나옴(theme 관문), 전국 이름표 설명 → 커밋(스크립트·시험·운영 문서·진행 기록).
 
 ### Task 13: 승인 A 요청(실행 주체: 오케스트레이터 — 구현 세션 작업 1~12 병합 뒤)
 
-- [ ] **Step 0: 재조회 몫 계산(D-085 요구)** — `backend/app/jobs.py`의 지금 `JOB_REFRESH_LIMIT`·`REFRESH_AFTER_DAYS`를 읽고(D-086 작업이 바꿨을 수 있음), 갤러리 뒤 구글 캐시 장소 수 C = 지금 캐시 장소 수(D-086 진행분 포함, 진행판·사용량 CSV로 어림) + 갤러리 새 장소 약 1,750 − 오사카 권역 핀. 하루 필요량 ≈ C ÷ `REFRESH_AFTER_DAYS`(장소마다 약 20일에 한 번 — `jobs.py` 주석의 "60 × 20 = 1,200곳"과 같은 식), 넘는 몫 E ≈ C − 상한 × `REFRESH_AFTER_DAYS`(0 아래면 0). 계산식과 값을 진행 기록에, 승인 A 문구에 숫자로.
+- [ ] **Step 0: 재조회 몫 계산(D-085 요구)** — `backend/app/jobs.py`의 지금 `JOB_REFRESH_LIMIT`·`REFRESH_AFTER_DAYS`를 읽고(D-086 작업이 바꿨을 수 있음), 오사카 권역 새 핀 수를 링별로 어림한다: Q_a = 주 권역이 오사카인 `core`·`a` 단위의 핀 수, Q_b = `b` 단위의 핀 수(작업 3 `jp_unit_pins.csv` × 작업 7 `jp_region_units.csv`). 갤러리 뒤 재조회 대상 구글 캐시 장소 수 C = 지금 캐시 장소 수(D-086 진행분 포함, 진행판·사용량 CSV로 어림) + 갤러리 새 장소 약 1,750 − Q_b(근교 B 비활성 장소의 캐시는 '안 쓰는 캐시'라 재조회하지 않음, 설계 14.4). 그중 서비스 몫 L = 지금 오사카 캐시 장소 수 + Q_a(켠 뒤 먼저 재조회). 하루 필요량 ≈ C ÷ `REFRESH_AFTER_DAYS`(장소마다 약 20일에 한 번 — `jobs.py` 주석의 "60 × 20 = 1,200곳"과 같은 식), 서비스 몫 ≈ L ÷ `REFRESH_AFTER_DAYS`가 상한보다 작은지 확인(넘으면 승인 A 전에 멈추고 보고 — 오사카 장소 좌표가 빠질 수 있음), 넘는 몫 E ≈ C − 상한 × `REFRESH_AFTER_DAYS`(0 아래면 0, 안 켠 도시 캐시가 30일 뒤 지워짐). 계산식과 값을 진행 기록에, 승인 A 문구에 숫자로.
 - [ ] **Step 1:** 진행 기록에서 숫자를 모아 민규에게 한 번에 묻는다(채팅에 직접, 파일을 가리키지 않음). 문구 틀:
 
 > **승인 A — 전국 권역 DB 적재 + 갤러리 구글 검색(무료 구간)**
 > 권역 결과: 권역 N개(묶음 49 + 새 X + 섬 Y), 단위 U개 전부 주 권역 1개, 인구 2만 미만 거점 Z곳. 시간표 확인: 핀 있는 단위 쌍 K개 중 확인 K1개, 못 찾거나 남은 K2개는 모델 값.
-> 할 일(전부 무료 구간, 예상 0원): ① DB 백업 1회(기존 db-backup 작업) ② 스키마 0010(새 표 3개·unit_code 열)·0011(새 거점 city 행 M개, 비활성) ③ 단위·권역 적재(뒤에 거점이 안 늘고 링·분만 바뀌는 재적재 포함) ④ 핀 1,859행 적재(단위 포함) ⑤ 기존 장소 unit_code 채우기 ⑥ 구글 Text Search Pro 약 1,860건(12월 남은 몫 P건 + 나머지 1월 1~9일, 월 가드 4,800, D-086과 번갈아) ⑦ Place Details Essentials 수동 결정분(하루 50건 이하) ⑧ 도시별 짝짓기·보강·임베딩(Voyage 약 0.3M 토큰)
-> 오사카: 결과 무변경(오사카 권역 새 핀 Q곳은 장소를 만들지 않고 후보만 기록, 단계마다 오사카 지문 비교).
-> 되돌리기: 설계 18절(부분 되돌리기 먼저, 백업 복구는 핀·구글 캐시 표가 비는 최후 수단). 민규 직접 할 일: 수동 확인(--review, 1시간 상자).
-> 매일 작업 재조회(D-085): 갤러리 뒤 구글 캐시 장소 C곳 → 하루 필요 약 C/20건, 상한 60 유지 시 안 켠 도시 캐시 약 E곳은 30일 뒤 지워짐(켜기 때 다시 받음, 오사카 영향 없음). 상한 변경은 이번에 하지 않음.
-> ①~⑧ 승인하시겠습니까? 일부만이면 번호로.
+> 할 일(전부 무료 구간, 예상 0원): ① DB 백업 1회(기존 db-backup 작업) ② 스키마 0010(새 표 3개·unit_code 열)·0011(새 거점 city 행 M개, 비활성) ③ 단위·권역 적재(뒤에 거점이 안 늘고 링·분만 바뀌는 재적재 포함) ④ 핀 1,859행 적재(단위 포함) ⑤ 기존 장소 unit_code 채우기 ⑥ 구글 Text Search Pro 약 1,860건(12월 남은 몫 P건 + 나머지 1월 1~9일, 월 가드 4,800, D-086과 번갈아) ⑦ Place Details Essentials 수동 결정분(하루 50건 이하) ⑧ 도시별 짝짓기·보강·임베딩(Voyage 약 0.3M 토큰) — 오사카 보강이 아래 '오사카 켜기'
+> 오사카(민규 2026-12-11 "결과가 바뀌어도 됨"): 오사카 권역 새 핀 Q곳이 모두 장소가 됩니다. 그중 시내·근교 A Q_a곳은 ⑧ 오사카 보강 때 서비스에 들어가 '멀어도 괜찮아요'(가까운 곳은 '시내 곳곳'도) 결과가 바뀝니다. 켜기 전후로 고정 사례를 읽기만 하는 비교를 돌려 보고드리고, 앞에서 통과한 사례가 깨지면 바로 끕니다(배포 없음). 기존 오사카 장소는 새 핀과 같은 구글 장소라 커뮤니티 픽이 되는 곳만 바뀝니다(단계마다 지문 비교로 목록).
+> 결정 대기 5 — 오사카 근교 B Q_b곳(거점에서 45~90분)을 지금 켤지: (가) 지금은 끈 채로 두고 켜기 때 준비 — 지금 경로 계산으로는 루트에 거의 못 들어가고 후보 자리만 차지 / (나) 지금 함께 켬 — 핀이 전부 바로 쓰이지만 far 결과 질이 떨어질 수 있음. (가)를 추천합니다. 이유: 이동 상한(완화 67.5분 ≈ 직선 22 km) 밖이라 거의 쓰이지 못하고, 켜기 뒤 설계(far = 시내 + 근교 A)와도 같습니다.
+> 되돌리기: 설계 18절(부분 되돌리기 먼저 — 오사카 새 장소는 목록으로 바로 끔, 백업 복구는 핀·구글 캐시 표가 비는 최후 수단). 민규 직접 할 일: 수동 확인(--review, 1시간 상자, 오사카 권역 핀 포함).
+> 매일 작업 재조회(D-085): 갤러리 뒤 재조회 대상 구글 캐시 장소 C곳 → 하루 필요 약 C/20건. 그중 서비스 몫(오사카 기존 + 새 시내·근교 A) L곳은 먼저 재조회 — 하루 약 L/20건으로 상한 60 안. 상한 60 유지 시 안 켠 도시 캐시 약 E곳은 30일 뒤 지워짐(켜기 때 다시 받음). 상한 변경은 이번에 하지 않음.
+> ①~⑧ 승인하시겠습니까? 일부만이면 번호로. 결정 대기 5는 (가)/(나)로 답해 주세요.
 
-- [ ] **Step 2:** 답을 진행 기록에. 승인 안 된 번호는 하지 않고 "결정 대기"로 보고.
+- [ ] **Step 2:** 답을 진행 기록에. 승인 안 된 번호는 하지 않고 "결정 대기"로 보고. 결정 대기 5의 답이 없으면 (가)(근교 B는 끈 채로)로 진행하고 보고에 적는다 — 끈 채로 두는 것은 되돌릴 일이 없는 쪽이다.
 
 ### Task 14: DB 적재 실행(승인 A ①~⑤, 실행 주체: 오케스트레이터·메인 폴더)
 
 - [ ] **Step 1:** 백업: `gcloud run jobs execute db-backup --region asia-northeast1 --project ai-travel-route-516913 --wait` → `gcloud storage ls -l gs://ai-travel-route-516913-db-backup` 새 파일(이름·크기 진행 기록). 같은 날(UTC) 주간 예약 백업이 이미 그 날짜 파일을 만들었으면 손 실행은 `object_exists`로 실패한다 → 먼저 `ls`로 오늘 파일이 있는지 보고, 있으면 그 파일을 승인 A 백업으로 기록하고 손 실행은 하지 않는다.
-- [ ] **Step 2:** 지문(앞): `.venv\Scripts\python -X utf8 scripts\osaka_fingerprint.py` → 값 기록.
+- [ ] **Step 2:** 지문 기준 파일: `.venv\Scripts\python -X utf8 scripts\osaka_fingerprint.py --save C:\Users\lmg31\Desktop\ai여행루트\data\osaka_fp_base.csv` → 장소 수·city 해시 기록. 이 파일의 장소가 "작업 전부터 있던 오사카 장소"다(설계 16절 4번). 이 파일은 작업 17까지 지우거나 덮어쓰지 않는다. 같이 `SELECT id FROM place WHERE origin = 'mymaps' AND city <> 'osaka'` 결과를 `C:\Users\lmg31\Desktop\ai여행루트\data\mymaps_others_base.csv`(id 한 줄씩, psycopg로 읽어 `csv.writer`로 쓰는 짧은 python)로 저장 — 안 켠 도시 되돌리기의 "이번에 만든 장소" 기준(설계 18절).
 - [ ] **Step 3:** `apply_schema.py` → 0010·0011 적용, 다시 돌리면 0건.
 - [ ] **Step 4:** `load_regions.py` → 출력 행 수 = `--dry-run` 값. `SELECT count(*) FROM region_unit WHERE is_primary` = 단위 수.
 - [ ] **Step 5:** 적재 전 `SELECT count(*), count(*) FILTER (WHERE match_status='pending') FROM mymaps_row WHERE map_id='1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c'`(설계 세션 예상 48·0, DB는 확인 안 함)를 기록 → `import_mymaps_kml.py` → 같은 질의의 행 수 = 적재 전 + 새 행(dry-run `rows` 1,907 − KML과 키가 같은 기존 행), `unit_code IS NULL` = KML에 없는 옛 행 수(예상 0, 있으면 키 목록을 진행 기록에 — 옛 행은 지우지 않음).
 - [ ] **Step 6:** `load_regions.py --backfill-places --n03 <shp>` → 채운 수·NULL로 남긴 수·도시별 불일치 수를 진행 기록에.
-- [ ] **Step 7:** 지문(뒤) = 앞과 같아야 함. 다르면 멈추고 설계 16절 5번대로 원인 확인 후 보고.
+- [ ] **Step 7:** 지문 비교: `osaka_fingerprint.py --compare C:\Users\lmg31\Desktop\ai여행루트\data\osaka_fp_base.csv --base C:\Users\lmg31\Desktop\ai여행루트\data\osaka_fp_base.csv` → `allowed=0 unexpected=0 gone=0 new=0 city=same`이어야 함(이 작업은 장소 값을 바꾸지 않고 지문에 없는 `unit_code`만 채움). 다르면 멈추고 설계 16절 5번대로 원인 확인 후 보고.
 - [ ] **Step 8:** 커밋(진행 기록). INDEX "현재 상태" 전국권역 줄 갱신(작업 17 형식).
 
 ### Task 15: 갤러리 구글 검색(여러 날, 승인 A ⑥⑦, 실행 주체: 오케스트레이터·메인 폴더)
 
-- [ ] **Step 1(매일):** D-086(`--phase others`) 실행이 돌고 있지 않은지 확인(진행판, 같은 시각 금지 — 설계 15.2) → 지문(앞) `osaka_fingerprint.py` → `.venv\Scripts\python -X utf8 scripts\resolve_google_ids.py --phase gallery --city all --details-limit 50` → 출력의 matched·manual·live_city·호출 수·이번 달 누계를 진행 기록에 → 지문(뒤)이 앞과 같은지(다르면 멈추고 설계 16절 5번대로 확인 — live_city 처리가 오사카 장소를 건드렸는지 바로 잡아낸다). 12월 몫이 다 차면 가드가 멈춘다 → 1월 1일 17:00 KST 뒤 이어서. 2027-01-09에 남은 pending이 있으면 보고.
+- [ ] **Step 1(매일):** D-086(`--phase others`) 실행이 돌고 있지 않은지 확인(진행판, 같은 시각 금지 — 설계 15.2) → 지문 앞 `osaka_fingerprint.py --save C:\Users\lmg31\Desktop\ai여행루트\data\osaka_fp_before.csv` → `.venv\Scripts\python -X utf8 scripts\resolve_google_ids.py --phase gallery --city all --details-limit 50` → 출력의 matched·manual·오사카 새 장소(시내·근교 A / 근교 B 비활성)·호출 수·이번 달 누계를 진행 기록에 → `osaka_fingerprint.py --compare C:\Users\lmg31\Desktop\ai여행루트\data\osaka_fp_before.csv --base C:\Users\lmg31\Desktop\ai여행루트\data\osaka_fp_base.csv` → allowed(커뮤니티 픽이 된 기존 오사카 장소 id·열)·new(오사카 새 장소 수)를 진행 기록에. unexpected·gone이 있거나 city가 diff면 멈추고 설계 16절 5번대로 확인. 12월 몫이 다 차면 가드가 멈춘다 → 1월 1일 17:00 KST 뒤 이어서. 2027-01-09에 남은 pending이 있으면 보고.
 - [ ] **Step 2:** 매 실행 뒤 `seed/google_pro_usage.csv`·`seed/mymaps_manual.csv`를 커밋(메인 폴더에서만 실행).
-- [ ] **Step 3: 수동 확인(민규 직접 할 일)** — 보고에 "직접 할 일: `cd C:\Users\lmg31\Desktop\ai여행루트\backend; .venv\Scripts\python -X utf8 scripts\resolve_google_ids.py --phase gallery --review` (1시간 상자, 링크 보고 y/n/place_id)". 결정이 생기면 다음 `--phase gallery --city all` 실행이 반영(Place Details Essentials, `--details-limit 50`이 실행당 상한, 남은 결정은 다음 날 실행이 이어 받음).
-- [ ] **Step 3b:** 확인 `SELECT count(*) FROM place WHERE origin = 'mymaps' AND unit_code IS NULL` = 0(새 장소는 INSERT 때, 기존 오사카 갤러리 장소는 작업 14 Step 6에서 채움). 0이 아니면 `load_regions.py --backfill-places --n03 <shp>`를 다시 돌리고(승인 A ⑤ 범위) 원인을 진행 기록에.
+- [ ] **Step 3: 수동 확인(민규 직접 할 일)** — 보고에 "직접 할 일: `cd C:\Users\lmg31\Desktop\ai여행루트\backend; .venv\Scripts\python -X utf8 scripts\resolve_google_ids.py --phase gallery --review` (1시간 상자, 링크 보고 y/n/place_id, 오사카 권역 핀 포함)". 결정이 생기면 다음 `--phase gallery --city all` 실행이 반영(Place Details Essentials, `--details-limit 50`이 실행당 상한, 남은 결정은 다음 날 실행이 이어 받음).
+- [ ] **Step 3b:** 확인 `SELECT count(*) FROM place WHERE origin = 'mymaps' AND unit_code IS NULL` = 0(새 장소는 INSERT 때, 기존 오사카 갤러리 장소는 작업 14 Step 6에서 채움). 오사카 새 장소의 링·활성 확인: `SELECT ru.ring, p.active, count(*) FROM place p JOIN region_unit ru ON ru.unit = p.unit_code AND ru.is_primary WHERE p.city = 'osaka' AND p.origin = 'mymaps' AND p.theme IS NULL GROUP BY 1, 2` → `b`는 모두 false, `core`·`a`는 true(theme 없음이라 아직 추천에 안 나옴). 0이 아니면 `load_regions.py --backfill-places --n03 <shp>`를 다시 돌리고(승인 A ⑤ 범위) 원인을 진행 기록에.
 - [ ] **Step 4:** 갤러리 대기 0이 되면(수동 미결정은 남아도 됨) KML 사본 삭제 `Remove-Item C:\Users\lmg31\Desktop\ai여행루트\data\mymaps_jp_2026-12-11.kml, C:\Users\lmg31\Desktop\ai여행루트\data\names_todo_*.csv`(이 계획이 만든 파일만) → 진행 기록. T3 첨부 원본은 우리 파일이 아니므로 민규에게 삭제를 요청(직접 할 일).
 
 ### Task 16: 도시별 짝짓기·보강·임베딩(승인 A ⑧, 실행 주체: DB·Voyage 실행은 오케스트레이터, Step 3 CSV 채우기는 구현 세션에 맡겨도 됨)
 
-- [ ] **Step 1:** 새 갤러리 장소가 생긴 비활성 도시 목록: `SELECT city, count(*) FROM place p JOIN city c ON c.code = p.city WHERE p.origin='mymaps' AND NOT c.active GROUP BY city` → 진행 기록.
-- [ ] **Step 2:** 도시마다 `match_places.py --city <c> --dry-run` → `match_places.py --city <c>`(수동 확인 목록은 `seed/<c>_match_decisions.csv`, 결정 규칙은 기존 S2b와 같음).
-- [ ] **Step 3: 병렬** — 하위 에이전트(도시 묶음별) brief: "목표: 아래 장소(id, 한국어 핀 이름, name_ja, name_en, 시정촌)의 보강 행 `id,theme,price_band,stay_min,closed_days,name_ko,area,basis,note`를 `scripts/enrich_places.py` 첫 설명 규칙대로 채워 돌려줘. theme ∈ sight·food·cafe, name_ko = 핀 이름(설명 꼬리 제거), basis는 채운 필드마다 source|knowledge|default, 구글 영업시간·평점·주소 금지, 모르면 빈칸." → `seed/<c>_enrich_places.csv`에 합침 → `enrich_places.py --city <c> --dry-run` → `enrich_places.py --city <c>`.
-- [ ] **Step 3b:** `embed_texts.py --city <c> --dry-run`(대상 수·토큰) → `embed_texts.py --city <c>`.
-- [ ] **Step 4:** 지문(뒤) = 작업 14 값. 진행 기록에 도시별 장소 수·임베딩 수 → 커밋(seed CSV들·진행 기록).
+- [ ] **Step 1:** 보강할 새 갤러리 장소가 생긴 도시 목록: `SELECT p.city, c.active, count(*) FROM place p JOIN city c ON c.code = p.city WHERE p.origin = 'mymaps' AND p.active AND p.theme IS NULL GROUP BY 1, 2` → 진행 기록(오사카 근교 B 비활성 장소는 빠짐 — 설계 14.4). 순서: 오사카(Step 2·3·4, 켜기)는 다른 도시를 기다리지 않고 **오사카 권역 갤러리 검색 대기 0이 된 날 바로** 시작해, 오사카 새 장소 중 가장 먼저 검색된 장소의 캐시가 25일이 되기 전에 Step 4까지 끝낸다(설계 14.4 — theme 없는 동안 캐시는 재조회되지 않고 30일 뒤 지워져, 짝짓기는 좌표가 없어 그 장소를 못 보고 켠 뒤엔 매일 작업 몫을 넘을 수 있다). 안 켠 도시(Step 2~3b)도 같은 이유로 그 도시 갤러리 검색이 끝나면 첫 검색 뒤 25일 안에 짝짓기(Step 2)를 한다(theme 없는 캐시는 도시와 상관없이 재조회되지 않고 30일 뒤 지워짐 — 지워지면 짝짓기가 그 장소를 못 봄). 결정 대기 5에 민규가 (나)(근교 B도 지금 켬)로 답했으면 Step 2 전에 `UPDATE place SET active = true WHERE id = ANY(<작업 15 지문 new 목록 중 오사카 근교 B 장소>)`(theme 없어 아직 안 보임) → 그 장소들도 아래 오사카 흐름에 넣는다.
+- [ ] **Step 2:** 도시마다 `match_places.py --city <c> --dry-run` → `match_places.py --city <c>`(수동 확인 목록은 `seed/<c>_match_decisions.csv` — 오사카는 `seed/match_decisions.csv`, 결정 규칙은 기존 S2b와 같음). 오사카는 앞뒤로 지문 `--save`/`--compare`(이 작업의 지문은 모두 작업 15와 같은 `osaka_fp_before.csv`·기준 `osaka_fp_base.csv`; 새 장소와 짝지어진 기존 장소만 allowed, unexpected면 멈춤). **오사카 쓰기 전 통과 조건**(설계 16절 6번): `--dry-run` 출력의 병합 묶음마다 기준 파일 id가 많아야 1개이고 있으면 그 id가 "남김"(묶음은 쌍을 이어 붙여 기존 장소 둘이 한 묶음이 될 수 있음), "lesser_known 바뀔 행" n = 0, "위치가 없어 비교하지 못한 활성 장소" 0(출력 없음). 하나라도 어긋나면 쓰지 않고 그 묶음·수를 보고한다(`match_places`는 도시 전체를 병합·재계산한다).
+- [ ] **Step 3: 병렬** — 하위 에이전트(도시 묶음별) brief: "목표: 아래 장소(id, 한국어 핀 이름, name_ja, name_en, 시정촌)의 보강 행 `id,theme,price_band,stay_min,closed_days,name_ko,area,basis,note`를 `scripts/enrich_places.py` 첫 설명 규칙대로 채워 돌려줘. theme ∈ sight·food·cafe, name_ko = 핀 이름(설명 꼬리 제거), basis는 채운 필드마다 source|knowledge|default, 구글 영업시간·평점·주소 금지, 모르면 빈칸." 대상은 Step 2 뒤 활성·theme 없는 갤러리 장소(병합으로 꺼진 장소·오사카 근교 B 비활성 장소를 넣으면 `enrich_places`가 그 실행 전체를 되돌림). → `seed/<c>_enrich_places.csv`(오사카는 `seed/enrich_places.csv` 끝에 새 행만, 기존 행은 고치지 않음)에 합친다. 오사카 새 행은 같은 내용을 `C:\Users\lmg31\Desktop\ai여행루트\data\osaka_enrich_new.csv`(머리줄 + 새 행만)로도 써 둔다 — Step 4 실행은 이 파일로 한다(`--csv`). 이유: 기존 행을 다시 쓰지 않아 기존 오사카 장소를 건드리지 않고, 그사이 폐업(D-068)·병합으로 꺼진 기존 장소의 행 때문에 실행 전체가 되돌려지는 일도 없다.
+- [ ] **Step 3b(안 켠 도시마다):** Step 3의 새 행을 `C:\Users\lmg31\Desktop\ai여행루트\data\<c>_enrich_new.csv`(머리줄 + 새 행만)로도 써 두고 그 파일로 돌린다 — `seed/<c>_enrich_places.csv`의 D-085 기존 행 중 그사이 병합·폐업으로 꺼진 장소가 있으면 전체 CSV 실행이 통째로 되돌려지고 `--dry-run`은 DB를 안 봐 미리 못 잡음. `enrich_places.py --city <c> --csv <그 파일> --dry-run` → 같은 명령에서 `--dry-run` 빼고 → `embed_texts.py --city <c> --dry-run`(대상 수·토큰) → `embed_texts.py --city <c>`. 안 켠 도시를 다 돌린 뒤 지문 `--compare`(Step 3b 시작 전 `--save`)가 unexpected 0(안 켠 도시 실행은 오사카 장소를 건드리지 않아야 함).
+- [ ] **Step 4: 오사카 켜기(승인 A ⑧ — 설계 14.4·16절 6·7번)**
+  0. 전제: 이 단계 동안 오사카 권역 갤러리 검색·수동 결정 반영(`apply_manual`)을 돌리지 않는다(새 오사카 장소가 생기면 아래 목록이 어긋남). `enrich_places`는 실행 끝에 그 도시의 활성·theme 없는 장소가 하나라도 남으면 실행 전체를 실패로 되돌린다(`NO_THEME_SQL`) → 3번 직전에 `SELECT id FROM place WHERE city = 'osaka' AND active AND theme IS NULL`을 다시 뽑아 `osaka_enrich_new.csv`의 id 목록과 같은지 본다. 다르면: 더 나온 id가 기준 파일에 있으면(기존 장소) 멈추고 보고, 새 장소면 Step 2 짝짓기부터 다시 거쳐 CSV에 더한 뒤 진행.
+  1. 켜기 전 비교(읽기 전용): ① 장소 수 SQL — 추천 질의와 같은 조건(`active`·theme 있음·geom 또는 30일 안 캐시)의 `city='osaka'` 장소를 기준 파일 장소/새 장소(링별)·테마별로 센다 ② `.venv\Scripts\python -X utf8 scripts\eval_quality.py --db --no-ai --range far --out osaka_far_before` ③ 같은 명령 `--range city --out osaka_city_before`. (읽기 전용 확인: `ReadOnlyDbRepository` 읽기 전용 트랜잭션, rec_log는 메모리, Claude·Voyage 0회, 구글 가짜. 로컬 서버 `--env-file .env`는 쓰지 않는다.)
+  2. 캐시 확인: 켤 오사카 새 장소(활성·theme 없음) 중 30일 안 구글 캐시가 없는 수. 0이 아니면 켠 뒤 매일 작업이 서비스 몫으로 받는다 — 그 수가 `JOB_REFRESH_LIMIT`를 넘으면 멈추고 보고(넘는 날은 매일 작업이 실패로 표시됨).
+  3. 지문 `--save` → `enrich_places.py --city osaka --csv C:\Users\lmg31\Desktop\ai여행루트\data\osaka_enrich_new.csv --dry-run`(행 수 = 켤 새 장소 수, 오류 0) → 같은 명령에서 `--dry-run` 빼고 실행 → 바로 `embed_texts.py --city osaka --dry-run` — 대상 수가 "새로 켠 장소 수 + 이름이 채워진 허용 변경 장소 수"보다 크면 멈춤(기존 장소를 다시 임베딩하려는 것) → `embed_texts.py --city osaka` → 지문 `--compare`(unexpected·gone 0).
+  4. 켠 뒤 비교: 1번의 세 가지를 `_after`로 다시. 사례별로 앞과 견줘 **앞에서 통과한 사례가 하나라도 실패**하면 바로 `UPDATE place SET active = false WHERE id = ANY(<이번에 켠 오사카 새 장소 id>)`(설계 18절, 승인 A ⑧의 되돌리기)하고 보고한다.
+  5. 진행 기록: 켠 장소 수(링별·테마별), 장소 수·후보 수 평균·완화 발생률(반경·상한·장소 수)·총 이동·구간 최대의 앞뒤 값, 후보·고른 곳 중 새 장소 비율, 여러 날 사례 결과, 허용 변경 장소 목록. 민규에게 앞뒤 숫자를 보고한다(결과가 바뀐 것을 민규가 볼 수 있게).
+  6. 켠 뒤에 생기는 오사카 새 장소(늦은 수동 반영·다음 갤러리 실행): 바로 theme 없는 활성 장소가 되어 다음 오사카 보강을 막으므로, 생긴 날 Step 2 오사카 짝짓기(통과 조건 포함) → 그 장소만 새 행 파일(`--csv`)로 보강 → 임베딩 → 지문 `--compare`. 근교 B 비활성 장소는 대상 아님.
+- [ ] **Step 5:** 진행 기록에 도시별 장소 수·임베딩 수 → 커밋(seed CSV들·진행 기록).
 
 ### Task 17: 남은 확인·문서·마무리(실행 주체: 조사·재계산·문서·마무리는 구현 세션, DB 재적재·승인 B·전체 pytest·병합은 오케스트레이터)
 
 - [ ] **Step 1:** 핀 없는 단위의 시간표 확인(작업 8과 같은 방법, 반복 규칙도 같음) + 작업 8에서 남은 핀 있는 쌍 → `build_regions.py --freeze-pinned`(앞 거점 전부 유지, 설계 11.7) → 경고(`frozen …`)·바뀐 링·새 거점 수를 진행 기록에. 시간이 모자라면 남은 수를 "~ 다음 차수"로 기록(D-033).
-  - 새 거점이 **없으면**: `load_regions.py --dry-run` → `load_regions.py`(승인 A ③ 범위의 재적재) → 지문 앞뒤 같음.
+  - 새 거점이 **없으면**: `load_regions.py --dry-run` → `load_regions.py`(승인 A ③ 범위의 재적재) → 지문 `--save`/`--compare`가 unexpected·gone 0. 핀 있는 단위는 고정(설계 11.7)이라 오사카 새 장소의 링(켬/끔 기준)은 바뀌지 않는다.
   - 새 거점이 **있으면**: 적용된 0011은 다시 만들거나 고치지 않는다. 작업 9 Step 0처럼 다음 번호를 정해 `gen_hub_cities.py`가 새 거점 행만 담은 마이그레이션(예 `0012_jp_region_hub_cities_2.sql`)과 `cities.json`·`NATIONWIDE_AREAS` 추가분을 만들고 시험(`test_multicity.py` — `NEW_CITIES`가 0009 뒤 파일 전부를 읽음) 통과 후 커밋 → 민규에게 **승인 B**(새 거점 수·이름, 마이그레이션 적용 + `load_regions` 재적재, 비용 0원, 되돌리기 설계 18절)를 묻는다. 승인 전에는 DB에 넣지 않고 "결정 대기"로 보고.
-- [ ] **Step 2: 문서** — `설계/단계/4_설계.md` 정본에 스키마 요약 한 줄(0010 표·`place.city` 뜻 설계 8.3, D-087) · `docs/운영_명령.md` 정리(작업 3·9·10·12에서 넣은 줄 확인) · `설계/00_INDEX.md` 현재 상태 줄(권역 수·핀 적재 결과·남은 일 — 구현 세션은 보고에 적고 오케스트레이터가 고침) · 실수가 있었으면 `docs/ops/pitfalls-and-lessons.md` 끝에.
+- [ ] **Step 2: 문서** — `설계/단계/4_설계.md` 정본에 스키마 요약 한 줄(0010 표·`place.city` 뜻 설계 8.3·오사카 권역 새 장소 규칙 설계 14.4, D-087) · `docs/운영_명령.md` 정리(작업 3·9·10·12에서 넣은 줄 확인) · `설계/00_INDEX.md` 현재 상태 줄(권역 수·핀 적재 결과·남은 일 — 구현 세션은 보고에 적고 오케스트레이터가 고침) · 실수가 있었으면 `docs/ops/pitfalls-and-lessons.md` 끝에.
 - [ ] **Step 3(구현 세션):** `마무리` 스킬(1회차 = 이번 구현 커밋 전체 리뷰, 전체 테스트 제외). 반영 후 커밋 → 보고.
 - [ ] **Step 4(오케스트레이터):** 병합 직전 `테스트범위` 스킬대로 전체 `pytest -q` 한 번 → 통과 수를 진행 기록에(실패면 원인: 이번 변경/기존/환경) → main 병합.
-- [ ] **Step 5:** 최종 보고(오케스트레이터 형식): 권역 수·핀 결과(장소 생성·수동·live_city·미해결)·구글 호출 수·지문 결과·남은 일(켜기 후속, 설계 20절).
+- [ ] **Step 5:** 최종 보고(오케스트레이터 형식): 권역 수·핀 결과(장소 생성 — 오사카 권역 켬 Q_a·끔 Q_b 포함 — ·커뮤니티 픽 표시·수동·미해결)·구글 호출 수·지문 결과(허용 변경 수, unexpected 0)·오사카 켜기 전후 비교·남은 일(켜기 후속, 설계 20절).
 
 ---
 
 ## 되돌리기 요약
 
-설계 18절. 작업 14 전에는 파일만 바뀌므로 `git revert <커밋>`으로 되돌린다. 작업 14 이후 DB는 그 절의 부분 되돌리기 SQL을 먼저(뒤 번호 먼저, region → city 순, `schema_migrations` 기록까지). 작업 14 Step 1 백업 복구는 최후 수단 — 백업에 `mymaps_row`·`place_geo_cache` 데이터가 없어 복구하면 핀·캐시가 빈다(핀은 KML 사본이 있는 2027-01-09까지만 다시 적재 가능).
+설계 18절. 작업 14 전에는 파일만 바뀌므로 `git revert <커밋>`으로 되돌린다. 작업 14 이후 DB는 그 절의 부분 되돌리기 SQL을 먼저(뒤 번호 먼저, region → city 순, `schema_migrations` 기록까지). 오사카 켜기(작업 16 Step 4)는 켠 장소 id 목록으로 `active = false` 한 줄이면 다음 요청부터 빠진다(배포 불필요). 기존 오사카 장소의 허용 변경(커뮤니티 픽, geom NULL)은 백업 덤프에서 그 행만 손으로 되살린다. 작업 14 Step 1 백업 복구는 최후 수단 — 백업에 `mymaps_row`·`place_geo_cache` 데이터가 없어 복구하면 핀·캐시가 빈다(핀은 KML 사본이 있는 2027-01-09까지만 다시 적재 가능).
 
 ## 병렬·하위 에이전트 지점
 
@@ -495,4 +511,4 @@ def test_pins_without_unit_are_counted_not_searched(): # unit_code NULL 행 수 
 
 ## 문서 갱신 지점
 
-작업 3(운영 명령: KML 적재) · 9(운영 명령: 0011) · 10(운영 명령: load_regions·지문) · 12(운영 명령: S2b `--city all`) · 14·17(INDEX 현재 상태) · 17(4_설계 정본) · 모든 작업(진행 기록).
+작업 3(운영 명령: KML 적재) · 9(운영 명령: 0011) · 10(운영 명령: load_regions·지문 `--save`/`--compare`) · 12(운영 명령: S2b `--city all`·오사카 근교 B 비활성·theme 관문) · 14·16·17(INDEX 현재 상태 — 16은 오사카 켜기 결과) · 17(4_설계 정본) · 모든 작업(진행 기록, 16은 오사카 켜기 전후 비교).
