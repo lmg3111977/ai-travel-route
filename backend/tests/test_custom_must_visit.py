@@ -181,6 +181,32 @@ def test_multi_day_has_custom_place_on_exactly_one_day_without_leak(client, svc)
     assert sum(d["custom"] for d in rec["result"]["days"]) == 2 and rec["meta"]["must_visit"]["custom"] == 2
 
 
+# --- Claude 프롬프트(구글 데이터 규칙 11번·D-038) ---
+
+class RecordingLLM(llm.PromptFakeLLM):
+    """받은 system·user 프롬프트를 남기는 가짜 LLM."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.prompts: list[str] = []
+
+    async def stream(self, model, system, user):
+        self.prompts += [system, user]
+        async for chunk in super().stream(model, system, user):
+            yield chunk
+
+
+@pytest.mark.parametrize("kw", [{"duration": "full"},
+                                {"duration": "multi", "days": 3, "budget": "high", "themes": ["sight", "food", "cafe"]}])
+def test_map_picked_name_never_reaches_claude_prompt(client, svc, kw):
+    svc.llm = RecordingLLM()
+    _, events = recommend(client, svc, custom_must_visit=[NEW, NEW2], **kw)
+    assert svc.llm.prompts and pipeline.CUSTOM_PROMPT_NAME in "".join(svc.llm.prompts)
+    for item in (NEW, NEW2):
+        assert all(item["name"] not in p for p in svc.llm.prompts), item["name"]
+    assert {p["name_ko"] for p in of(events, "place") if p["id"].startswith("pl_custom")} == {NEW["name"], NEW2["name"]}
+
+
 # --- 바꾸기 ---
 
 def ref(pid, item):

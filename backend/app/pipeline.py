@@ -154,8 +154,12 @@ def _intro(p: Pick, note: str | None = None) -> IntroEvent:
     return IntroEvent(id=r.id, text=recommend.template_intro(r), basis="template")
 
 
+CUSTOM_PROMPT_NAME = "사용자가 고른 장소"  # D-081: 임시 지도 장소는 구글 이름 대신 이 문구만 Claude에 보낸다(규칙 11번·D-038)
+
+
 def _candidate(alias: str, r: PlaceRow) -> llm.Candidate:
-    return llm.Candidate(alias=alias, name_ko=r.name_ko, theme=r.theme, price_band=r.price_band,
+    name = CUSTOM_PROMPT_NAME if r.id.startswith(CUSTOM_ID_PREFIX) else r.name_ko
+    return llm.Candidate(alias=alias, name_ko=name, theme=r.theme, price_band=r.price_band,
                          lesser_known=r.lesser_known, excerpt=r.excerpt)
 
 
