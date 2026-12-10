@@ -61,7 +61,7 @@ export function buildReplaceRequest(s: RouteState, recId: string, replaceId: str
  * 여러 날이면(응답 route에 day가 있거나 day를 넘김) 그날의 장소·소개·루트만 바꾸고 다른 날은 그대로 둔다. */
 export function applyReplace(s: RouteState, r: ReplaceResponse, day: number | null = null): RouteState {
   const d = r.route.day ?? r.place.day ?? day;
-  if (d != null && isMultiDay(s)) return applyReplaceDay(s, r, d);
+  if (isMultiDay(s)) return d != null ? applyReplaceDay(s, r, d) : s; // 일차를 모르면 다른 날을 덮어쓰지 않고 그대로 둔다
   const byId = new Map<string, Place>(s.places.filter((p) => p.id !== r.replaced_id).map((p) => [p.id, p]));
   byId.set(r.place.id, r.place);
   const { [r.replaced_id]: _gone, ...intros } = s.intros;

@@ -176,7 +176,7 @@ watch(focus, (f) => { if (liveMap.value && renderer) { renderer.focus(f); liveFo
 /** 지도(기본·상세)의 번호를 누름 = 카드를 누른 것과 같음. 고른 카드가 시간표 칸에서 잘려 있으면 잘린 만큼만 스크롤한다. */
 /** 날짜 탭 바꾸기: 고른 카드를 풀고(번호는 날마다 ①부터) 지도를 그 탭 것으로. 상세 지도는 다시 불러오지 않고 핀·선만 바꾼다. */
 function selectTab(t: "all" | number) {
-  if (tab.value === t) return;
+  if (tab.value === t || replacing.value) return;
   tab.value = t;
   focus.value = null;
   if (liveMap.value) redrawLive();
