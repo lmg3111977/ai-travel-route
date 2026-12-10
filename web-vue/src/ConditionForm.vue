@@ -2,9 +2,10 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
   DAYS_MAX, DAYS_MIN, DEFAULT_DAYS, MUST_VISIT_MAX, NOTE_MAX, PLACE_QUERY_MAX, RANGE_STEPS, addDays, baseCityRowText, defaultTripDate, formatTripDate, maxTripDate, minTripDate,
-  mustVisitRowText, rangeRowText,
-  type City, type Companion, type ConditionValues, type PlaceSearchItem, type Theme,
+  isCustomPick, japaneseLang, mustVisitRowText, rangeRowText, splitPicks,
+  type City, type Companion, type ConditionValues, type CustomPick, type LatLng, type MustPick, type PlaceSearchItem, type Theme,
 } from "@ai-travel/core";
+import CustomPlaceDialog from "./CustomPlaceDialog.vue";
 import DateSegments from "./DateSegments.vue";
 import CoverageMap from "./CoverageMap.vue";
 
@@ -19,8 +20,9 @@ const props = defineProps<{
 const form = defineModel<ConditionValues>({ required: true });
 /** 사용자가 고른 조건 줄(city·trip_date·duration·themes). 없으면 "· 기본"을 보인다. */
 const chosen = defineModel<string[]>("chosen", { required: true });
-/** 고른 꼭 갈 곳(이름까지). 접힌 줄·칩이 이름을 보여야 해서 화면을 오가도 App이 들고 있다. form.must_visit = 이 순서의 id. */
-const places = defineModel<PlaceSearchItem[]>("places", { required: true });
+/** 고른 꼭 갈 곳(이름까지). 접힌 줄·칩이 이름을 보여야 해서 화면을 오가도 App이 들고 있다. form.must_visit = 이 중 우리 장소의 id(순서대로).
+ * 지도에서 고른 곳(D-081)도 같은 줄에 섞인다: 구글 이름은 이 화면 메모리에만 있고 저장하지 않는다(D-083). */
+const places = defineModel<MustPick[]>("places", { required: true });
 const emit = defineEmits<{ submit: []; example: [] }>();
 
 const THEMES: [Theme, string][] = [["sight", "관광지"], ["food", "맛집"], ["cafe", "카페"]];
@@ -193,9 +195,9 @@ const mvMessage = computed(() => phase.value === "error" ? MSG_ERROR
   : atCap.value ? MSG_CAP : "");
 const subLine = (p: PlaceSearchItem) => `${THEME_NAME[p.theme]}${p.area ? ` · ${p.area}` : ""}`;
 
-function setPlaces(list: PlaceSearchItem[]) {
+function setPlaces(list: MustPick[]) {
   places.value = list;
-  form.value.must_visit = list.map((p) => p.id);
+  form.value.must_visit = splitPicks(list).ids;
 }
 function cancelSearch() {
   clearTimeout(timer);
@@ -288,6 +290,24 @@ async function removePlace(i: number) {
   const xs = mvBox?.querySelectorAll<HTMLElement>("[data-chip-x]");
   (xs?.[Math.min(i, next.length - 1)] ?? mvInput)?.focus();
 }
+// ───── 지도에서 고르기(D-081): 모달 지도 창. 3곳 차면 aria-disabled(초점은 받음)이고 눌러도 열리지 않는다 ─────
+const pickDlg = ref<InstanceType<typeof CustomPlaceDialog>>();
+let mapBtn: HTMLButtonElement | undefined; // v-for 안이라 함수 ref로 잡는다
+const cityCenter = computed<LatLng>(() => {
+  const b = props.cities.find((c) => c.code === form.value.city)?.bbox;
+  return b ? { lat: (b.min_lat + b.max_lat) / 2, lng: (b.min_lng + b.max_lng) / 2 } : { lat: 34.6662, lng: 135.5013 };
+});
+function openPicker() {
+  if (atCap.value) { announce.value = MSG_CAP; return; }
+  pickDlg.value?.open(mapBtn ?? null);
+}
+function addCustom(pick: CustomPick) {
+  if (atCap.value) return;
+  const next = [...places.value, pick];
+  setPlaces(next);
+  announce.value = `${pick.name_ko}, 꼭 갈 곳에 넣었어요. (${next.length}/${MUST_VISIT_MAX})`;
+}
+const hasCustom = computed(() => places.value.some(isCustomPick));
 function onMvKey(e: KeyboardEvent) {
   if (e.isComposing) return;
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -358,12 +378,14 @@ onBeforeUnmount(cancelSearch);
             </template>
             <div v-else-if="s.key === 'must_visit'" :ref="(el) => { mvBox = (el ?? undefined) as HTMLElement | undefined; }" class="mv" role="group" aria-labelledby="q">
               <div v-if="places.length" class="mv-chips" role="group" aria-label="고른 꼭 갈 곳">
-                <span v-for="(p, n) in places" :key="p.id" class="mv-chip" data-testid="mv-chip">
-                  <span class="mv-chip-name">{{ p.name_ko }}</span>
+                <span v-for="(p, n) in places" :key="p.id" class="mv-chip" :class="{ custom: isCustomPick(p) }" data-testid="mv-chip">
+                  <svg v-if="isCustomPick(p)" class="mv-pin" width="14" height="18" viewBox="0 0 14 18" aria-hidden="true" data-testid="mv-pin"><path d="M7 0C3.1 0 0 3 0 6.8 0 11.6 7 18 7 18s7-6.400 7-11.200C14 3 10.900 0 7 0zm0 9.500a2.700 2.700 0 1 1 0-5.400 2.700 2.700 0 0 1 0 5.400z" /></svg>
+                  <span class="mv-chip-name" :lang="isCustomPick(p) ? japaneseLang(p.name_ko) : undefined">{{ p.name_ko }}</span><span v-if="isCustomPick(p)" class="sr">, 지도에서 고른 곳</span>
                   <button type="button" class="mv-chip-x" data-chip-x data-testid="mv-chip-x" :aria-label="`${p.name_ko} 빼기`"
                           @click="removePlace(n)"><span aria-hidden="true">×</span></button>
                 </span>
               </div>
+              <p v-if="hasCustom" class="mv-src" data-testid="mv-src">Google Maps</p>
               <input :ref="(el) => { mvInput = (el ?? undefined) as HTMLInputElement | undefined; }" class="mv-input" type="text" role="combobox" autocomplete="off" :value="query" :maxlength="PLACE_QUERY_MAX"
                      placeholder="장소 이름으로 찾기" aria-label="꼭 갈 곳 장소 이름 검색" aria-autocomplete="list"
                      :aria-expanded="listOpen" aria-controls="mv-list"
@@ -379,6 +401,9 @@ onBeforeUnmount(cancelSearch);
               </ul>
               <p v-if="phase === 'loading'" class="mv-line" data-testid="mv-loading">찾는 중…</p>
               <p v-if="mvMessage" class="mv-line" data-testid="mv-msg">{{ mvMessage }}</p>
+              <p v-if="phase === 'empty' && !atCap" class="mv-line" data-testid="mv-map-hint">찾는 곳이 없으면 지도에서 직접 고를 수 있어요.</p>
+              <button :ref="(el) => { mapBtn = (el ?? undefined) as HTMLButtonElement | undefined; }" type="button" class="mv-map" aria-haspopup="dialog" :aria-disabled="atCap ? 'true' : undefined" data-testid="mv-map-open"
+                      @click="openPicker">지도에서 고르기</button>
             </div>
             <div v-else-if="s.key === 'range'" class="opts one" role="group" aria-labelledby="q">
               <!-- 걷기 적게: 단계 위에 켜고 끄는 상자(질문을 닫지 않음) -->
@@ -405,8 +430,8 @@ onBeforeUnmount(cancelSearch);
                   data-testid="cond-row" @click="go(i)">
             <span class="k">{{ s.k }}</span>
             <!-- 꼭 갈 곳: 이름만 말줄임, " 외 N곳"은 줄지 않는다(375 넘침 방지) -->
-            <span v-if="s.key === 'must_visit' && places.length" class="v mv-val"><span class="mv-val-name">{{ places[0].name_ko }}</span><span
-              v-if="places.length > 1" class="mv-val-more"> 외 {{ places.length - 1 }}곳</span></span>
+            <span v-if="s.key === 'must_visit' && places.length" class="v mv-val"><span class="mv-val-name" :lang="isCustomPick(places[0]) ? japaneseLang(places[0].name_ko) : undefined">{{ places[0].name_ko }}</span><span
+              v-if="places.length > 1" class="mv-val-more"> 외 {{ places.length - 1 }}곳</span><span v-if="isCustomPick(places[0])" class="mv-val-src" aria-hidden="true">Google Maps</span></span>
             <span v-else class="v">{{ stepValue[i] }}<span v-if="stepDflt[i]" class="d"> · 기본</span></span>
             <span class="chev" aria-hidden="true">›</span>
           </button>
@@ -450,6 +475,7 @@ onBeforeUnmount(cancelSearch);
     <button ref="make" class="primary" type="submit" :disabled="!canSubmit" data-testid="submit">
       {{ submitting ? "루트 만드는 중…" : "루트 만들기" }}</button>
     <CoverageMap />
+    <CustomPlaceDialog ref="pickDlg" :center="cityCenter" :picked="places" @choose="addCustom" />
   </form>
 </template>
 
@@ -464,6 +490,15 @@ onBeforeUnmount(cancelSearch);
 .row .v.mv-val { display: flex; justify-content: flex-end; min-width: 0; }
 .mv-val-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mv-val-more { flex: none; white-space: nowrap; }
+.mv-val-src { flex: none; white-space: nowrap; margin-left: var(--space-sm); font-size: var(--font-size-xs); font-weight: 400; color: var(--color-muted); align-self: center; }
+/* 지도에서 고른 곳(D-081): 같은 칩 모양 + 앞의 작은 핀(색만으로 구분하지 않음). 출처 "Google Maps"는 칩 줄 아래 한 번 */
+.mv-chip.custom { padding-left: var(--space-sm); gap: var(--space-xs); }
+.mv-pin { flex: none; fill: var(--color-route); }
+.mv-src { margin: calc(var(--space-xs) * -1) 0 0; font-size: var(--font-size-xs); color: var(--color-muted); }
+.mv-map { min-height: var(--size-touch); padding: 0 var(--space-lg); border: 1px solid var(--color-line-input); border-radius: var(--radius-lg); background: var(--color-bg);
+  font-size: var(--font-size-base); cursor: pointer; align-self: flex-start; }
+.mv-map:hover { background: var(--color-surface); }
+.mv-map[aria-disabled="true"] { color: var(--color-muted); background: var(--color-disabled-bg); cursor: default; }
 .mv-cleared { margin: 0; padding: var(--space-sm) var(--space-lg); font-size: var(--font-size-sm); color: var(--color-muted); background: var(--color-bg); }
 .mv { display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0; }
 .mv-chips { display: flex; flex-wrap: wrap; gap: var(--space-sm); }

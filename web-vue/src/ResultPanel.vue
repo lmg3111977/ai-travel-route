@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { COMMENT_NOTE_MAX, DISCLAIMER, RELAXED_CARD_HINT, THANKS_TEXT, buildTimeline, dayCount, dayDate, dayPlaces, dayView, isMultiDay, mustVisitClosedNotice, mustVisitUnmatchedNotice, placeMapsUrl, relaxedNotice, sameFocus, shortDate, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
+import { COMMENT_NOTE_MAX, DISCLAIMER, RELAXED_CARD_HINT, THANKS_TEXT, buildTimeline, dayCount, dayDate, dayPlaces, dayView, isCustomId, isMultiDay, japaneseLang, mustVisitClosedNotice, mustVisitUnmatchedNotice, placeMapsUrl, relaxedNotice, sameFocus, shortDate, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
 import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
@@ -14,6 +14,8 @@ const props = defineProps<{
   comment: CommentPhase; commentText: string; commentMsg: string;
   // P5 여러 날: tab = 지금 탭("all" = [전체] 탭, 숫자 = 그 일차) · reqCity = 요청 도시 코드 · cityNames = 도시 코드 → 이름(날마다 기준 도시가 다를 때 병기)
   tab?: "all" | number; reqCity?: string; cityNames?: Record<string, string>;
+  // D-081: 방금 보낸 지도에서 고른 곳의 이름(찾지 못함 띠에서 그 줄을 알아봄)
+  customSent?: string[];
 }>();
 type FbPhase = "idle" | "sending" | "thanks" | "leaving" | "done";
 type CommentPhase = "off" | "idle" | "sending" | "thanks" | "leaving";
@@ -111,7 +113,7 @@ async function openDay(d: number) {
   await nextTick();
   daySummary.value?.focus();
 }
-const mvUnmatched = computed(() => mustVisitUnmatchedNotice(props.state.mustVisitUnmatched));
+const mvUnmatched = computed(() => mustVisitUnmatchedNotice(props.state.mustVisitUnmatched, props.customSent ?? []));
 const mvClosed = computed(() => mustVisitClosedNotice(props.state.mustVisitClosed, props.tripDate));
 /** 정거장 아래(머무는 동안) 선: 다음에 이동 구간이 있으면 가는 회색 선, 마지막 정거장은 선 없음. 이동 모양은 구간 줄이 그린다. */
 function railAfter(i: number) {
@@ -149,10 +151,12 @@ function legText(l: Leg) {
     <div v-if="mvUnmatched" class="notice mv-notice" role="status" data-testid="mv-unmatched">
       <p class="notice-head">안내</p>
       <div class="notice-body"><p class="notice-title">{{ mvUnmatched.title }}</p>
-        <p v-if="mvUnmatched.items.length === 1" class="notice-detail">{{ mvUnmatched.items[0] }}</p>
-        <ul v-else class="notice-list"><li v-for="l in mvUnmatched.items" :key="l" class="notice-detail">{{ l }}</li><li
+        <p v-if="mvUnmatched.items.length === 1 && !mvUnmatched.more" class="notice-detail" data-testid="mv-unmatched-line">{{ mvUnmatched.items[0].text }}<span
+          v-if="mvUnmatched.items[0].custom" class="g-src"> Google Maps</span></p>
+        <ul v-else class="notice-list"><li v-for="l in mvUnmatched.items" :key="l.text" class="notice-detail" data-testid="mv-unmatched-line">{{ l.text }}<span
+          v-if="l.custom" class="g-src"> Google Maps</span></li><li
           v-if="mvUnmatched.more" class="notice-detail" data-testid="mv-unmatched-more">외 {{ mvUnmatched.more }}곳</li></ul>
-        <p class="notice-detail">{{ mvUnmatched.detail }}</p>
+        <p v-for="d in mvUnmatched.details" :key="d" class="notice-detail">{{ d }}</p>
         <div class="relax"><button type="button" class="relax-btn" data-testid="mv-unmatched-back" @click="$emit('back')">조건 바꾸기</button></div></div>
     </div>
     <div v-if="mvClosed" class="notice mv-notice" role="status" data-testid="mv-closed">
@@ -241,8 +245,10 @@ function legText(l: Leg) {
           <span class="rail" :class="railAfter(i)"><span class="stopno">{{ r.index }}</span></span>
           <div class="body">
             <button type="button" class="pname pick" data-testid="pick" :aria-pressed="sameFocus(focus, { kind: 'place', id: r.place.id })"
-                    @click="emit('focus', { kind: 'place', id: r.place.id })">{{ r.place.name_ko }}<small lang="ja">{{ r.place.name_local }}</small><span
-                    class="sr"> 지도에서 보기</span></button>
+                    @click="emit('focus', { kind: 'place', id: r.place.id })"><span :lang="isCustomId(r.place.id) ? japaneseLang(r.place.name_ko) : undefined">{{ r.place.name_ko }}</span><small
+                    v-if="r.place.name_local" lang="ja">{{ r.place.name_local }}</small><span class="sr"> 지도에서 보기</span></button>
+            <!-- D-081: 지도에서 고른 곳은 소개가 일반 문장이고 휴무를 모른다 → 표식(T5)과 구글이 준 이름의 출처 -->
+            <p v-if="isCustomId(r.place.id)" class="custom-mark" data-testid="custom-mark">지도에서 고른 곳 <span class="g-src">Google Maps</span></p>
             <div class="tags">
               <span v-if="r.place.id === changedId" class="tag t-new">변경함</span>
               <span class="tag" :class="`t-${r.place.theme}`">{{ THEME_KO[r.place.theme] }}</span>
@@ -258,9 +264,12 @@ function legText(l: Leg) {
               <button type="button" class="act" data-testid="replace" :disabled="!!replacing || !state.recId"
                       @click="$emit('replace', r.place.id)">{{ replacing === r.place.id ? "바꾸는 중…" : "다른 곳으로 바꾸기" }}</button>
               <!-- 세 링크는 줄 폭(1440 약 236px·375 약 205px)에 한 줄로 안 들어가 신고는 늘 둘째 줄에 둔다(명세 결과.md 3절 "카드 링크 셋") -->
+              <!-- 지도에서 고른 곳은 우리 DB 장소가 아니라 고칠 대상이 없어 신고를 숨긴다(링크는 한 줄) -->
+              <template v-if="!isCustomId(r.place.id)">
               <span class="acts-break" aria-hidden="true" />
               <button type="button" class="act" data-testid="report" :disabled="!state.recId"
                       @click="$emit('report', { id: r.place.id, name_ko: r.place.name_ko })">정보가 틀렸어요</button>
+              </template>
             </div>
             <p v-if="replaceError && replaceErrorId === r.place.id" class="status error" role="alert" data-testid="replace-error">{{ replaceError }}</p>
           </div>
@@ -357,5 +366,7 @@ function legText(l: Leg) {
 .day-sum { margin: var(--space-md) 0; font-size: var(--font-size-lg); font-weight: 700; overflow-wrap: anywhere; }
 /* 꼭 갈 곳 안내 띠: 긴 장소 이름·검색어도 375에서 넘치지 않게 */
 .mv-notice { overflow-wrap: anywhere; }
+.g-src { font-size: var(--font-size-xs); color: var(--color-muted); white-space: nowrap; }
+.custom-mark { margin: var(--space-xxs) 0 0; font-size: var(--font-size-sm); color: var(--color-muted); }
 .mv-notice .notice-detail + .notice-detail, .mv-notice .notice-list + .notice-detail { margin-top: var(--space-xs); }
 </style>
