@@ -627,3 +627,19 @@ def test_counting_llm_closes_inner_stream_when_cut_off():
         return list(closed)
 
     assert asyncio.run(go()) == [True]
+
+
+def test_intro_naming_the_note_must_visit_place_is_not_flagged(fake_runs):
+    # 파이프라인처럼 꼭 갈 곳 이름 부분(장소 사전에 맞은 것)은 옮겨 적기로 보지 않는다(결정적 검사·가짜 심사 둘 다)
+    ctx, runs = fake_runs
+    long_names = {"pl_fx_05", "pl_fx_08", "pl_fx_25"}
+    run = next(r for r in runs if any(e.type == "intro" and e.basis == "wikivoyage" and e.id in long_names
+                                      for e in r.events))
+    bad = copy_run(run)
+    ev = next(e for e in bad.events if e.type == "intro" and e.basis == "wikivoyage" and e.id in long_names)
+    name = ctx.places[ev.id].name_ko
+    bad.req = bad.req.model_copy(update={"note": f"{name}은 꼭 들르고 싶어요"})
+    bad.events = [e.model_copy(update={"text": f"{name}에서 여유롭게 쉬기 좋아요."}) if e is ev else e for e in bad.events]
+    assert "intro" not in failing(eq.evaluate([bad], ctx.places, ctx.city, no_ai=False)).get(bad.case["name"], set())
+    items = [i for g in eq.judge_groups([bad], ctx.places) for i in g if i.place_id == ev.id]
+    assert [s["note"] for s in eq.FakeJudge().score(items)] == [3]

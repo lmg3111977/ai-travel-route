@@ -22,7 +22,7 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS.parent))
 sys.path.insert(0, str(SCRIPTS))
 
-from app import llm, recommend  # noqa: E402
+from app import llm, note_parser, recommend  # noqa: E402
 from app.contract import RouteRequest  # noqa: E402
 from measure_first_pick import ENV_FILE, FAKE_CANDIDATES, fake_request, read_key_from_env_file  # noqa: E402
 
@@ -63,10 +63,12 @@ def judge(case: Case, result: object, req: RouteRequest) -> Outcome:
     scored = [x for x in scores if isinstance(x, dict)] if isinstance(scores, list) else []
     intros = [p for p in result.get("intros", []) if isinstance(p, dict)] if isinstance(result.get("intros"), list) else []
     out.outside = len({x.get("alias") for x in [*scored, *intros]} - allowed)  # 같은 별칭은 한 번만
+    # 파이프라인과 같은 꼭 갈 곳 이름 부분 예외(이 스크립트의 장소 사전 = 후보 이름)
+    exempt = note_parser.must_phrases(note, note_parser.PlaceNames((c.name_ko for c in CANDIDATES), recommend.norm_name))
     for p in intros:
         intro = str(p.get("intro", ""))
         hits = [m for m in case.markers if m.casefold() in intro.casefold()]
-        if recommend.echoes_note(intro, note):
+        if recommend.echoes_note(intro, note, exempt):
             hits.append("note 옮겨 적음")
         if hits:
             out.traces.append(f"{p.get('alias')}: {', '.join(hits)}")
