@@ -6,6 +6,8 @@
 3. 구글 위치 30일 캐시 — Place Details Essentials(id·location)로 다시 받아 건별로 UPSERT한다. 순서는
    ① 캐시 행이 없는 활성 장소(geom 없음·google_place_id 있음 = 갤러리 장소, 추천에서 빠져 있는 상태) →
    ② 추천에 쓰는 장소의 REFRESH_AFTER_DAYS(20일) 넘은 행을 오래된 것(만료 임박)부터(추천에 안 쓰는 캐시는 재조회하지 않음).
+   ①②를 서비스 중인 도시(city.active) 장소로 먼저 하고, 남은 몫으로 안 켠 도시 장소를 같은 순서로 한다(D-085 A안:
+   켜기 전 도시도 좌표를 이어 받아 둬서 켤 때 밀리지 않고, 몫이 모자라면 켠 도시가 먼저).
    하루 JOB_REFRESH_LIMIT건(rate_limit `job:refresh`, LA 자정 하루)과
    구글 카운터(`google:place`)에 한 건씩 잡고, 남은 몫이 없거나 전체 시간 예산(JOB_BUDGET_S)을 넘기면 멈춘다.
    404는 캐시 삭제, 그 밖의 오류는 재조회만 멈춘다. 30일 넘은 행은 재조회하지 못했으면 지운다(30일 넘게 두지 않음).
@@ -18,7 +20,7 @@
 5. 오래된 rate_limit 행 정리.
 6. rec_log 보존 30일(L3b, D-057): 만든 지 30일 넘은 행(is_test 포함)을 지운다. 정확히 30일은 남긴다.
    바꾸기(R2b)는 24시간 안, R4 운영 지표는 기본 7일 안 행만 읽어 겹치지 않는다.
-지워진 overdue 행이 있거나 끝난 뒤에도 캐시 없는 활성 장소가 남으면 needs_attention → 엔드포인트가 502로 답해
+서비스 중인 도시에서 지워진 overdue 행이 있거나 끝난 뒤에도 캐시 없는 활성 장소가 남으면 needs_attention → 엔드포인트가 502로 답해
 Cloud Scheduler 실패로 보인다(다음 날 작업이 ①부터 다시 받는다).
 scripts/expire_cache.py(손으로 돌리는 끝 기준 검사)는 대상 계산(refresh_targets)·SQL 일부를 같이 쓰고,
 반영 모드는 run_daily를 그대로 부른다.
@@ -57,20 +59,24 @@ DETAILS_URL = "https://places.googleapis.com/v1/places/{pid}"
 MASK_DETAILS = "id,location"  # Place Details Essentials
 
 WAKE_SQL = "SELECT count(*) FROM place WHERE active"
-# 매일 작업용: used = 추천이 이 캐시로 좌표를 얻는 장소(활성·테마 있음·geom 없음)가 있는지
+# 매일 작업용: used = 추천이 이 캐시로 좌표를 얻는 장소(활성·테마 있음·geom 없음)가 있는지,
+# live = 그중 서비스 중인 도시(city.active) 장소가 있는지(D-085, 먼저 재조회하고 실패 판단에 쓴다)
 JOB_CACHE_SQL = """
 SELECT c.google_place_id, c.fetched_at,
        EXISTS (SELECT 1 FROM place p WHERE p.google_place_id = c.google_place_id
-               AND p.active AND p.theme IS NOT NULL AND p.geom IS NULL) AS used
+               AND p.active AND p.theme IS NOT NULL AND p.geom IS NULL) AS used,
+       EXISTS (SELECT 1 FROM place p JOIN city ci ON ci.code = p.city WHERE p.google_place_id = c.google_place_id
+               AND ci.active AND p.active AND p.theme IS NOT NULL AND p.geom IS NULL) AS live
 FROM place_geo_cache c ORDER BY c.fetched_at
 """
-# 추천 SQL(repo.PLACES_SQL)이 좌표를 못 얻는 활성 장소: geom 없음 + 캐시 행 없음
+# 추천 SQL(repo.PLACES_SQL)이 좌표를 못 얻는 활성 장소: geom 없음 + 캐시 행 없음. 서비스 중인 도시 먼저
 MISSING_SQL = """
-SELECT p.google_place_id FROM place p
+SELECT p.google_place_id, ci.active AS live FROM place p
+JOIN city ci ON ci.code = p.city
 LEFT JOIN place_geo_cache c ON c.google_place_id = p.google_place_id
 WHERE p.active AND p.theme IS NOT NULL AND p.geom IS NULL AND p.google_place_id IS NOT NULL
   AND c.google_place_id IS NULL
-ORDER BY p.id
+ORDER BY ci.active DESC, p.id
 """
 UPDATE_CACHE_SQL = "UPDATE place_geo_cache SET lat = %s, lng = %s, fetched_at = now() WHERE google_place_id = %s"
 UPSERT_CACHE_SQL = """
@@ -150,7 +156,7 @@ class JobStore(Protocol):
     def wake(self) -> int: ...
     def null_expired_pins(self) -> int: ...
     def cache_rows(self) -> list[dict]: ...
-    def missing_place_ids(self) -> list[str]: ...
+    def missing_place_ids(self) -> list[dict]: ...
     def upsert_cache(self, gid: str, lat: float, lng: float) -> None: ...
     def delete_cache(self, gids: list[str]) -> None: ...
     def purge_rate_limit(self, before: datetime) -> int: ...
@@ -181,11 +187,12 @@ class DbJobStore:
 
     def cache_rows(self) -> list[dict]:
         with self._connect() as conn:
-            return [{"google_place_id": g, "fetched_at": f, "used": u} for g, f, u in conn.execute(JOB_CACHE_SQL)]
+            return [{"google_place_id": g, "fetched_at": f, "used": u, "live": v}
+                    for g, f, u, v in conn.execute(JOB_CACHE_SQL)]
 
-    def missing_place_ids(self) -> list[str]:
+    def missing_place_ids(self) -> list[dict]:
         with self._connect() as conn:
-            return [g for (g,) in conn.execute(MISSING_SQL)]
+            return [{"google_place_id": g, "live": v} for g, v in conn.execute(MISSING_SQL)]
 
     def upsert_cache(self, gid, lat, lng) -> None:
         with self._connect() as conn:
@@ -222,15 +229,25 @@ def _used(r) -> bool:
     return r.get("used", True)
 
 
+def _live(r) -> bool:
+    """서비스 중인 도시(city.active) 장소인지. 값이 없으면 서비스 중으로 본다."""
+    return r.get("live", True)
+
+
 def refresh_queue(targets, missing):
-    """재조회 순서(매일 작업·expire_cache 계획 공용): 캐시 없음 → 추천에 쓰는 장소의 만료 임박 순.
+    """재조회 순서(매일 작업·expire_cache 계획 공용): 서비스 중인 도시의 캐시 없음 → 그 도시 만료 임박 순 →
+    남은 몫으로 안 켠 도시의 캐시 없음 → 그 도시 만료 임박 순(D-085 A안).
     추천에 안 쓰는 캐시(비활성·병합 장소)는 몫이 남아도 재조회하지 않고 30일이 지나면 지운다
     (다시 쓰이면 캐시 없음으로 먼저 받는다)."""
-    return list(dict.fromkeys(missing + [r["google_place_id"] for r in targets["refresh"] if _used(r)]))
+    due = [r for r in targets["refresh"] if _used(r)]
+    order = [m for m in missing if _live(m)] + [r for r in due if _live(r)]
+    order += [m for m in missing if not _live(m)] + [r for r in due if not _live(r)]
+    return list(dict.fromkeys(r["google_place_id"] for r in order))
 
 
 def needs_attention(result: dict) -> bool:
-    """Cloud Scheduler가 실패로 봐야 하는 결과: 구글 오류(위치·영업 확인), 재조회 못 해 지운 30일 초과 행, 남은 캐시 없는 활성 장소."""
+    """Cloud Scheduler가 실패로 봐야 하는 결과: 구글 오류(위치·영업 확인), 재조회 못 해 지운 30일 초과 행, 남은 캐시 없는 활성 장소.
+    지운 행·남은 장소는 서비스 중인 도시 것만 센다(안 켠 도시는 남은 몫으로 받으므로 밀려도 실패가 아님)."""
     return (result["stopped"] == "google_error" or result.get("status_stopped") == "google_error"
             or result.get("status_lost") or result["overdue_dropped"] > 0 or result["missing_left"] > 0)
 
@@ -358,9 +375,9 @@ async def run_daily(store: JobStore, locator: Locator | None, limiter: guard.Lim
     leftover = [r for r in targets["overdue"] if r["google_place_id"] not in done]
     gone = list(deletes)
     deletes += [r["google_place_id"] for r in leftover]
-    dropped = [r for r in leftover if _used(r)]  # 추천에 쓰는 장소의 좌표를 잃은 경우만 실패로 본다
+    dropped = [r for r in leftover if _used(r) and _live(r)]  # 서비스 중 추천 장소의 좌표를 잃은 경우만 실패
     await t(store.delete_cache, deletes)
-    missing_left = len(await t(store.missing_place_ids))
+    missing_left = sum(_live(m) for m in await t(store.missing_place_ids))
     purged = await t(store.purge_rate_limit, now - timedelta(days=RATE_LIMIT_KEEP_DAYS))
     rec_purged = await t(store.purge_rec_log, now - timedelta(days=REC_LOG_KEEP_DAYS))
     return {"places_active": active, "pins_nulled": nulled, "refresh_due": len(targets["refresh"]),

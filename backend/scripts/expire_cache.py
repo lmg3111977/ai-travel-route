@@ -5,7 +5,7 @@
   python -X utf8 scripts/expire_cache.py [--limit 20]         → 매일 작업(run_daily)을 한 번 돌린 뒤 검사
 
 반영 모드는 매일 작업과 같은 app.jobs.run_daily를 그대로 부른다(구글 카운터 google:place·job:refresh 하루 --limit건,
-  캐시 없는 활성 장소 먼저·추천에 쓰는 장소만 재조회·30일 넘은 행은 못 받으면 삭제·404는 캐시 삭제). 그래서 매일 작업처럼
+  서비스 중인 도시 먼저(남은 몫으로 안 켠 도시)·캐시 없는 활성 장소 먼저·추천에 쓰는 장소만 재조회·30일 넘은 행은 못 받으면 삭제·404는 캐시 삭제). 그래서 매일 작업처럼
   내 지도 핀 30일 NULL·폐업 신고 장소 영업 확인(D-068)·오래된 rate_limit 정리·30일 넘은 rec_log 삭제도 같이 한다.
   GOOGLE_MAPS_SERVER_KEY가 없으면 재조회·영업 확인 없이 stopped=no_locator·status_stopped=no_checker(실패로 끝남).
 mymaps_row: retrieved_at + 30일이 지나면 lat·lng를 NULL(검색 전이라도). KML 원본 삭제 기한도 출력한다(A-12, 파일은 지우지 않음).
@@ -48,7 +48,7 @@ def end_checks(s):
         line(s["gallery_with_geom"] == 0, f"갤러리 장소는 geom 없이 구글 캐시만 (geom 있는 행 {s['gallery_with_geom']})"),
         line(s["cache_over_30d"] == 0, f"30일 넘은 구글 위치 캐시 없음 (남은 {s['cache_over_30d']})"),
         line(s["google_cache_without_cache"] == 0,
-             f"coord_source=google_cache인데 캐시가 없는 활성 장소 없음 ({s['google_cache_without_cache']})"),
+             f"coord_source=google_cache인데 캐시가 없는 서비스 중 도시의 활성 장소 없음 ({s['google_cache_without_cache']})"),
         line(reimport_keeps_nulls(), "재적재가 지운 핀을 되살리지 않음(import_mymaps_kml ON CONFLICT DO NOTHING)"),
     ]
 
@@ -83,7 +83,8 @@ SELECT
                                     AND retrieved_at + interval '30 days' <= now()),
   (SELECT count(*) FROM place WHERE active AND is_community_pick AND geom IS NOT NULL),
   (SELECT count(*) FROM place_geo_cache WHERE fetched_at < now() - interval '30 days'),
-  (SELECT count(*) FROM place p WHERE p.active AND p.coord_source = 'google_cache'
+  (SELECT count(*) FROM place p JOIN city ci ON ci.code = p.city
+     WHERE ci.active AND p.active AND p.coord_source = 'google_cache'
      AND NOT EXISTS (SELECT 1 FROM place_geo_cache c WHERE c.google_place_id = p.google_place_id))
 """
 STAT_KEYS = ("searched_with_pin", "expired_pins", "gallery_with_geom", "cache_over_30d",
@@ -98,8 +99,9 @@ def sample_input():
     cache = [{**r, "fetched_at": ts(r["fetched_at"])} for r in data["geo_cache"]]
     rows = [{**r, "retrieved_at": ts(r["retrieved_at"])} for r in data["mymaps_rows"]]
     cached = {c["google_place_id"] for c in cache}
-    # MISSING_SQL과 같은 기준: 활성(가짜 입력은 모두 활성)·테마 있음·geom 없음·캐시 없음
-    missing = [p["google_place_id"] for p in data["places"] if p.get("theme") and not p.get("has_geom")
+    # MISSING_SQL과 같은 기준: 활성(가짜 입력은 모두 서비스 중 도시의 활성 장소)·테마 있음·geom 없음·캐시 없음
+    missing = [{"google_place_id": p["google_place_id"]} for p in data["places"]
+               if p.get("theme") and not p.get("has_geom")
                and p.get("google_place_id") and p["google_place_id"] not in cached]
     t = refresh_targets(cache, now)
     stats = {"searched_with_pin": sum(r["has_pin"] and r["match_status"] != "pending" for r in rows),
@@ -118,7 +120,7 @@ def print_plan(t, missing, pins, limit):
     print_stats("expire 계획", {"캐시_재조회": len(t["refresh"]), "그중_30일_넘음": len(t["overdue"]),
                                "캐시_없음": len(missing), "핀_NULL": len(pins)})
     print(f"[expire] 예상 호출: Place Details Essentials {n}(최대, 오늘 쓴 몫은 빼지 않음) "
-          f"(캐시 없음 먼저·추천에 안 쓰는 캐시 제외, GetPlace 하루 150, --limit {limit})")
+          f"(서비스 중 도시 먼저·캐시 없음 먼저·추천에 안 쓰는 캐시 제외, GetPlace 하루 150, --limit {limit})")
 
 
 def parse_args(argv=None):
@@ -144,8 +146,8 @@ def main(argv=None):
     with connect() as conn:
         with conn.cursor() as cur:
             now = cur.execute("SELECT now()").fetchone()[0]
-            cache = [dict(zip(("google_place_id", "fetched_at", "used"), r)) for r in cur.execute(JOB_CACHE_SQL)]
-            missing = [g for (g,) in cur.execute(MISSING_SQL)]
+            cache = [dict(zip(("google_place_id", "fetched_at", "used", "live"), r)) for r in cur.execute(JOB_CACHE_SQL)]
+            missing = [dict(zip(("google_place_id", "live"), r)) for r in cur.execute(MISSING_SQL)]
             cols = ("map_id", "layer", "name_norm", "match_status", "retrieved_at", "has_pin")
             rows = [dict(zip(cols, r)) for r in cur.execute(MYMAPS_SQL)]
             kml_deadline = cur.execute(KML_DEADLINE_SQL).fetchone()[0]

@@ -130,11 +130,12 @@ def test_plan_counts_same_queue_as_daily_job(capsys):
     cache = [{"google_place_id": "B", "fetched_at": days_ago(28)},
              {"google_place_id": "U", "fetched_at": days_ago(31), "used": False}]
     t = ec.refresh_targets(cache, NOW)
-    assert jobs.refresh_queue(t, ["M1", "M2"]) == ["M1", "M2", "B"]
-    ec.print_plan(t, ["M1", "M2"], [], limit=20)
+    missing = [{"google_place_id": "M1"}, {"google_place_id": "M2"}]
+    assert jobs.refresh_queue(t, missing) == ["M1", "M2", "B"]
+    ec.print_plan(t, missing, [], limit=20)
     out = capsys.readouterr().out
     assert "Place Details Essentials 3(최대" in out
-    ec.print_plan(t, ["M1", "M2"], [], limit=2)
+    ec.print_plan(t, missing, [], limit=2)
     assert "Place Details Essentials 2(최대" in capsys.readouterr().out
 
 

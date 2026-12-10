@@ -17,7 +17,8 @@ def days_ago(n):
 class FakeStore:
     def __init__(self, cache, missing=()):
         self.cache = cache
-        self.missing = list(missing)   # 캐시 행이 없는 활성 google_cache 장소의 google_place_id
+        # 캐시 행이 없는 활성 장소: google_place_id 문자열(서비스 중 도시) 또는 {"google_place_id", "live"}
+        self.missing = [m if isinstance(m, dict) else {"google_place_id": m} for m in missing]
         self.woke = 0
         self.updates, self.deletes = [], []
         self.purged_before = None
@@ -42,7 +43,7 @@ class FakeStore:
 
     def missing_place_ids(self):
         cached = {r["google_place_id"] for r in self.cache}
-        return [g for g in self.missing if g not in cached]
+        return [m for m in self.missing if m["google_place_id"] not in cached]
 
     def upsert_cache(self, gid, lat, lng):   # 건별 저장(INSERT … ON CONFLICT)
         self.updates.append((gid, lat, lng))
@@ -370,6 +371,36 @@ def test_malformed_token_is_rejected_without_fetching_keys(monkeypatch):
 def test_missing_sql_matches_recommendation_filter():
     sql = " ".join(jobs.MISSING_SQL.split())
     assert "p.active" in sql and "p.theme IS NOT NULL" in sql and "p.geom IS NULL" in sql
+    assert "JOIN city ci ON ci.code = p.city" in sql and "ORDER BY ci.active DESC" in sql  # D-085 서비스 중 도시 먼저
+    assert "ci.active" in " ".join(jobs.JOB_CACHE_SQL.split())
+
+
+def test_active_city_first_then_inactive_city_with_leftover_quota():
+    """D-085 A안: 서비스 중인 도시(캐시 없음 → 만료 임박)를 먼저, 안 켠 도시는 남은 몫으로 같은 순서.
+    안 켠 도시 행이 더 오래돼도 뒤로 가고, 몫이 남으면 계속 재조회해 켤 때 밀리지 않는다."""
+    rows = [{"google_place_id": "off_due", "fetched_at": days_ago(29), "live": False},
+            {"google_place_id": "live_due", "fetched_at": days_ago(21)}]
+    missing = [{"google_place_id": "off_gone", "live": False}, "live_gone"]
+    loc = FakeLocator()
+    out = run(FakeStore(rows, missing), loc, place_cap=150, limit=2)
+    assert loc.calls == ["live_gone", "live_due"]              # 몫이 모자라면 서비스 중 도시만
+    assert out["missing_left"] == 0 and not jobs.needs_attention(out)  # 안 켠 도시가 남은 건 실패가 아님
+    loc = FakeLocator()
+    out = run(FakeStore(rows, missing), loc, place_cap=150, limit=20)
+    assert loc.calls == ["live_gone", "live_due", "off_gone", "off_due"]  # 남은 몫으로 안 켠 도시도 계속 받음
+    assert out["refreshed"] == 4 and not jobs.needs_attention(out)
+
+
+def test_inactive_city_overdue_dropped_is_not_failure_but_active_is():
+    rows = [{"google_place_id": "off_old", "fetched_at": days_ago(32), "live": False},
+            {"google_place_id": "live_old", "fetched_at": days_ago(31)}]
+    store, loc = FakeStore(rows), FakeLocator()
+    out = run(store, loc, place_cap=150, limit=1)
+    assert loc.calls == ["live_old"] and store.deletes == ["off_old"]   # 30일 넘게 두지 않음(약관)
+    assert out["overdue_dropped"] == 0 and not jobs.needs_attention(out)
+    store = FakeStore([{"google_place_id": "live_old", "fetched_at": days_ago(31)}])
+    out = run(store, FakeLocator(), place_cap=150, limit=0)
+    assert out["overdue_dropped"] == 1 and jobs.needs_attention(out)
 
 
 def test_overdue_cache_of_unused_place_does_not_fail_job():
