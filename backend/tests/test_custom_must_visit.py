@@ -147,6 +147,27 @@ def test_custom_fills_slots_before_note_names_and_is_not_a_note_tag(client, svc)
     assert not any(NEW["name"] in t for t in done["applied_note_tags"])
 
 
+def test_note_naming_the_map_picked_place_is_not_unmatched(client, svc):
+    rec, events = recommend(client, svc, custom_must_visit=[{**NEW, "name": "작은 서점"}], note="작은서점은 꼭 가고 싶어요")
+    assert "pl_custom_1" in of(events, "route")[0]["order"]
+    assert of(events, "done")[0]["must_visit_unmatched"] == []
+    meta = rec["meta"]["must_visit"]
+    assert (meta["used"], meta["embedded"], meta["note_names"]) == (1, 0, 1)
+
+
+@pytest.mark.parametrize("pick", [{**NEW, "name": "도톤보리 글리코 사인"},           # 지도 이름 안에 든 다른 우리 장소
+                                  {**TOKYO, "name": "도톤보리"},                     # 도시 밖에서 고른 같은 이름
+                                  {**NEW, "name": "도톤보리 골목"}])                 # 문장 이름이 지도 이름의 일부
+def test_note_name_found_in_our_places_is_still_added(client, svc, pick):
+    _, events = recommend(client, svc, custom_must_visit=[pick], note="도톤보리는 꼭 가고 싶어요")
+    assert "pl_fx_02" in of(events, "route")[0]["order"]
+
+
+def test_out_of_city_pick_also_named_in_note_is_unmatched_once(client, svc):
+    _, events = recommend(client, svc, custom_must_visit=[{**TOKYO, "name": "도쿄타워"}], note="도쿄타워는 꼭 가고 싶어요")
+    assert of(events, "done")[0]["must_visit_unmatched"] == ["도쿄타워"]
+
+
 # --- 여러 날 ---
 
 def test_multi_day_has_custom_place_on_exactly_one_day_without_leak(client, svc):
@@ -214,9 +235,11 @@ def test_multi_replace_with_custom_on_that_day(client, svc):
     rec, events = recommend(client, svc, duration="multi", days=2, budget="high", themes=["sight", "food", "cafe"],
                             custom_must_visit=[NEW])
     route = next(r for r in of(events, "route") if "pl_custom_1" in r["order"])
-    target = next(p for p in route["order"] if not p.startswith("pl_custom"))
-    r = client.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": target, "kept_ids": route["order"],
-                                                 "day": route["day"], "custom_places": [ref("pl_custom_1", NEW)]})
-    assert r.status_code in (200, 409), r.json()
-    if r.status_code == 200:
-        assert "pl_custom_1" in r.json()["route"]["order"]
+    day = rec["result"]["days"][route["day"] - 1]
+    for target in route["order"]:  # seed 3: 이 날은 어느 곳을 바꿔도 바꿀 후보가 있다(409 없음)
+        r = client.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": target,
+                                                     "kept_ids": route["order"], "day": route["day"],
+                                                     "custom_places": [ref("pl_custom_1", NEW)]})
+        assert r.status_code == 200, (target, r.json())
+        assert r.json()["place"]["id"] in day["candidates"]
+        assert ("pl_custom_1" in r.json()["route"]["order"]) == (target != "pl_custom_1")

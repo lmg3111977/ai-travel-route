@@ -554,7 +554,8 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
     """P4 꼭 갈 곳(D-065): 요청 id(활성·위치 있는 우리 장소) → 지도에서 고른 곳(D-081) → 문장의 이름(이름 일치 → 임베딩 유사도),
     합계 MUST_VISIT_MAX곳까지. 찾지 못한 것은 st.must_unmatched(id 또는 이름), 개수는 st.must_meta. 임베딩 실패는 그 이름을
     못 찾은 것으로 둔다. D-081: 지도 선택 장소는 여행 도시(cities) 범위 밖이면 못 찾은 것(이름), 우리 장소와 같으면
-    그 장소(recommend.match_custom), 아니면 메모리 전용 행 pl_custom_N(st.custom_city, rec_log에서 뺀다)."""
+    그 장소(recommend.match_custom), 아니면 메모리 전용 행 pl_custom_N(st.custom_city, rec_log에서 뺀다). 우리 장소로 못 찾은
+    문장 이름이 지도에서 고른 곳의 이름과 같으면(정규화) 따로 찾지 않는다(못 찾음·임베딩 없음)."""
     names = st.kw_hints.must_visit_names
     if not req.must_visit and not names and not req.custom_must_visit:
         return []
@@ -566,8 +567,11 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
         else:
             st.must_unmatched.append(pid)
     from_map: set[str] = set()  # 지도에서 고른 곳(문장 꼭 갈 곳 태그에서 뺀다)
+    map_names: set[str] = set()  # 그 이름(정규화): 문장에 같은 이름이 있으면 따로 찾지 않는다
     custom_db = 0
     for item in req.custom_must_visit:
+        if norm := recommend.norm_name(item.name):
+            map_names.add(norm)
         city = next((c for c in cities if recommend.near_city(c, item.lat, item.lng)), None)
         if city is None:
             st.must_unmatched.append(item.name)
@@ -586,7 +590,9 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
     for name in names:
         r = recommend.match_name(name, rows)
         if r is None:
-            left.append(name)
+            # 우리 장소로 못 찾은 문장 이름이 지도에서 고른 곳(도시 밖 포함)의 이름과 같으면 그곳을 적은 것(따로 찾지 않음)
+            if recommend.norm_name(name) not in map_names:
+                left.append(name)
         elif r not in must:
             must.append(r)
     embedded = 0
