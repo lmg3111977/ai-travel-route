@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import { COMMENT_NOTE_MAX, DISCLAIMER, THANKS_TEXT, buildTimeline, mustVisitClosedNotice, mustVisitUnmatchedNotice, placeMapsUrl, relaxedNotice, sameFocus, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
+import { COMMENT_NOTE_MAX, DISCLAIMER, RELAXED_CARD_HINT, THANKS_TEXT, buildTimeline, dayCount, dayDate, dayPlaces, dayView, isMultiDay, mustVisitClosedNotice, mustVisitUnmatchedNotice, placeMapsUrl, relaxedNotice, sameFocus, shortDate, type Leg, type MapFocus, type Range, type RouteState } from "@ai-travel/core";
 import StarRating from "./StarRating.vue";
 
 const props = defineProps<{
@@ -12,6 +12,8 @@ const props = defineProps<{
   stars: number; fb: FbPhase; voteMsg: string; prompt: boolean;
   // 별점 3점 이하 글 의견 창: 단계·쓰는 글·오류 안내 한 줄
   comment: CommentPhase; commentText: string; commentMsg: string;
+  // P5 여러 날: tab = 지금 탭("all" = [전체] 탭, 숫자 = 그 일차) · reqCity = 요청 도시 코드 · cityNames = 도시 코드 → 이름(날마다 기준 도시가 다를 때 병기)
+  tab?: "all" | number; reqCity?: string; cityNames?: Record<string, string>;
 }>();
 type FbPhase = "idle" | "sending" | "thanks" | "leaving" | "done";
 type CommentPhase = "off" | "idle" | "sending" | "thanks" | "leaving";
@@ -19,6 +21,7 @@ const emit = defineEmits<{
   back: []; again: []; resetSeen: []; replace: [id: string]; focus: [f: MapFocus];
   stars: [v: number]; rate: []; report: [p: { id: string; name_ko: string }]; closePrompt: [];
   commentText: [v: string]; sendComment: []; closeComment: [];
+  tab: [t: "all" | number];
 }>();
 const asking = computed(() => props.fb === "idle" || props.fb === "sending");
 /** 카드 아무 곳이나 누르면 지도 강조(마우스·터치). 카드 안의 링크·버튼(길찾기·구글 지도·바꾸기)은 제 일만 한다.
@@ -50,8 +53,64 @@ const BADGE_KO = { community_pick: "일관갤 추천", lesser_known: "덜 알려
 // 옛 백엔드(P1c 전)는 reason "time"도 보낸다(프론트 먼저 배포) — 모르는 사유는 "루트에서 뺐어요"
 const REMOVED_KO = { closed: "영업하지 않아 뺐어요" } as const;
 
-const rows = computed(() => buildTimeline(props.state));
-const relaxed = computed(() => relaxedNotice(props.state.relaxed, props.range, props.state.places.length));
+// ───── P5 여러 날(결과.md 3·5절): 응답에 day가 있을 때만. 단일 루트는 아래 multi가 false라 지금 화면 그대로 ─────
+const multi = computed(() => isMultiDay(props.state));
+const days = computed(() => dayCount(props.state));
+const curTab = computed<"all" | number>(() => props.tab ?? "all");
+const curDay = computed(() => (multi.value && typeof curTab.value === "number" ? curTab.value : null));
+/** 시간표·완화 안내가 보는 상태: 일차 탭이면 그날만 단일 루트 모양으로, 아니면 전체 상태 그대로. */
+const view = computed(() => (curDay.value != null ? dayView(props.state, curDay.value) : props.state));
+const dayRoute = computed(() => props.state.dayRoutes.find((d) => d.day === curDay.value));
+const rows = computed(() => buildTimeline(view.value));
+// 여러 날은 날짜별 안내(그날 route.relaxed·그날 장소 수)만 쓴다. 전역 done.relaxed(모든 날의 합)는 중복이라 쓰지 않는다
+const relaxed = computed(() => multi.value
+  ? (curDay.value != null ? relaxedNotice(view.value.relaxed, props.range, view.value.places.length) : null)
+  : relaxedNotice(props.state.relaxed, props.range, props.state.places.length));
+const TABS = computed<("all" | number)[]>(() => ["all", ...Array.from({ length: days.value }, (_, i) => i + 1)]);
+const mdOf = (d: number) => shortDate(dayDate(props.tripDate, d));
+const CIRCLED = "①②③④⑤⑥⑦⑧⑨⑩";
+const circled = (n: number) => CIRCLED[n - 1] ?? `(${n})`;
+// 날짜별 색 점·핀 테두리 색: 1일차 = route, 2~7일차 = --color-day-N(core dayColor와 같은 값, tokens.css)
+const dayVar = (d: number) => (d === 1 ? "var(--color-route)" : `var(--color-day-${((d - 2) % 6) + 2})`);
+const dayInfo = (d: number) => {
+  const v = dayView(props.state, d), r = props.state.dayRoutes.find((x) => x.day === d);
+  const base = r?.baseCity && r.baseCity !== props.reqCity ? props.cityNames?.[r.baseCity] : undefined; // 요청 도시와 다른 기준 도시만 병기
+  return { places: v.places, relaxed: !!r?.relaxed.length, start: r?.start?.name_ko ?? null,
+    line: `${d}일차 · ${mdOf(d)} · ${v.places.length}곳${r?.start ? ` · ${r.start.name_ko} 출발` : ""}${base ? ` · ${base} 중심` : ""}` };
+};
+// 탭 바(WAI-ARIA tabs, 수동 활성화): ←/→/Home/End는 초점만, Enter·Space(버튼 클릭)로 고른다
+const tabEls = ref<HTMLElement[]>([]);
+const tabLocked = computed(() => !!props.replacing); // 바꾸는 중에는 다른 탭 비활성(응답이 다른 날 화면에 붙는 꼬임 방지)
+const tabMsg = ref("");
+function selectTab(t: "all" | number) {
+  if (t === curTab.value || tabLocked.value) return;
+  emit("tab", t);
+}
+function onTabKey(e: KeyboardEvent, i: number) {
+  const n = TABS.value.length;
+  const to = e.key === "ArrowRight" ? (i + 1) % n : e.key === "ArrowLeft" ? (i + n - 1) % n : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+  if (to < 0) return;
+  e.preventDefault();
+  tabEls.value[to]?.focus();
+}
+// 고른 탭이 보이게(탭 바 안에서만 가로 스크롤)
+// 탭·요약 카드·[전체] 지도 핀 어느 경로로 바뀌든 알림을 읽는다(같은 추천 안에서 바뀔 때만: 새 추천이 탭을 [전체]로 되돌리는 건 읽지 않는다)
+watch(curTab, async (t, old) => {
+  if (multi.value && props.state.phase === "done" && old !== undefined) {
+    tabMsg.value = t === "all" ? `전체 루트, ${days.value}일 총 ${props.state.places.length}곳`
+      : `${t}일차 루트로 바꿨어요. ${dayPlaces(props.state, t).length}곳이에요.`;
+  }
+  await nextTick();
+  tabEls.value[TABS.value.indexOf(curTab.value)]?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+});
+const daySummary = ref<HTMLElement>();
+/** [전체] 요약 카드: 그 일차 탭으로 바꾸고 초점은 그 일차 패널의 제목으로(바로 상세 확인·바꾸기). */
+async function openDay(d: number) {
+  if (tabLocked.value) return;
+  selectTab(d);
+  await nextTick();
+  daySummary.value?.focus();
+}
 const mvUnmatched = computed(() => mustVisitUnmatchedNotice(props.state.mustVisitUnmatched));
 const mvClosed = computed(() => mustVisitClosedNotice(props.state.mustVisitClosed, props.tripDate));
 /** 정거장 아래(머무는 동안) 선: 다음에 이동 구간이 있으면 가는 회색 선, 마지막 정거장은 선 없음. 이동 모양은 구간 줄이 그린다. */
@@ -73,7 +132,7 @@ function legText(l: Leg) {
    <div class="panel-scroll">
     <a href="/" class="home">AI 여행 루트</a>
     <h2 ref="head" class="route-head" tabindex="-1" data-testid="status">
-      루트 · {{ state.places.length }}곳
+      <template v-if="multi">루트 · {{ days }}일 · 총 {{ state.places.length }}곳</template><template v-else>루트 · {{ state.places.length }}곳</template>
     </h2>
     <p class="route-cond" data-testid="route-cond">{{ conditions }}</p>
     <div v-if="state.fallback" class="notice" role="status" data-testid="fallback">
@@ -103,8 +162,8 @@ function legText(l: Leg) {
       <div class="notice-body"><p class="notice-title">적어 주신 '하고 싶은 것'을 장소 후보를 모을 때는 반영하지 못했어요</p>
         <p class="notice-detail">AI가 장소를 고르고 소개를 쓸 때는 참고했어요.</p></div>
     </div>
-    <!-- P2 완화 안내: 서버가 후보 부족으로 조건을 풀었을 때만. 알림(파란 띠)이라 경고 노랑이 아니고, 초점은 옮기지 않는다 -->
-    <div v-if="relaxed" class="notice" role="status" data-testid="relaxed">
+    <!-- P2 완화 안내(단일 루트): 서버가 후보 부족으로 조건을 풀었을 때만. 알림(파란 띠)이라 경고 노랑이 아니고, 초점은 옮기지 않는다 -->
+    <div v-if="relaxed && !multi" class="notice" role="status" data-testid="relaxed">
       <p class="notice-head">안내</p>
       <div class="notice-body"><p class="notice-title">{{ relaxed.title }}</p>
         <ul class="notice-list"><li v-for="l in relaxed.lines" :key="l" class="notice-detail">{{ l }}</li></ul>
@@ -112,7 +171,46 @@ function legText(l: Leg) {
     </div>
     <p class="sr" role="status" data-testid="replace-status">{{ replaceMsg }}</p>
 
-    <ol class="tl" data-testid="timeline">
+    <!-- P5 여러 날: 날짜 탭 바(맨 앞 [전체], 처음 열림) + 탭 패널. 단일 루트에는 없다 -->
+    <template v-if="multi">
+      <div class="day-tabs" role="tablist" aria-label="날짜별 루트" data-testid="day-tabs">
+        <button v-for="(t, i) in TABS" :id="`tab-${t}`" :key="t" :ref="(el) => { if (el) tabEls[i] = el as HTMLElement; }" type="button" class="day-tab"
+                :class="{ on: t === curTab }" role="tab" :aria-selected="t === curTab" aria-controls="day-panel" :tabindex="t === curTab ? 0 : -1"
+                :aria-disabled="tabLocked && t !== curTab ? 'true' : undefined" :data-testid="`tab-${t}`"
+                :aria-label="t === 'all' ? '전체' : `${t}일차 ${mdOf(t)}`"
+                @click="selectTab(t)" @keydown="onTabKey($event, i)">
+          <span class="dt-a">{{ t === "all" ? "전체" : `${t}일차` }}</span><span v-if="t !== 'all'" class="dt-b num">{{ mdOf(t) }}</span>
+        </button>
+      </div>
+      <p class="sr" role="status" data-testid="tab-status">{{ tabMsg }}</p>
+    </template>
+    <!-- 탭 패널(여러 날): [전체] = 요약 카드 목록, 일차 = 그날 요약·안내·시간표. 단일 루트는 역할 없는 묶음 -->
+    <div :id="multi ? 'day-panel' : undefined" :role="multi ? 'tabpanel' : undefined" :aria-labelledby="multi ? `tab-${curTab}` : undefined" data-testid="day-panel">
+      <template v-if="multi">
+        <!-- [전체]: 날짜별 압축 요약 카드(날마다 1개). 누르면 그 일차 탭 -->
+        <ul v-if="curTab === 'all'" class="day-cards" data-testid="day-cards">
+          <li v-for="d in days" :key="d">
+            <button type="button" class="day-card" :data-testid="`day-card-${d}`" :aria-disabled="tabLocked ? 'true' : undefined"
+                    :aria-label="`${d}일차 ${mdOf(d)} 상세 보기, ${dayInfo(d).places.length}곳`"
+                    :aria-describedby="`dc-flow-${d}${dayInfo(d).relaxed ? ` dc-hint-${d}` : ''}`" @click="openDay(d)">
+              <span class="dc-top"><span class="dc-dot" aria-hidden="true" :style="{ background: dayVar(d) }" /><span class="dc-title">{{ dayInfo(d).line }}</span><span class="dc-chev" aria-hidden="true">›</span></span>
+              <span :id="`dc-flow-${d}`" class="dc-flow">{{ dayInfo(d).places.map((p, n) => `${circled(n + 1)} ${p.name_ko}`).join(" → ") }}</span>
+              <span v-if="dayInfo(d).relaxed" :id="`dc-hint-${d}`" class="dc-hint" data-testid="day-card-hint">{{ RELAXED_CARD_HINT }}</span>
+            </button>
+          </li>
+        </ul>
+        <template v-else>
+          <h3 ref="daySummary" class="day-sum" tabindex="-1" data-testid="day-summary">{{ dayInfo(curDay!).line }}</h3>
+          <div v-if="relaxed" class="notice" data-testid="relaxed">
+            <p class="notice-head">안내</p>
+            <div class="notice-body"><p class="notice-title">{{ relaxed.title }}</p>
+              <ul class="notice-list"><li v-for="l in relaxed.lines" :key="l" class="notice-detail">{{ l }}</li></ul>
+              <div class="relax"><button type="button" class="relax-btn" data-testid="relaxed-back" @click="$emit('back')">조건 바꾸기</button></div></div>
+          </div>
+        </template>
+      </template>
+
+    <ol v-if="!multi || curTab !== 'all'" class="tl" data-testid="timeline">
       <template v-for="(r, i) in rows" :key="i">
         <template v-if="r.kind === 'start'">
           <li v-if="startLabel" class="stop" data-testid="start-row">
@@ -164,6 +262,7 @@ function legText(l: Leg) {
         </li>
       </template>
     </ol>
+    </div>
 
     <div v-if="state.removed.length" class="notice" data-testid="removed">
       <p class="notice-head">뺀 곳</p>
@@ -228,6 +327,29 @@ function legText(l: Leg) {
 <style scoped>
 /* 카드 링크 줄 나눔: 다음 링크를 둘째 줄 맨 앞으로 보낸다(높이 0, 읽기 대상 아님) */
 .acts-break { flex-basis: 100%; height: 0; }
+/* 날짜 탭 바(P5): 8개가 넘치면 바 안에서만 가로 스크롤, 스크롤해도 위에 붙는다. 고른 탭 = 옅은 파랑 + 파랑 아래 선 + 굵은 글 */
+.day-tabs { display: flex; overflow-x: auto; position: sticky; top: calc(var(--space-sm) * -1); z-index: 1; margin: 0 0 var(--space-sm); background: var(--color-bg); border-bottom: 1px solid var(--color-line); }
+.day-tab { flex: none; min-width: 76px; min-height: 52px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 0 var(--space-sm); border: 0; border-bottom: 3px solid transparent; background: var(--color-bg); color: var(--color-ink); cursor: pointer; }
+.day-tab:hover { background: var(--color-surface); }
+.day-tab.on { background: var(--color-route-soft); color: var(--color-route-ink); border-bottom-color: var(--color-route); font-weight: 700; }
+.day-tab[aria-disabled="true"] { color: var(--color-muted); cursor: default; }
+.dt-a { font-size: var(--font-size-base); }
+.dt-b { font-size: var(--font-size-xs); color: var(--color-muted); font-weight: 400; }
+.day-tab.on .dt-b { color: var(--color-route-ink); }
+/* [전체] 탭 날짜별 요약 카드 */
+.day-cards { list-style: none; margin: var(--space-md) 0; padding: 0; display: grid; gap: var(--space-sm); }
+.day-card { width: 100%; min-height: var(--size-touch); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-xs); text-align: left;
+  padding: var(--space-md); border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-bg); cursor: pointer; }
+.day-card:hover { background: var(--color-surface); }
+.day-card[aria-disabled="true"] { cursor: default; }
+.dc-top { display: flex; align-items: center; gap: var(--space-sm); }
+.dc-dot { flex: none; width: var(--space-md); height: var(--space-md); border-radius: 50%; }
+.dc-title { flex: 1; min-width: 0; font-size: var(--font-size-base); font-weight: 700; overflow-wrap: anywhere; }
+.dc-chev { flex: none; color: var(--color-muted); font-size: var(--font-size-xl); line-height: 1; }
+.dc-flow { font-size: var(--font-size-md); overflow-wrap: anywhere; }
+.dc-hint { font-size: var(--font-size-sm); color: var(--color-muted); }
+.day-sum { margin: var(--space-md) 0; font-size: var(--font-size-lg); font-weight: 700; overflow-wrap: anywhere; }
 /* 꼭 갈 곳 안내 띠: 긴 장소 이름·검색어도 375에서 넘치지 않게 */
 .mv-notice { overflow-wrap: anywhere; }
 .mv-notice .notice-detail + .notice-detail, .mv-notice .notice-list + .notice-detail { margin-top: var(--space-xs); }

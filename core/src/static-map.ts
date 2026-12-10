@@ -1,6 +1,6 @@
 import type { LatLng } from "./contract";
-import type { RouteState } from "./route-state";
-import { color } from "./design-tokens";
+import { dayView, dayCount, type RouteState } from "./route-state";
+import { color, dayColor } from "./design-tokens";
 import { legPaths } from "./timeline";
 
 /** 경로선·핀 색(D-044: 라이브·정적 지도 공통, 값은 디자인 토큰). 도보 파랑 실선·전철 추정 주황 점선·출발 검정. */
@@ -30,8 +30,9 @@ export const sameFocus = (a: MapFocus | null, b: MapFocus | null) =>
 
 type Frame = { center: LatLng; zoom: number };
 export type Box = { x0: number; y0: number; x1: number; y1: number };
-export type OverlayLine = { to: string; points: { x: number; y: number }[]; dashed: boolean };
-export type OverlayPin = { id: string; label: string; x: number; y: number; start: boolean };
+/** day·color: [전체] 지도(여러 날)에서만 — 그 선·핀이 몇째 날이고 무슨 색인지(없으면 단일 루트 색). */
+export type OverlayLine = { to: string; points: { x: number; y: number }[]; dashed: boolean; day?: number; color?: string };
+export type OverlayPin = { id: string; label: string; x: number; y: number; start: boolean; day?: number; color?: string };
 /** zoom = 바탕 이미지의 구글 줌(상세 지도 줌 16과 같은 확대를 계산하려고, staticOverlay가 늘 채움. 화면의 빈 자리 overlay엔 없음). */
 /** width·height = 바탕 이미지 크기(좌표의 기준, 없으면 640×640). */
 export type StaticOverlay = { lines: OverlayLine[]; pins: OverlayPin[]; zoom?: number; width?: number; height?: number };
@@ -63,19 +64,22 @@ function project(p: LatLng, f: Frame, img: { w: number; h: number }) {
   return { x: img.w / 2 + (mx(p.lng) - mx(f.center.lng)) * w, y: img.h / 2 + (my(p.lat) - my(f.center.lat)) * w };
 }
 
+/** P5 [전체] 지도: 모든 날의 출발점·장소·선 좌표. 한 날도 route가 없으면 그날은 장소만. */
+function allDayPoints(s: RouteState): LatLng[] {
+  return Array.from({ length: dayCount(s) }, (_, i) => {
+    const v = dayView(s, i + 1);
+    return allPoints(v, v.start ? { lat: v.start.lat, lng: v.start.lng } : null);
+  }).flat();
+}
+const startOf = (s: RouteState): LatLng | null => (s.start ? { lat: s.start.lat, lng: s.start.lng } : null);
+
 /**
  * 결과 화면 기본 지도(D-044 ①): 구글 Maps Static API 바탕 이미지 주소(핀·선 없음, POI 숨김, map_id 없음, 서명 없이 브라우저 키).
  * 핀과 선은 화면이 staticOverlay로 그 위에 그린다(카드를 누르면 선을 연하게 하려고).
  */
 export function staticMapUrl(s: RouteState, start: LatLng | null, opts: { key: string; box?: MapBox }): string {
   const img = staticImageSize(opts.box);
-  const f = frameOf(allPoints(s, start), img);
-  const q = new URLSearchParams({
-    center: `${f.center.lat},${f.center.lng}`, zoom: String(f.zoom),
-    size: `${img.w}x${img.h}`, scale: "2", language: "ko", region: "JP", style: "feature:poi|visibility:off",
-  });
-  q.append("key", opts.key);
-  return `https://maps.googleapis.com/maps/api/staticmap?${q}`;
+  return staticUrl(frameOf(allPoints(s, start), img), img, opts.key);
 }
 
 /** 바탕 이미지(0~W·0~H 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발, 방문 순서 1~n). start가 null이면 출발 핀 없음. */
@@ -109,4 +113,35 @@ export function focusBox(o: StaticOverlay, focus: MapFocus | null): Box | null {
   if (!pts.length) return null;
   const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
+/** 구글 Static Maps 주소(핀·선 없음, POI 숨김). */
+function staticUrl(f: Frame, img: { w: number; h: number }, key: string): string {
+  const q = new URLSearchParams({
+    center: `${f.center.lat},${f.center.lng}`, zoom: String(f.zoom),
+    size: `${img.w}x${img.h}`, scale: "2", language: "ko", region: "JP", style: "feature:poi|visibility:off",
+  });
+  q.append("key", key);
+  return `https://maps.googleapis.com/maps/api/staticmap?${q}`;
+}
+
+/** P5 [전체] 탭 바탕 이미지: 모든 날의 출발점·장소·선을 감싸는 영역(여백 48px)으로 1장. 그 위에 staticOverlayAll이 날짜별 색으로 그린다. */
+export function staticMapUrlAll(s: RouteState, opts: { key: string; box?: MapBox }): string {
+  const img = staticImageSize(opts.box);
+  return staticUrl(frameOf(allDayPoints(s), img), img, opts.key);
+}
+
+/** P5 [전체] 지도 덧그림: 모든 날의 선(도보 실선·추정 점선)과 핀(날마다 ①부터, 출발 핀은 날마다)을 날짜별 색으로. 핀 id = 장소 id(날짜 사이 중복 없음), 출발 핀 id = "start-{d}". */
+export function staticOverlayAll(s: RouteState, box?: MapBox): StaticOverlay {
+  const img = staticImageSize(box);
+  const f = frameOf(allDayPoints(s), img);
+  const lines: OverlayLine[] = [], pins: OverlayPin[] = [];
+  for (let day = 1; day <= dayCount(s); day++) {
+    const v = dayView(s, day), c = dayColor(day), start = startOf(v);
+    legPaths(v.legs, v.places, start).forEach((l) =>
+      lines.push({ to: l.to, dashed: l.dashed, day, color: c, points: l.path.map((p) => project(p, f, img)) }));
+    if (start) pins.push({ id: `start-${day}`, label: START_LABEL, start: true, day, color: c, ...project(start, f, img) });
+    v.places.forEach((p, i) => pins.push({ id: p.id, label: String(i + 1), start: false, day, color: c, ...project(p, f, img) }));
+  }
+  return { zoom: f.zoom, width: img.w, height: img.h, lines, pins };
 }

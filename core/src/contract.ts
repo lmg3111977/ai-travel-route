@@ -8,10 +8,16 @@ export type Range = "near" | "city" | "far";
 /** done.relaxed: 후보가 모자라 서버가 푼 조건(푼 순서). radius = 범위를 넓힘 · leg_cap = 한 번 이동 상한을 늘림 · count = 장소 수를 줄임 */
 export type Relaxed = "radius" | "leg_cap" | "count";
 
+/** P5(D-073): 여러 날 일수 범위·하루 장소 상한·본 장소 상한(서버 contract.py DAYS_MIN·DAYS_MAX·DAY_PLACES_MAX·EXCLUDE_MAX와 같게). */
+export const DAYS_MIN = 2;
+export const DAYS_MAX = 7;
+export const DAY_PLACES_MAX = 7;
+export const EXCLUDE_MAX = 40;
+
 export interface RouteRequest {
   city?: "osaka";
   trip_date?: string; // YYYY-MM-DD(JST), 생략하면 내일
-  duration: "half" | "full";
+  duration: "half" | "full" | "multi"; // P5: multi = 여러 날(days 필수, 날마다 하루 기준)
   budget: "low" | "mid" | "high";
   // 메인페이지(D-055·D-062): 동행을 고르지 않았으면 null로 보낸다(입력 문장 유무와 관계없이). 비면 서버가 프롬프트 조건에서 뺀다
   companion?: Companion | null;
@@ -27,6 +33,9 @@ export interface RouteRequest {
   // P4(D-065): 꼭 갈 곳(우리 장소 id, 장소 검색으로 고름, 최대 MUST_VISIT_MAX = 3). 출발점은 서버가 고른다(route.start)
   must_visit?: string[];
   note?: string | null; // R3 자유 입력 1줄(선호). 서버가 제어문자는 공백으로, URL은 지우고 정리 후 80자(NOTE_MAX) 초과면 422, 비면 null
+  // P5(D-073): 일수는 duration "multi"일 때만(2~7). half·full이면 키 자체를 보내지 않는다(서버가 422). regions는 지금 지원 묶음이 하나뿐이라 보내지 않는다
+  days?: number;
+  regions?: string[];
 }
 
 export interface LatLng {
@@ -47,6 +56,7 @@ export interface MustVisitClosed {
   id: string;
   name_ko: string;
   weekday: number;
+  day?: number; // P5: 그 장소를 넣은 날(1부터). 단일 루트에서는 없음
 }
 
 /** P4 GET /api/places/search 항목(꼭 갈 곳 고르기) */
@@ -94,6 +104,7 @@ export interface Place {
   price_band: number | null;
   closed_unknown: boolean;
   google_place_id: string | null;
+  day?: number; // P5: 몇째 날 루트의 장소(1부터). 단일 루트에서는 없음
 }
 
 export interface Leg {
@@ -113,16 +124,21 @@ export type RouteEvent =
   | Place
   | { type: "place_removed"; id: string; reason: "closed" }
   // P1c(D-071 ⑩): 시각 없는 순서표 — 도착·출발 시각(timeline)·체류(stay_min)·출발 시각(start_time)은 계약에서 빠짐
-  | { type: "route"; order: string[]; legs: Leg[]; start?: StartPoint | null }
+  // P5 여러 날: 날마다 route 하나. day = 몇째 날 · region = 그날 묶음 · base_city = 그날 기준 도시 코드 · relaxed = 그날 푼 조건. 단일 루트에서는 모두 없음
+  | {
+      type: "route"; order: string[]; legs: Leg[]; start?: StartPoint | null;
+      day?: number; region?: string; base_city?: string; relaxed?: Relaxed[];
+    }
   | {
       type: "intro"; id: string; text: string; basis: "wikivoyage" | "template";
-      attribution: { url: string; license: string; modified: boolean } | null;
+      attribution: { url: string; license: string; modified: boolean } | null; day?: number;
     }
   // note_unused(R1, D-058): 메모가 있었지만 후보 고르기에 쓰지 못함. 예전 서버는 보내지 않는다
   // must_visit_closed·must_visit_unmatched(P4): 꼭 갈 곳 안내(없으면 빈 목록, 예전 서버는 보내지 않는다)
   | {
       type: "done"; rec_id: string; fallback: boolean; note_unused?: boolean; relaxed?: Relaxed[];
       must_visit_closed?: MustVisitClosed[]; must_visit_unmatched?: string[];
+      days?: number; // P5: 여러 날 결과의 일수(route 이벤트 수). 단일 루트에서는 없음
     }
   | { type: "error"; code: ErrorCode; hint: string; cap?: CapKind | null };
 
@@ -132,6 +148,7 @@ export interface ReplaceRequest {
   replace_id: string;
   kept_ids: string[];
   exclude_ids: string[];
+  day?: number; // P5: 바꿀 날(1~7). 여러 날 rec이면 필수, 단일 rec이면 보내지 않는다. kept_ids는 그날 장소만
 }
 
 /** L7 신고 사유: 문 닫음·없어짐 / 위치가 다름 / 소개가 틀림 / 그 밖. */

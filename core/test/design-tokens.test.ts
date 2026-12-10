@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { TEXT_PAIRS, color, contrastRatio, cssVars } from "../src/design-tokens";
+import { TEXT_PAIRS, color, contrastRatio, cssVars, dayColor } from "../src/design-tokens";
 
 /** tokens.css의 :root 안 `--이름: 값;`을 모두 읽는다. */
 function readVars(text: string): Record<string, string> {
@@ -35,6 +35,25 @@ describe("design tokens", () => {
     expect([v["--color-line-input"], v["--font-size-display"], v["--size-col"]]).toEqual(["#848f9b", "28px", "640px"]);
     expect(contrastRatio(color.lineInput, color.bg)).toBeGreaterThanOrEqual(3);
     expect(contrastRatio(color.lineInput, color.surface)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("P5 날짜별 색: 토큰은 모두 64개, day2~day7은 --color-day-N 이름이고 tokens.css와 같다", () => {
+    const v = cssVars();
+    expect(Object.keys(v)).toHaveLength(64);
+    for (const n of [2, 3, 4, 5, 6, 7]) expect(v[`--color-day-${n}`]).toBe(color[`day${n}` as "day2"]);
+    expect(Object.keys(v).filter((k) => k.startsWith("--color-day-"))).toHaveLength(6);
+  });
+
+  it("P5 날짜별 색: 2~7일차는 흰 바탕 4.5:1·지도 바탕 3:1 이상이고 route·est·pick 및 서로 다르다", () => {
+    const days = [1, 2, 3, 4, 5, 6, 7].map(dayColor);
+    expect(days[0]).toBe(color.route);
+    for (const c of days.slice(1)) {
+      expect(contrastRatio(c, color.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c, color.mapBg)).toBeGreaterThanOrEqual(3);
+    }
+    const all = [...days, color.est, color.pick];
+    expect(new Set(all).size).toBe(all.length);
+    expect(dayColor(8)).toBe(color.route); // 7일 넘으면 돈다(계약은 7일까지)
   });
 
   it.each(TEXT_PAIRS)("text $text on $bg ($use) meets WCAG AA 4.5:1", ({ text, bg }) => {

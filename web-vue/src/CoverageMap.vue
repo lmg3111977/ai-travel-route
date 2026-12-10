@@ -20,8 +20,8 @@ const PATH: Record<string, string> = {
 </script>
 
 <template>
-  <details class="coverage" data-testid="coverage">
-    <summary class="cov-sum"><span>{{ summary }}</span><span class="chev" aria-hidden="true">›</span></summary>
+  <section class="coverage" data-testid="coverage" aria-label="추천 범위">
+    <p class="cov-title">{{ summary }}</p>
     <div class="cov-body">
       <svg class="cov-map" viewBox="0 0 336 376" role="img" aria-labelledby="cov-detail">
         <rect class="cov-inset" x="166" y="290" width="106" height="82" rx="4" />
@@ -32,15 +32,12 @@ const PATH: Record<string, string> = {
       <p class="cov-legend"><span class="sw on" aria-hidden="true" />칠한 곳 = 추천 범위<template v-if="regions.some((r) => !r.included)">
         <span class="sw" aria-hidden="true" />점선 = 범위 밖</template></p>
     </div>
-  </details>
+  </section>
 </template>
 
 <style scoped>
 .coverage { margin-top: var(--space-lg); border-top: 1px solid var(--color-line); }
-.cov-sum { display: flex; align-items: center; justify-content: space-between; min-height: var(--size-touch); color: var(--color-muted); font-size: var(--font-size-md); cursor: pointer; list-style: none; }
-.cov-sum::-webkit-details-marker { display: none; }
-.chev { font-size: var(--font-size-xl); transition: rotate 0.15s; }
-.coverage[open] .chev { rotate: 90deg; }
+.cov-title { display: flex; align-items: center; min-height: var(--size-touch); margin: 0; color: var(--color-muted); font-size: var(--font-size-md); }
 .cov-body { padding-bottom: var(--space-lg); }
 .cov-map { display: block; width: 100%; max-width: 280px; height: auto; margin: 0 auto; }
 .cov-inset { fill: none; stroke: var(--color-line-input); stroke-width: 1; stroke-dasharray: 3 3; }
@@ -50,5 +47,4 @@ const PATH: Record<string, string> = {
 .cov-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs) var(--space-sm); margin: var(--space-sm) 0 0; color: var(--color-muted); font-size: var(--font-size-sm); }
 .sw { display: inline-block; width: var(--space-lg); height: var(--space-md); border: 1.5px dashed var(--color-line-input); border-radius: var(--radius-sm); background: var(--color-surface); }
 .sw.on { border: 1.5px solid var(--color-route); background: var(--color-route-soft); }
-@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 </style>

@@ -18,6 +18,8 @@ export const color = {
   est: "#c9661a", // 전철 추정 구간 선(D-044 주황)
   estText: "#8f4410", // 추정 글자
   pick: "#a23bc4", // 고른 지도 핀 테두리(민규 2026-12-10, 보라)
+  // P5 [전체] 탭 날짜별 색(1일차는 route). 흰 바탕 4.5:1 이상·mapBg 3:1 이상, route·est·pick·서로 구분(색각 이상 대비는 글자 "{d}일차"가 함께 전함)
+  day2: "#0f766e", day3: "#9d174d", day4: "#4d7c0f", day5: "#854d0e", day6: "#b91c1c", day7: "#64748b",
   sight: "#1e5b31", sightBg: "#e2f0e6", // 테마 스티커(D-003): 관광지
   food: "#8a2e14", foodBg: "#fbe5de", // 맛집
   cafe: "#5e3d1c", cafeBg: "#efe6da", // 카페
@@ -46,7 +48,11 @@ export const size = { touch: "44px", panel: "400px", rail: "32px", line: "4px", 
 export const motion = { focus: "800ms", easing: "linear" } as const;
 
 const GROUPS = { color, font, "font-size": fontSize, space, radius, size, motion } as const;
-const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+const kebab = (s: string) => s.replace(/([a-z])(\d)/g, "$1-$2").replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+/** 날짜별 색(P5): 1일차 = route(파랑), 2~7일차 = day2~day7. 7일을 넘으면 처음부터 돈다(계약은 7일까지). */
+const DAY_COLORS = [color.route, color.day2, color.day3, color.day4, color.day5, color.day6, color.day7] as const;
+export const dayColor = (day: number): string => DAY_COLORS[(((day - 1) % 7) + 7) % 7];
 
 /** CSS 변수 이름 → 값(`--color-route-soft`, `--space-md` …). web-vue tokens.css가 이것과 같아야 한다. */
 export function cssVars(): Record<string, string> {

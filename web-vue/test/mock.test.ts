@@ -139,3 +139,42 @@ describe("목업 서버 GET /api/places/search (P4)", () => {
     expect((await callMock("/api/places/search?city=osaka&q=가&limit=11")).status).toBe(422);
   });
 });
+
+describe("목업 API — 여러 날(P5)", () => {
+  const MULTI = { duration: "multi", days: 3, trip_date: "2026-12-10", budget: "mid", themes: ["sight"], lesser_known: "mid" } as const;
+  const parseEv = (api: ReturnType<typeof createMockApi>, req: Parameters<ReturnType<typeof createMockApi>["routeEvents"]>[0]) =>
+    parse(api.routeEvents(req).map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""));
+
+  it("3일: 날마다 place·route·intro에 day가 있고 done.days·relaxed·휴무(day)가 있으며 장소는 날짜 사이 겹치지 않는다", () => {
+    const ev = parseEv(createMockApi(), MULTI);
+    const routes = ev.filter((e) => e.type === "route") as Extract<RouteEvent, { type: "route" }>[];
+    expect(routes.map((r) => r.day)).toEqual([1, 2, 3]);
+    expect(routes[0].start).not.toBeNull(); // 1일차는 출발점 있음
+    expect(routes[2].start).toBeNull(); // 3일차는 출발점 없음
+    expect(routes[1].relaxed).toEqual(["radius"]);
+    const all = routes.flatMap((r) => r.order);
+    expect(new Set(all).size).toBe(all.length);
+    expect(ev.filter((e) => e.type === "place").every((p) => (p as { day?: number }).day != null)).toBe(true);
+    const done = ev.at(-1) as Extract<RouteEvent, { type: "done" }>;
+    expect(done).toMatchObject({ days: 3, relaxed: ["radius"], must_visit_closed: [{ day: 2, weekday: 5 }] }); // 2026-12-11 = 금요일
+  });
+
+  it("날짜별 바꾸기: 그날만 새 장소(day 포함)로, 다른 날과 겹치지 않는다", () => {
+    const api = createMockApi();
+    const ev = parseEv(api, MULTI);
+    const rec = (ev[0] as { rec_id: string }).rec_id;
+    const day2 = (ev.filter((e) => e.type === "route") as { order: string[] }[])[1].order;
+    const res: ReplaceResponse = api.replace({ rec_id: rec, replace_id: day2[0], kept_ids: day2, exclude_ids: [], day: 2 });
+    expect(res.route.day).toBe(2);
+    expect(res.place.day).toBe(2);
+    const others = (ev.filter((e) => e.type === "route") as { order: string[] }[]).filter((_, i) => i !== 1).flatMap((r) => r.order);
+    expect(others).not.toContain(res.place.id);
+    expect(res.route.order[0]).toBe(res.place.id);
+  });
+
+  it("7일도 만든다(장소 풀을 나눠 날마다 2곳 이상)", () => {
+    const routes = parseEv(createMockApi(), { ...MULTI, days: 7 }).filter((e) => e.type === "route") as { order: string[] }[];
+    expect(routes).toHaveLength(7);
+    expect(routes.every((r) => r.order.length >= 2)).toBe(true);
+  });
+});

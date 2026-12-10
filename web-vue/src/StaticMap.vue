@@ -9,10 +9,11 @@ import {
 
 // names: 장소 id → 이름(번호 핀 버튼 이름 "{n}번 {이름}"용)
 // startTitle: 출발 핀 말풍선("{이름} 출발", 핀은 aria-hidden이라 눈으로 보는 보조)
-const props = withDefaults(defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null; names?: Record<string, string>; startTitle?: string }>(),
-  { names: () => ({}) });
-// pick: 장소 번호 핀을 눌렀다(마우스·터치·Enter·Space) — 화면이 카드를 누른 것과 같게 처리
-const emit = defineEmits<{ error: []; pick: [id: string] }>();
+// active: 지금 보이는 지도인지(여러 날은 날짜 탭마다 지도 한 장씩 두고 숨겨 둠). 다시 보이게 되면 그 지도의 전체 보기로 돌아간다
+const props = withDefaults(defineProps<{ src: string; alt: string; overlay: StaticOverlay; focus: MapFocus | null; names?: Record<string, string>; startTitle?: string; active?: boolean }>(),
+  { names: () => ({}), active: true });
+// pick: 장소 번호 핀을 눌렀다(마우스·터치·Enter·Space) — 화면이 카드를 누른 것과 같게 처리. [전체] 지도(여러 날) 핀은 일차(day)도 넘긴다
+const emit = defineEmits<{ error: []; pick: [id: string, day?: number] }>();
 // 번호 핀에서 시작한 누름은 지도 끌기·더블클릭 확대가 아니라 핀 누르기
 const onPin = (e: Event) => !!(e.target as Element).closest?.("[data-pin]");
 
@@ -63,6 +64,7 @@ const home = computed(() => {
 const same = (a: ZoomView, b: ZoomView) => Math.abs(a.scale - b.scale) < 1e-6 && Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5;
 watch(() => props.src, () => setView(home.value)); // 새 결과 이미지는 전체 보기로
 watch(home, (n, o) => { if (same(view.value, o)) setView(n); }); // 틀 크기가 바뀌면 전체 보기도 따라감
+watch(() => props.active, (on) => { if (on) setView(home.value); }); // 날짜 탭으로 돌아오면 그 지도의 전체 보기(번호는 날마다 ①부터)
 onMounted(() => {
   const el = frame.value!; // 처음부터 실제 칸 크기로(0이면 jsdom 등: 이미지 크기 그대로)
   if (el.clientWidth > 0 && el.clientHeight > 0) size.value = { w: el.clientWidth, h: el.clientHeight };
@@ -85,6 +87,8 @@ const layerStyle = computed(() => ({ transform: css(view.value) }));
 // SVG 한 단위가 화면에서 몇 px인지의 역수: 확대해도 핀·선 굵기는 화면 기준으로 같게
 const u = computed(() => 1 / (cover.value.k * view.value.scale));
 const lit = (to: string) => props.focus?.kind !== "leg" || props.focus.to === to;
+// [전체] 지도(여러 날)의 핀·선은 날짜별 색, 핀 이름은 "{d}일차 {n}번 {이름}"(번호가 날마다 ①부터)
+const pinName = (p: { id: string; label: string; day?: number }) => `${p.day != null ? `${p.day}일차 ` : ""}${p.label}번 ${props.names[p.id] ?? ""}`.trim();
 // 출발 표시는 맨 나중에 그려 가까운 1번 핀에 가리지 않게, 고른 번호는 그 앞(다른 번호에 가리지 않게)
 const rank = (p: { id: string; start: boolean }) => (p.start ? 2 : picked(p.id) ? 1 : 0);
 const pins = computed(() => [...props.overlay.pins].sort((a, b) => rank(a) - rank(b)));
@@ -158,28 +162,28 @@ function step(factor: number) { // +/− 버튼: 틀 가운데 기준
       <img data-testid="static-map" :src="src" :alt="alt" :style="imgBox" draggable="false" @error="emit('error')">
       <svg :viewBox="`0 0 ${imgW} ${imgH}`" :style="imgBox">
         <g aria-hidden="true">
-          <polyline v-for="l in overlay.lines" :key="l.to" data-testid="static-line" :data-to="l.to"
+          <polyline v-for="l in overlay.lines" :key="`${l.day ?? 0}-${l.to}`" data-testid="static-line" :data-to="l.to" :data-day="l.day"
                     :points="l.points.map((p) => `${p.x},${p.y}`).join(' ')" fill="none"
-                    :stroke="l.dashed ? TRANSIT_COLOR : WALK_COLOR" :stroke-width="(focus?.kind === 'leg' && lit(l.to) ? 7 : 5) * u"
+                    :stroke="l.color ?? (l.dashed ? TRANSIT_COLOR : WALK_COLOR)" :stroke-width="(focus?.kind === 'leg' && lit(l.to) ? 7 : 5) * u"
                     :stroke-dasharray="l.dashed ? `${9 * u} ${6 * u}` : undefined" stroke-linecap="round" stroke-linejoin="round"
                     :opacity="lit(l.to) ? 0.85 : 0.2" />
         </g>
         <!-- 노선도형(V6): 정거장 = 흰 원 + 파란 테두리·파란 번호(고른 장소는 채움), 출발 = 검은 사각 "출발".
              장소 번호는 버튼: 누르거나 Enter·Space면 그 카드를 고른 것과 같다(44px 투명 누름 영역, 초점은 검은 고리) -->
-        <template v-for="p in pins" :key="p.id">
+        <template v-for="p in pins" :key="`${p.day ?? 0}-${p.id}`">
           <g v-if="p.start" data-testid="static-pin" aria-hidden="true">
             <title v-if="startTitle">{{ startTitle }}</title>
             <rect :x="p.x - 17 * u" :y="p.y - 12 * u" :width="34 * u" :height="24 * u" :rx="5 * u" :fill="START_COLOR" />
             <text :x="p.x" :y="p.y" :font-size="11 * u" :fill="color.onDark"
                   font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
           </g>
-          <g v-else data-testid="static-pin" data-pin class="pin-btn" role="button" tabindex="0"
-             :aria-label="`${p.label}번 ${names[p.id] ?? ''}`.trim()" :aria-pressed="picked(p.id)"
-             @focus="onPinFocus" @click="emit('pick', p.id)" @keydown.enter.prevent="emit('pick', p.id)" @keydown.space.prevent="emit('pick', p.id)">
+          <g v-else data-testid="static-pin" data-pin class="pin-btn" role="button" tabindex="0" :data-day="p.day"
+             :aria-label="pinName(p)" :aria-pressed="picked(p.id)"
+             @focus="onPinFocus" @click="emit('pick', p.id, p.day)" @keydown.enter.prevent="emit('pick', p.id, p.day)" @keydown.space.prevent="emit('pick', p.id, p.day)">
             <circle class="pin-hit" :cx="p.x" :cy="p.y" :r="22 * u" fill="transparent" />
             <circle class="pin-ring" :cx="p.x" :cy="p.y" :r="17 * u" fill="none" :stroke="color.ink" :stroke-width="3 * u" />
-            <circle :cx="p.x" :cy="p.y" :r="(picked(p.id) ? 13.5 : 12.5) * u" :fill="color.bg" :stroke="picked(p.id) ? color.pick : WALK_COLOR" :stroke-width="3 * u" />
-            <text :x="p.x" :y="p.y" :font-size="13 * u" :fill="WALK_COLOR"
+            <circle :cx="p.x" :cy="p.y" :r="(picked(p.id) ? 13.5 : 12.5) * u" :fill="color.bg" :stroke="picked(p.id) ? color.pick : (p.color ?? WALK_COLOR)" :stroke-width="3 * u" />
+            <text :x="p.x" :y="p.y" :font-size="13 * u" :fill="p.color ?? WALK_COLOR"
                   font-weight="800" text-anchor="middle" dominant-baseline="central">{{ p.label }}</text>
           </g>
         </template>
