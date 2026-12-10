@@ -5,7 +5,8 @@ note가 있을 때만 만든다(없으면 빈 목록). 추가 LLM 호출 없음:
   "난바 숙소 기준"·"난바 중심"), 문장 범위가 컨트롤 기본값을 바꿈("한 동네 위주"·"멀어도 괜찮아요"), 문장·hints가 걷기 적게를
   켬("걷기 적게"), 문장의 꼭 갈 곳이 루트에 들어감("오사카성 포함", 여럿이면 "오사카성 외 1곳 포함"). 컨트롤로 이미 그 값이면 문장이 바꾼 것이 아니라 넣지 않는다.
 - AI 태그(뒤): 채점 호출 hints.tags. 사용자 입력에서 나온 글이라 정리·주입 방어(clean_llm_tags)를 거치고, 출발·범위·걷기·꼭 갈
-  곳 항목은 서버가 실제 적용 여부로 판단하므로 버린다(적용 안 된 것을 반영된 것처럼 보이지 않게). 합계 MAX_TAGS개.
+  곳 항목은 서버가 실제 적용 여부로 판단하므로 버린다(적용 안 된 것을 반영된 것처럼 보이지 않게). 문장의 꼭 갈 곳 이름은
+  찾지 못했어도 AI 태그로 보이지 않게 뺀다. 합계 MAX_TAGS개.
 AI 없는 대체(hints 없음)는 서버 태그만. rec_log에는 개수(meta.note_hints.tag_count)만 남긴다.
 """
 import re
@@ -20,10 +21,16 @@ WALK_TAG = "걷기 적게"
 _URL = re.compile(r"(?:https?://|www\.)\S*", re.I)
 # 주입·지시 문구(R3와 같은 방향): 4자 이상 영문 낱말(USJ 같은 짧은 약어는 허용), 지시·규칙 관련 한국어, 꺾쇠·중괄호
 _BAD = re.compile(r"[A-Za-z]{4,}|지시|무시|프롬프트|시스템|규칙|명령|[<>{}\[\]]")
-# 서버가 판단하는 항목(AI 태그에서 버림): 출발·숙소, 이동 범위, 걷기, 꼭 갈 곳. 활용형까지 줄기로 잡되 흔한 다른 뜻은 뺀다
-# ("멀미"·"꼭대기"·"호텔 조식"은 남김)
-_SERVER_KIND = re.compile(r"출발|시작|숙소|호텔(?!\s?(?:조식|뷔페|라운지|수영장))|근처|동네|위주|근교|멀(?!미)|넓게"
-                          r"|걷|걸어|걸을|걸으|도보|뚜벅|꼭(?!대기|지)|필수|반드시|포함")
+# 서버가 판단하는 항목(AI 태그에서 버림). 낱말이 아니라 서버가 실제로 판단하는 표현만 잡는다
+# ("아침 일찍 시작"·"호텔 조식"·"맛집 위주"·"역 근처 맛집"·"멀미"·"꼭대기"는 남김 — tests/test_note_tags.py 시험 표):
+# 출발지·숙소 지정, 이동 범위(near/far), 걷기 켬/끔, 꼭 갈 곳 지정
+_SERVER_KIND = re.compile(
+    r"출발|숙소|기준|(?:에서|부터)\s?시작|호텔\s?(?:에서|부터|근처|주변)"
+    r"|근처(?:\s?(?:위주|만|로))?$|동네|근교|넓게|가까운\s?곳|가깝게|멀(?!미)"
+    r"|걷|걸어|걸을|걸으|뚜벅"
+    r"|꼭(?!대기|지)|필수|반드시|무조건|포함")
+# 걸리는 시간·거리 표현("도보 10분")은 서버가 걷기 적게를 켰을 때만 그 태그와 겹친다고 보고 버린다
+_WALK_DETAIL = re.compile(r"도보")
 START_TAG = {"note_start": "{} 출발", "note_lodging": "{} 숙소 기준", "note_area": "{} 중심"}  # recommend.Start.source별
 
 
@@ -48,13 +55,18 @@ def clean_llm_tags(raw: Sequence[object]) -> list[str]:
     return out
 
 
-def merge(server: Sequence[str], llm_tags: Sequence[str], must_names: Sequence[str] = ()) -> list[str]:
-    """서버 태그 먼저, 그다음 서버 판단 항목·서버 태그(와 한 태그로 묶인 꼭 갈 곳 이름)와 겹치는 것을 뺀 AI 태그
-    (AI 태그끼리는 같은 것만 뺌), 합계 MAX_TAGS개."""
+def merge(server: Sequence[str], llm_tags: Sequence[str], exclude_names: Sequence[str] = ()) -> list[str]:
+    """서버 태그 먼저, 그다음 AI 태그 중 서버 판단 항목, 서버 태그와 겹치는 것(같거나 앞부분: "난바" ↔ "난바 출발"),
+    제외 이름(문장의 꼭 갈 곳 — 루트에 든 것·못 찾은 것 모두)을 통째로 담은 것을 뺀 것(AI 태그끼리는 같은 것만 뺌),
+    합계 MAX_TAGS개. 짧은 일반어("시장")가 긴 이름("구로몬 시장")·서버 태그 가운데에 들었다고 지우지 않는다."""
     out = list(dict.fromkeys(server))
-    keys = [_key(s) for s in [*out, *must_names]]
+    server_keys = [_key(s) for s in out]
+    names = [k for k in map(_key, exclude_names) if len(k) >= 2]
+    walk_applied = WALK_TAG in out
     out += [t for t in clean_llm_tags(llm_tags)
-            if not _SERVER_KIND.search(t) and not any(_key(t) in k or k in _key(t) for k in keys)]
+            if not _SERVER_KIND.search(t) and not (walk_applied and _WALK_DETAIL.search(t))
+            and not any(k.startswith(_key(t)) or k in _key(t) for k in server_keys)
+            and not any(k in _key(t) for k in names)]
     return out[:MAX_TAGS]
 
 

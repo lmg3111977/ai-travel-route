@@ -535,7 +535,9 @@ def applied_tags(req: RouteRequest, st: _State) -> list[str]:
         range_code=st.range if st.range != req.range else None,
         less_walking=st.less_walking and not req.less_walking,
         must_names=must_names)
-    return note_tags.merge(server, st.llm_hints.tags if st.llm_hints else (), must_names)
+    # 문장의 꼭 갈 곳 이름은 루트에 들었든, 찾았지만 빠졌든, 못 찾았든(must_visit_unmatched) AI 태그로 보이지 않게
+    exclude = [*st.note_must.values(), *st.kw_hints.must_visit_names, *st.must_unmatched]
+    return note_tags.merge(server, st.llm_hints.tags if st.llm_hints else (), exclude)
 
 
 def start_event(s: recommend.Start) -> StartPoint:

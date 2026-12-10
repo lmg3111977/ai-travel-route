@@ -172,4 +172,49 @@ def test_server_judged_inflections_are_dropped(tag):
 
 def test_grouped_must_names_suppress_ai_name_tags():
     assert note_tags.merge(["오사카성 외 1곳 포함"], ["구로몬시장", "오사카성", "야경"],
-                           must_names=["오사카성", "구로몬시장"]) == ["오사카성 외 1곳 포함", "야경"]
+                           exclude_names=["오사카성", "구로몬시장"]) == ["오사카성 외 1곳 포함", "야경"]
+
+
+# --- 이전 구현 남은 지적(높음: 못 찾은 꼭 갈 곳 태그 노출, 중간: 서버 판단 낱말 오탐) ---------------------
+
+@pytest.mark.parametrize("tag", [
+    # 출발지·숙소 지정
+    "난바에서 출발", "숙소 근처", "호텔에서 시작", "호텔 기준", "난바 기준", "호텔 주변", "역 근처",
+    # 이동 범위(near/far)
+    "근처 위주", "근처만", "한 동네 위주", "동네 위주", "가까운 곳만", "멀어도 괜찮음", "멀지 않게", "너무 멀지 않은 곳",
+    "근교도 좋아요", "넓게 다니기",
+    # 걷기 켬/끔
+    "걷기 싫음", "덜 걷기", "적게 걷고 싶음", "걷지 않게", "많이 걸어도 됨", "뚜벅이 여행",
+    # 꼭 갈 곳 지정
+    "꼭가볼곳", "오사카성 꼭!", "필수 코스", "반드시 방문", "무조건 가기"])
+def test_server_judged_expressions_are_dropped(tag):
+    assert note_tags.merge([], [tag]) == []
+
+
+@pytest.mark.parametrize("tag", [
+    "아침 일찍 시작", "호텔 애프터눈티", "호텔 조식", "맛집 위주", "역 근처 맛집", "도보 10분", "카페 1곳", "가족 3명",
+    "시장", "멀미 있음", "꼭대기 전망", "야경"])
+def test_preference_tags_are_kept(tag):
+    assert note_tags.merge([], [tag]) == [tag]
+
+
+@pytest.mark.parametrize("tag", ["도보 10분", "도보 적게", "걷기 싫음"])
+def test_walking_tags_dropped_when_server_applied_less_walking(tag):
+    assert note_tags.merge(["걷기 적게"], [tag]) == ["걷기 적게"]
+
+
+def test_short_general_words_survive_longer_place_names():
+    assert note_tags.merge(["구로몬 시장 포함"], ["시장", "카페", "구로몬 시장", "구로몬 시장 먹거리"],
+                           exclude_names=["구로몬 시장"]) == ["구로몬 시장 포함", "시장", "카페"]
+
+
+def test_start_name_alone_is_dropped_but_other_tags_with_it_are_kept():
+    assert note_tags.merge(["신사이바시 숙소 기준"], ["신사이바시", "난바 야경"]) == ["신사이바시 숙소 기준", "난바 야경"]
+
+
+def test_unmatched_must_visit_name_is_not_shown_as_ai_tag():
+    ev = run(req(note="엉터리상점은 꼭 가고 싶어요. 시장 구경 좋아해요"),
+             services(ScriptLLM([tagged(["엉터리상점", "엉터리상점 방문", "시장 구경"])])))
+    d = done(ev)
+    assert d.must_visit_unmatched == ["엉터리상점"]
+    assert d.applied_note_tags == ["시장 구경"]
