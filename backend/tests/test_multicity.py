@@ -444,7 +444,7 @@ def test_osaka_tokyo_city_values_unchanged_after_moving_to_json():
 
 
 def test_nationwide_cities_are_consistent():
-    assert len(NEW_CITIES) == 46  # 묶음 49 − 오사카·도쿄 − 보류 미야코지마(대표 지점 없음)
+    assert len(NEW_CITIES) == 46  # 묶음 49 − 오사카·도쿄 − 보류 미야코지마(대표 지점 없음). 보류 도시를 더하면 이 수도 고친다
     start_codes = [s for c in COMMON.CITIES.values() for s in c.start_points]
     assert len(start_codes) == len(set(start_codes))  # 출발 지점 코드는 도시 사이에 겹치지 않는다(hints.start가 코드만 받음)
     area_codes = {a for areas in note_parser.CITY_AREAS.values() for a in areas}
