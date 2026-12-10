@@ -477,7 +477,7 @@ def parse_args(argv=None):
     ap.add_argument("--phase", choices=("gallery", "others"), required=True)
     ap.add_argument("--limit", type=int, default=DEFAULT_LIMIT, help="이번 실행 SearchText 최대 호출 수(≤150)")
     ap.add_argument("--dry-run", action="store_true", help="구글 호출·DB 쓰기 없이 할 일·예상 호출 수")
-    ap.add_argument("--offline", action="store_true", help="--dry-run에서 DB도 읽지 않음(갤러리=seed CSV 48곳)")
+    ap.add_argument("--offline", action="store_true", help="--dry-run에서 DB도 읽지 않음(갤러리=해당 도시 seed CSV 전체)")
     ap.add_argument("--review", action="store_true", help="갤러리 수동 확인(1시간 상자, 구글·DB 안 씀)")
     ap.add_argument("--manual-csv", type=Path, default=None,
                     help="수동 확인 CSV(기본 seed/<도시 접두어>mymaps_manual.csv, 오사카는 접두어 없음)")

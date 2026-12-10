@@ -2,7 +2,8 @@
 
   python scripts/import_mymaps_kml.py --kml "<KML 경로>" --dry-run   → DB 없이 행 수만
   python scripts/import_mymaps_kml.py --kml "<KML 경로>"             → DATABASE_URL로 upsert
-  python scripts/import_mymaps_kml.py --city tokyo --kml "<KML 경로>" --dry-run   → 도쿄 bbox 안 핀만
+  python scripts/import_mymaps_kml.py --city tokyo --kml "<KML 경로>" --map-id "<내 지도 mid>" --dry-run
+                                                                     → 도쿄 bbox 안 핀만(오사카 밖은 둘 다 필수)
 
 KML 원본은 읽기만 한다(data/는 git 제외, 가져온 날 + 30일에 삭제 A-12). description은 버린다(D-031).
 retrieved_at = KML 파일 수정 시각(내보낸 날). 이미 있는 행은 건드리지 않는다(ON CONFLICT DO NOTHING) —
@@ -60,11 +61,18 @@ def parse_kml(path: Path, map_id: str = DEFAULT_MAP_ID, city: str = CITY):
 
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--kml", type=Path, default=DEFAULT_KML)
-    ap.add_argument("--map-id", default=DEFAULT_MAP_ID)
+    ap.add_argument("--kml", type=Path, help="KML 경로(오사카만 기본값, 다른 도시는 필수)")
+    ap.add_argument("--map-id", help="내 지도 mid(오사카만 기본값, 다른 도시는 필수)")
     add_city_arg(ap)
     ap.add_argument("--dry-run", action="store_true", help="DB 접속 없이 가져온·걸러진 행 수만 출력")
-    return ap.parse_args(argv)
+    args = ap.parse_args(argv)
+    if args.city == CITY:
+        args.kml = args.kml or DEFAULT_KML
+        args.map_id = args.map_id or DEFAULT_MAP_ID
+    elif args.kml is None or args.map_id is None:
+        # 오사카 기본값으로 다른 도시 핀을 적재하면 map_id·source_url이 틀리고 PK 충돌로 조용히 빠진다.
+        ap.error(f"--city {args.city}에는 --kml과 --map-id를 둘 다 지정해야 합니다")
+    return args
 
 
 def main(argv=None):

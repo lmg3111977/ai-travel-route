@@ -391,11 +391,23 @@ def test_tokyo_bbox_has_sensoji_not_osaka_castle():
 def test_unknown_city_is_rejected():
     with pytest.raises(ValueError, match="nagoya"):
         common.get_city("nagoya")
-    for mod in (kml, wv, ov):
+    tokyo_kml = ["--kml", "a.kml", "--map-id", "m1"]  # 내 지도는 오사카 말고는 KML·map_id 필수
+    for mod, extra in ((kml, tokyo_kml), (wv, []), (ov, [])):
         assert mod.parse_args([]).city == "osaka"
-        assert mod.parse_args(["--city", "tokyo"]).city == "tokyo"
+        assert mod.parse_args(["--city", "tokyo", *extra]).city == "tokyo"
         with pytest.raises(SystemExit):
             mod.parse_args(["--city", "nagoya"])
+
+
+def test_kml_defaults_only_for_osaka():
+    for argv in ([], ["--city", "osaka"]):
+        a = kml.parse_args(argv)
+        assert a.kml == kml.DEFAULT_KML and a.map_id == kml.DEFAULT_MAP_ID
+    for argv in (["--city", "tokyo"], ["--city", "tokyo", "--kml", "a.kml"], ["--city", "tokyo", "--map-id", "m1"]):
+        with pytest.raises(SystemExit):
+            kml.parse_args(argv)
+    a = kml.parse_args(["--city", "tokyo", "--kml", "a.kml", "--map-id", "m1"])
+    assert (a.city, a.kml, a.map_id) == ("tokyo", Path("a.kml"), "m1")
 
 
 def test_kml_parse_tokyo_keeps_only_tokyo_pins(tmp_path):
