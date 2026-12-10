@@ -135,6 +135,11 @@ function legText(l: Leg) {
       <template v-if="multi">루트 · {{ days }}일 · 총 {{ state.places.length }}곳</template><template v-else>루트 · {{ state.places.length }}곳</template>
     </h2>
     <p class="route-cond" data-testid="route-cond">{{ conditions }}</p>
+    <!-- D-080: 입력 문장이 반영된 단서(done.applied_note_tags, 최대 5개). 없으면 그리지 않는다. 누르는 곳이 아닌 정적 배지 -->
+    <div v-if="state.appliedNoteTags.length" class="note-tags" data-testid="applied-note-tags" role="group" aria-label="입력 내용 반영">
+      <span class="note-tags-label">반영됨</span>
+      <ul class="note-tag-list"><li v-for="(t, i) in state.appliedNoteTags" :key="`${i}:${t}`" class="note-tag">{{ t }}</li></ul>
+    </div>
     <div v-if="state.fallback" class="notice" role="status" data-testid="fallback">
       <p class="notice-head">안내</p>
       <div class="notice-body"><p class="notice-title">AI 없이 고른 결과예요</p>
