@@ -16,7 +16,7 @@ filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 
   (바꾸기가 같은 상한을 지킨다).
 - PS 입력 문장 읽기(app/note_parser.py): 후보를 고르기 전 키워드 규칙으로 범위·걷기 싫음 단서를 읽고, note가 있으면 채점 호출
   출력 맨 앞 hints(출발지·걷기 싫음)를 받는다. A안(민규 2026-12-10): 컨트롤이 기본값(range 'city'·less_walking False)일
-  때만 문장 단서를 쓴다. 걷기 싫음은 hints가 오면 그것(루트를 정하기 전이면 구간 수단을 다시 계산), AI 없는 대체는 키워드 규칙.
+  때만 문장 단서를 쓴다(바뀐 범위로 후보가 모자라거나 방문 수를 줄이지 않는 루트가 없으면 컨트롤 범위). 걷기 싫음은 hints가 오면 그것(루트를 정하기 전이면 구간 수단을 다시 계산), AI 없는 대체는 키워드 규칙.
   컨트롤과 달라진 유효 범위·걷기 적게는 result.limits(range·less_walking)에 남겨 바꾸기가 같은 값을 쓴다.
   meta.note_hints에는 코드·개수만 남긴다.
 - P4 출발점(D-071 ④·D-073): 문장의 출발지 → 숙소 → near일 때 지역(recommend.note_start), 없으면 도시 출발 지점 중 조건에
@@ -109,6 +109,7 @@ class _State:
     kw_hints: note_parser.NoteHints = field(default_factory=note_parser.NoteHints)  # PS 키워드 규칙
     llm_hints: llm.LlmHints | None = None            # PS 채점 호출 hints(루트를 정할 때 쓴 것)
     less_walking: bool = False                       # PS 유효 걷기 적게(컨트롤 + 문장 단서, A안)
+    range: str | None = None                         # PS 실제로 쓴 범위(문장 단서 반영, 컨트롤로 되돌렸으면 컨트롤 값)
     start: recommend.Start | None = None              # P4 고른 출발점
     must_ids: list[str] = field(default_factory=list)  # P4 꼭 갈 곳(후보·루트에 반드시)
     must_closed: list[MustVisitClosed] = field(default_factory=list)
@@ -182,12 +183,12 @@ def route_for(cands: list[PlaceRow], scores: dict[str, float], choices: routing.
 
 
 def routable(cands: list[PlaceRow], choices: routing.Choices, stage: recommend.Range,
-             must_ids: Sequence[str] = ()) -> bool:
-    """점수와 상관없이 상한 안 루트가 하나라도 있는지(route_for의 마지막 시도와 같음: 늘린 상한·후보 전체·MIN_PLACES곳,
-    꼭 갈 곳은 모두 포함). 꼭 갈 곳이 있는데 없으면 _produce가 상한 없이 고른다."""
+             must_ids: Sequence[str] = (), low: int = recommend.MIN_PLACES) -> bool:
+    """점수와 상관없이 상한 안 루트가 하나라도 있는지(route_for의 마지막 시도와 같음: 늘린 상한·후보 전체·low곳,
+    꼭 갈 곳은 모두 포함). 꼭 갈 곳이 있는데 없으면 _produce가 상한 없이 고른다.
+    low(PS): 문장 단서 범위는 방문 수를 줄이지 않고 되는지(방문 수 하한) 본다."""
     ids = [r.id for r in cands]
     table = {i: {"x": 0.0} for i in ids}
-    low = recommend.MIN_PLACES
     value, _ = search.best_route(ids, table, routing.cost_table(choices, stage.leg_cap * recommend.LEG_CAP_RELAX),
                                  k_range=(low, low), lam=stage.lam, top_n=len(ids), must_ids=must_ids)
     return search.feasible(value)
@@ -304,10 +305,12 @@ async def _score(svc: Services, st: _State, cands: list[PlaceRow], user: str, sy
 
 async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[PlaceRow], choices: routing.Choices,
                   emit, rechoose: Callable[[bool], routing.Choices | None] | None = None,
-                  control_less: bool = False) -> tuple[list[Pick], dict[str, float]]:
+                  control_less: bool = False, control_range: str | None = None) -> tuple[list[Pick], dict[str, float]]:
     """Claude 점수로 루트를 정해 핀을 보낸다. 실패하면 대체. (루트 순서의 장소, 후보 점수).
     req는 유효 조건(PS 키워드 단서를 반영한 범위). rechoose(걷기 적게) → 그 설정의 구간 수단(루트가 없으면 None):
-    hints가 루트를 정하기 전에 오면 걷기 적게를 다시 정한다(A안: control_less가 켜져 있으면 그대로)."""
+    hints가 루트를 정하기 전에 오면 걷기 적게를 다시 정한다(A안: control_less가 켜져 있으면 그대로).
+    control_range(PS): 문장 범위에서 방문 수를 줄여야만 루트가 되면 같은 후보·점수로 사용자가 고른 범위 단계로 다시 정하고
+    st.range를 그 값으로 바꾼다(routable은 축소 목록 없이 보므로 여기서 한 번 더 막는다, 추가 호출 없음)."""
     user = llm.build_user_prompt([_candidate(a, r) for a, r in zip(llm.ALIASES, cands)], req,
                                  st.start.code if st.start else None)
     system = llm.system_prompt(req)
@@ -333,6 +336,22 @@ async def _select(req: RouteRequest, svc: Services, st: _State, cands: list[Plac
         rows = {r.id: r for r in cands}
         # 탐색은 순수 계산(p95 약 0.2초)이라 스레드에서: 같은 인스턴스의 다른 스트림을 멈추지 않게
         routed = await asyncio.to_thread(route_for, cands, by_id, choices, k_range, stage, st.must_ids)
+        if control_range and control_range != req.range and "count" in routed.relaxed:
+            # 같은 점수로, 컨트롤 단계 반경 안 후보(꼭 갈 곳은 반경과 무관)만 남겨 다시 정한다: 최종 장소·상한·반경이 한 단계 기준
+            radius = recommend.radius_of(req, control_range)
+            start = st.start.point
+            sub = [r for r in cands if radius is None or r.id in st.must_ids
+                   or recommend.distance_m(start, (r.lat, r.lng)) <= radius]
+            alt = None
+            if {r.theme for r in sub} == {r.theme for r in cands}:  # 반경 밖을 빼서 고른 테마가 사라지면 되돌리지 않음
+                try:
+                    alt = await asyncio.to_thread(route_for, sub, by_id, choices, k_range,
+                                                  recommend.RANGES[control_range], st.must_ids)
+                except recommend.NotEnoughCandidates:
+                    pass
+            # 방문 수를 지키되, 상한 있는 루트를 꼭 갈 곳 때문에 상한 없는 루트로 바꾸지는 않는다
+            if alt is not None and "count" not in alt.relaxed and (alt.leg_cap is not None or routed.leg_cap is None):
+                routed, st.range = alt, control_range
         st.leg_cap = routed.leg_cap
         st.relaxed += routed.relaxed
         for pid in routed.order:
@@ -396,49 +415,69 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
                                       "less_walking": st.less_walking})
         sims = {pid: embed.dot(note_vec, v) for pid, v in index.vecs.items()} if note_vec else None
         st.start = recommend.start_point(recommend.auto_start(rows, base, city, must=must, note_sims=sims), city)
-    req = req.model_copy(update={"range": note_parser.effective_range(control.range, st.kw_hints, st.start.code),
-                                 "less_walking": st.less_walking})
-    pool, radius, widened = recommend.widen_pool(rows, req, st.start.point, st.must_ids)
+    sentence_range = note_parser.effective_range(control.range, st.kw_hints, st.start.code)
 
     emit(StageEvent(name="selecting"))
-    rng = random.Random(st.seed)
-    by_id = {r.id: r for r in pool}
-    ranked = embed.mmr_order(list(by_id), index, note_vec, lam=svc.embed_settings.mmr_lambda, noise=svc.embed_settings.mmr_noise, rng=rng)
-    try:
-        cands = recommend.select_candidates([by_id[i] for i in ranked], req, rng, preordered=True, must=must)
-    except recommend.NotEnoughCandidates:
-        unexcluded = recommend.filter_places(rows, req.model_copy(update={"exclude_ids": []}), st.start.point,
-                                             radius=radius)
-        if req.exclude_ids and len({r.id for r in [*unexcluded, *must]}) >= recommend.MIN_CANDIDATES:  # R2a: 본 장소를 빼서 모자란 경우만
-            raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이미 본 장소를 빼니 후보가 모자랍니다. 본 장소를 초기화하고 다시 추천받아 보세요")
-        raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "테마를 하나 더 고르거나 덜 알려진 곳 비율을 낮춰 보세요")
-    st.candidate_ids = [r.id for r in cands]
-    if widened:
-        st.relaxed.append("radius")
     start = st.start.point
     stations = await asyncio.to_thread(svc.repo.stations, req.city)  # R5 전철 추정(DB 없거나 비면 fixture)
-    pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands}
-    stage = recommend.RANGES[req.range]
-
     tables: dict[bool, routing.Choices | None] = {}
 
     def rechoose(less_walking: bool) -> routing.Choices | None:
         """그 걷기 설정의 구간 수단, 점수와 상관없이 루트가 없으면 None(설정마다 한 번만 계산)."""
         if less_walking not in tables:
             ch = routing.choice_table(pts, stations, *routing.walking(less_walking))
-            tables[less_walking] = ch if routable(cands, ch, stage, st.must_ids) else None
+            tables[less_walking] = ch if routable(cands, ch, stage, st.must_ids, low) else None
         return tables[less_walking]
 
-    choices = await asyncio.to_thread(rechoose, st.less_walking)
-    if choices is None and st.less_walking != control.less_walking:  # 문장 단서 때문에 루트가 없으면 컨트롤 값으로
-        st.less_walking = control.less_walking
-        req = req.model_copy(update={"less_walking": st.less_walking})
+    # PS: 문장 단서로 바꾼 범위에서 후보가 모자라거나(반경 확대) 방문 수를 줄이지 않는 상한 안 루트가 없으면 컨트롤 범위로
+    # 다시 고른다(사용자가 고르지 않은 단계 기준의 완화 안내·오류·꼭 갈 곳 상한 해제를 내지 않게). 출발점(P4)은 그대로.
+    # 범위를 바꾸지 않았으면 한 번만 돈다.
+    effective_less = st.less_walking
+    tries = [sentence_range, control.range] if sentence_range != control.range else [control.range]
+    for n, range_code in enumerate(tries):
+        last = n == len(tries) - 1
+        st.less_walking = effective_less
+        req = req.model_copy(update={"range": range_code, "less_walking": effective_less})
+        pool, radius, widened = recommend.widen_pool(rows, req, start, st.must_ids)
+        if widened and not last:
+            continue
+        rng = random.Random(st.seed)
+        by_id = {r.id: r for r in pool}
+        ranked = embed.mmr_order(list(by_id), index, note_vec, lam=svc.embed_settings.mmr_lambda, noise=svc.embed_settings.mmr_noise, rng=rng)
+        try:
+            cands = recommend.select_candidates([by_id[i] for i in ranked], req, rng, preordered=True, must=must)
+        except recommend.NotEnoughCandidates:
+            if not last:
+                continue
+            unexcluded = recommend.filter_places(rows, req.model_copy(update={"exclude_ids": []}), start, radius=radius)
+            if req.exclude_ids and len({r.id for r in [*unexcluded, *must]}) >= recommend.MIN_CANDIDATES:  # R2a: 본 장소를 빼서 모자란 경우만
+                raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이미 본 장소를 빼니 후보가 모자랍니다. 본 장소를 초기화하고 다시 추천받아 보세요")
+            raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "테마를 하나 더 고르거나 덜 알려진 곳 비율을 낮춰 보세요")
+        pts = {"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands}
+        stage = recommend.RANGES[req.range]
+        low = recommend.MIN_PLACES if last else llm.PICK_RANGE[req.duration][0]
+        tables.clear()
         choices = await asyncio.to_thread(rechoose, st.less_walking)
+        if choices is None and st.less_walking != control.less_walking:  # 문장 단서 때문에 루트가 없으면 컨트롤 값으로
+            st.less_walking = control.less_walking
+            req = req.model_copy(update={"less_walking": st.less_walking})
+            choices = await asyncio.to_thread(rechoose, st.less_walking)
+        if choices is not None:
+            break
     if choices is None and st.must_ids:  # 꼭 갈 곳: 상한 안 루트가 없어도 route_for가 상한 없이 고른다(D-065)
         choices = routing.choice_table(pts, stations, *routing.walking(st.less_walking))
     if choices is None:
         raise _Abort(ErrorCode.NOT_ENOUGH_CANDIDATES, "이동 범위를 넓히거나 테마를 하나 더 골라 보세요")
-    chosen, scores = await _select(req, svc, st, cands, choices, emit, rechoose, control.less_walking)
+    st.candidate_ids = [r.id for r in cands]
+    st.range = req.range
+    if widened:
+        st.relaxed.append("radius")
+    chosen, scores = await _select(req, svc, st, cands, choices, emit, rechoose, control.less_walking, control.range)
+    if st.range != req.range:  # 방문 수 때문에 컨트롤 범위로 다시 정했으면 범위·반경도 그 단계 값(_select가 그 반경 안 후보로 골랐다)
+        req = req.model_copy(update={"range": st.range})
+        radius = recommend.radius_of(req)
+    if req.range != control.range and st.leg_cap is not None and st.leg_cap <= recommend.RANGES[control.range].leg_cap:
+        st.relaxed = [x for x in st.relaxed if x != "leg_cap"]  # 문장 단계 상한만 늘렸고 사용자가 고른 단계 상한 안이면 안내하지 않음
     st.picked_ids = [p.row.id for p in chosen]
     walk_weight, walk_cap = routing.walking(st.less_walking)
 
@@ -611,8 +650,11 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
         if st.must_meta is not None:  # P4: 꼭 갈 곳은 개수만(요청 id·문장 이름은 남기지 않음)
             rec["meta"]["must_visit"] = st.must_meta
         if req.note:  # PS: 단서는 코드·불린·개수만(원문·꼭 갈 곳 이름은 남기지 않음). note가 없으면 meta가 PS 전과 같다
+            # 단일 루트는 실제로 쓴 범위(st.range, 컨트롤로 되돌렸으면 컨트롤 값). P5 여러 날은 st.range를 쓰지 않아 P5 병합 때 계산 그대로(multi는 st.start가 없어 문장 출발점을 반영하지 못함 — 범위 밖, 보고함)
+            used_range = (note_parser.effective_range(req.range, st.kw_hints, st.start and st.start.code)
+                          if req.duration == "multi" else st.range)
             applied = [k for k, on in (
-                ("range", note_parser.effective_range(req.range, st.kw_hints, st.start and st.start.code) != req.range),
+                ("range", used_range is not None and used_range != req.range),
                 ("less_walking", st.less_walking != req.less_walking)) if on]
             rec["meta"]["note_hints"] = {**st.kw_hints.summary(),
                                          "llm_start": st.llm_hints.start if st.llm_hints else None,
