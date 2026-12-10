@@ -333,7 +333,8 @@ def test_active_city_without_region_is_422_not_500(use, monkeypatch):
 def test_tokyo_and_osaka_multi_day(use):
     svc = services(tokyo_repo())
     c = use(svc)
-    events = run_sse(c, {**BODY, "duration": "multi", "days": 2, "regions": ["kansai", "kanto"],
+    # seed 고정: 없으면 매번 무작위 seed라, 2일차 후보(10곳)의 같은 테마를 루트가 다 쓴 seed(약 5%)에서 바꾸기가 정상적으로 409
+    events = run_sse(c, {**BODY, "duration": "multi", "days": 2, "regions": ["kansai", "kanto"], "seed": 1,
                          "themes": ["sight", "food", "cafe"], "budget": "high", "note": "신주쿠 숙소, 걷기 싫어요"})
     routes = [e for k, e in events if k == "route"]
     assert [(r["day"], r["region"], r["base_city"]) for r in routes] == [(1, "kansai", "osaka"), (2, "kanto", "tokyo")]
