@@ -4,7 +4,7 @@ import re
 
 import pytest
 
-from app import routing
+from app import repo as repo_mod, routing
 from app.repo import STATION_FIXTURE_PATH, DbRepository, FixtureRepository, FIXTURE_PATH, StationRow
 from tests.test_ingest import BACKEND, common, load
 
@@ -181,3 +181,25 @@ def test_main_tokyo_fixture_writes_tokyo_file(monkeypatch, tmp_path):
     data = json.loads(out.read_text(encoding="utf-8"))
     assert seen == {"fetch": "tokyo", "path": "tokyo"}
     assert data["city"] == "tokyo" and [s["name_ja"] for s in data["stations"]] == ["浅草"]
+
+
+def test_station_fixture_path_is_per_city_and_osaka_constant_is_kept():
+    assert repo_mod.station_fixture_path("osaka") == STATION_FIXTURE_PATH
+    assert repo_mod.station_fixture_path("tokyo") == BACKEND / "app" / "fixtures" / "tokyo_stations.json"
+
+
+def test_db_stations_fallback_uses_that_citys_fixture(monkeypatch, tmp_path, caplog):
+    """3차 도쿄 활성화 전 보강: DB 역을 못 읽으면 그 도시 fixture. 파일이 없으면 예외 없이 [](직선 추정), 있으면 읽는다."""
+    monkeypatch.setattr(repo_mod, "station_fixture_path", lambda city: tmp_path / f"{city}_stations.json")
+    repo = DbRepository("postgresql://unused")
+    monkeypatch.setattr(repo, "_connect", lambda: FakeConn(rows=[]))
+    assert repo.stations("tokyo") == [] and "tokyo 역 fixture 없음" in caplog.text  # 파일 없음 → 경고 후 빈 목록
+    (tmp_path / "tokyo_stations.json").write_text(json.dumps({"city": "osaka", "stations": [
+        {"id": "st_o1", "name_ja": "難波", "lat": 34.66, "lng": 135.50}]}), encoding="utf-8")
+    assert repo.stations("tokyo") == [] and "그 도시 역이 없음" in caplog.text  # 다른 도시 파일을 잘못 둠 → 경고
+    (tmp_path / "tokyo_stations.json").write_text(json.dumps({"city": "tokyo", "stations": [
+        {"id": "st_t1", "name_ja": "新宿", "name_ko": "신주쿠", "lat": 35.69, "lng": 139.70, "lines": ["山手線"]}]}),
+        encoding="utf-8")
+    assert repo.stations("tokyo") == [StationRow("st_t1", "新宿", "신주쿠", 35.69, 139.70, ("山手線",))]
+    assert repo.stations("osaka") == []  # 오사카도 같은 경로 규칙(가짜 폴더엔 오사카 파일이 없음)
+

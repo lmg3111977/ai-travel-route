@@ -5,7 +5,8 @@
 - DbRepository: Supabase. 활성 + 좌표 있는 장소를 전부 읽고(오사카 약 120곳) 필터는 파이썬 한 곳(recommend.filter_places)에서 한다.
 - cities(): 서비스 중인(활성) 도시만. city.active 등 확장 열(migrations/0008)이 아직 없는 DB면 옛 질의로 전부 읽는다
   (0008 전에는 오사카 한 곳뿐 — 백엔드를 0008보다 먼저 배포해도 깨지지 않게).
-- 역(R5 전철 추정): DB가 있으면 station 표, 표가 없거나 비었거나 읽기 실패면 fixture(app/fixtures/osaka_stations.json).
+- 역(R5 전철 추정): DB가 있으면 station 표, 표가 없거나 비었거나 읽기 실패면 그 도시 fixture(app/fixtures/{city}_stations.json,
+  파일이 없으면 경고 후 역 없음 — 직선 추정).
 구글 데이터 규칙: 좌표는 place.geom 또는 30일 안의 place_geo_cache만, 응답에만 싣고 rec_log에는 넣지 않는다.
 """
 import json
@@ -22,7 +23,14 @@ EXCERPT_MAX = 300
 REC_REPLACE_TTL = timedelta(hours=24)  # [제안] R2b: 이만큼 지난 추천은 바꾸기에 쓰지 않는다
 FIXTURE_REC_KEEP = 200                 # DB 없는 개발 서버가 메모리에 보관하는 최근 rec 수
 FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "osaka_places.json"
-STATION_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "osaka_stations.json"
+
+
+def station_fixture_path(city: str) -> Path:
+    """도시별 역 fixture(scripts/build_stations.py --fixture가 만드는 파일)."""
+    return FIXTURE_PATH.parent / f"{city}_stations.json"
+
+
+STATION_FIXTURE_PATH = station_fixture_path("osaka")
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +71,18 @@ def load_station_fixture(path: Path, city: str) -> list[StationRow]:
         return []
     return [StationRow(s["id"], s["name_ja"], s.get("name_ko"), float(s["lat"]), float(s["lng"]),
                        tuple(s.get("lines") or ())) for s in data["stations"]]
+
+
+def fallback_stations(city: str) -> list[StationRow]:
+    """DB 역을 못 읽을 때 그 도시 역 fixture. 파일이 없으면(그 도시 fixture를 아직 안 만듦) 경고 후 빈 목록(직선 추정)."""
+    path = station_fixture_path(city)
+    if not path.exists():
+        log.warning("%s 역 fixture 없음(%s) — 역 없이 직선 추정", city, path.name)
+        return []
+    rows = load_station_fixture(path, city)
+    if not rows:  # 파일은 있는데 역이 없음(city 값이 다른 도시 등) — 조용히 직선 추정이 되지 않게
+        log.warning("%s 역 fixture(%s)에 그 도시 역이 없음 — 역 없이 직선 추정", city, path.name)
+    return rows
 
 
 @dataclass(frozen=True)
@@ -306,10 +326,10 @@ class DbRepository:
                 log.warning("station 표 없음(스키마 적용 전) — 역 fixture로 추정")
             else:  # 권한·SQL·연결 문제는 숨기지 않는다(서비스는 fixture로 계속)
                 log.error("station 표 읽기 실패 — 역 fixture로 추정", exc_info=True)
-            return load_station_fixture(STATION_FIXTURE_PATH, city)
+            return fallback_stations(city)
         if not rows:
             log.warning("station 표에 %s 역이 없음 — 역 fixture로 추정", city)
-            return load_station_fixture(STATION_FIXTURE_PATH, city)
+            return fallback_stations(city)
         self._stations[city] = [StationRow(r[0], r[1], r[2], float(r[3]), float(r[4]), tuple(r[5] or ()))
                                 for r in rows]
         return self._stations[city]

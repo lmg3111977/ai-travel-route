@@ -151,14 +151,26 @@ def note_start(hints: note_parser.NoteHints, control_range: str) -> tuple[str, s
     return None
 
 
+# 도시 출발 지점 우선순위(1순위 = 기본 출발점). DB jsonb는 키 순서를 지키지 않아(길이·글자 순: 도쿄는 "tokyo"가 먼저)
+# start_points 순서 대신 이것을 쓴다. 목록에 없는 코드는 뒤에 코드 글자 순
+CITY_START_ORDER: dict[str, tuple[str, ...]] = {"osaka": ("namba", "umeda"),
+                                                "tokyo": ("shinjuku", "shibuya", "tokyo", "asakusa")}
+
+
+def start_codes(city: CityInfo) -> list[str]:
+    """도시 출발 지점 코드를 우선순위 순으로(start_points의 dict·jsonb 순서와 무관하게 결정적)."""
+    order = CITY_START_ORDER.get(city.code, ())
+    return sorted(city.start_points, key=lambda c: (order.index(c) if c in order else len(order), c))
+
+
 def auto_start(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *, must: Sequence[PlaceRow] = (),
                note_sims: Mapping[str, float] | None = None) -> str:
     """④ 문장 단서가 없을 때 도시 출발 지점(오사카 난바·우메다, 도쿄 신주쿠·시부야·도쿄역·아사쿠사) 중 지금 조건에 가장 맞는 곳(결정적). 비교 순서:
     후보 12곳 이상 → 반경을 넓히지 않음 → 꼭 갈 곳까지 직선 합이 짧음(0.1km 단위) → 메모와 닮은 상위 장소 유사도 합 →
-    필터를 통과한 곳 수(20곳까지) → 도시 출발 지점 순서(앞). req는 유효 조건(테마·예산·휴무·범위·이미 본 곳)."""
+    필터를 통과한 곳 수(20곳까지) → 도시 출발 지점 우선순위(start_codes, 앞). req는 유효 조건(테마·예산·휴무·범위·이미 본 곳)."""
     must_ids = {m.id for m in must}
     best: tuple[tuple, str] | None = None
-    for n, code in enumerate(city.start_points):
+    for n, code in enumerate(start_codes(city)):
         s = start_point(code, city)
         pool, _, widened = widen_pool(rows, req, s.point, must_ids)
         pool = [r for r in pool if r.id not in must_ids]
@@ -272,10 +284,11 @@ def search_places(rows: Sequence[PlaceRow], q: str, limit: int) -> list[PlaceRow
 # 이름 끝의 지점 표기("난바점"·"本店"·"2호점")·괄호 속 지점·지명 낱말을 떼어 브랜드 키를 만든다
 _BRANCH_TOKEN = re.compile(r"(?:점|店|지점|본관|별관)$")
 _PAREN = re.compile(r"[(（][^)）]*[)）]")
-_AREA_WORDS = {a.casefold() for names in note_parser.AREAS.values() for a in names}
+# 지명 낱말은 모든 도시 것(3차 T1-2: 오사카 + 도쿄 — "이치란 신주쿠"·"이치란 시부야"도 한 브랜드)
+_AREA_WORDS = {a.casefold() for areas in note_parser.CITY_AREAS.values() for names in areas.values() for a in names}
 # 떼고 남은 한 낱말이 이런 일반어·지명이면 브랜드가 아니라 이름의 일부("카페 난바"·"오사카 가이유칸")라 이름 전체를 쓴다
-_GENERIC_WORDS = {"카페", "cafe", "오사카", "osaka", "맛집", "식당", "커피", "라멘", "스시", "이자카야", "베이커리", "레스토랑",
-                  "カフェ", "大阪", "ラーメン", "食堂", "寿司", "居酒屋"}
+_GENERIC_WORDS = {"카페", "cafe", "오사카", "osaka", "도쿄", "tokyo", "맛집", "식당", "커피", "라멘", "스시", "이자카야", "베이커리",
+                  "레스토랑", "カフェ", "大阪", "東京", "ラーメン", "食堂", "寿司", "居酒屋"}
 # [제안] 대중 전국 체인·패스트푸드(이름 앞 낱말 비교). 빼지 않고 후보 우선순위만 독립·로컬 가게 뒤로
 CHAIN_BRANDS = tuple(norm_name(c) for c in (
     "스키야", "すき家", "마쓰야", "마츠야", "松屋", "요시노야", "吉野家", "나카우", "なか卯", "페퍼런치", "ペッパーランチ",

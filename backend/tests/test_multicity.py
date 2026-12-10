@@ -363,3 +363,43 @@ def test_osaka_multi_day_unchanged_with_tokyo_active():
         return [e.model_dump() for e in asyncio.run(run())], svc.llm.calls
 
     assert go(FixtureRepository(FIXTURE_PATH)) == go(tokyo_repo())
+
+
+JSONB_ORDER = ("tokyo", "asakusa", "shibuya", "shinjuku")  # DB jsonb가 돌려주는 키 순서(길이·글자 순)
+
+
+def shuffled_tokyo(order=("asakusa", "tokyo", "shibuya", "shinjuku")) -> CityInfo:
+    return dc_replace(tokyo_info(), start_points={k: TOKYO.start_points[k] for k in order})
+
+
+@pytest.mark.parametrize("order", [("asakusa", "tokyo", "shibuya", "shinjuku"), JSONB_ORDER])
+def test_start_codes_order_is_fixed_regardless_of_dict_order(order):
+    city = shuffled_tokyo(order)
+    assert recommend.start_codes(city) == ["shinjuku", "shibuya", "tokyo", "asakusa"]
+    extra = dc_replace(city, start_points={"zz": {}, "aa": {}, **city.start_points})
+    assert recommend.start_codes(extra) == ["shinjuku", "shibuya", "tokyo", "asakusa", "aa", "zz"]  # 목록 밖은 뒤에 글자 순
+    osaka = FixtureRepository(FIXTURE_PATH).cities()[0]
+    assert recommend.start_codes(dc_replace(osaka, start_points=dict(reversed(osaka.start_points.items())))) == \
+        ["namba", "umeda"]
+
+
+@pytest.mark.parametrize("order", [("asakusa", "tokyo", "shibuya", "shinjuku"), JSONB_ORDER])
+def test_tokyo_auto_start_tie_prefers_shinjuku(order):
+    """모든 조건이 같으면(장소 없음) start_points 순서와 무관하게 신주쿠."""
+    r = RouteRequest.model_validate({**BODY, "city": "tokyo"})
+    assert recommend.auto_start([], r, shuffled_tokyo(order)) == "shinjuku"
+
+
+def test_tokyo_replace_of_old_rec_without_start_defaults_to_shinjuku(use):
+    """출발점이 없는 옛 rec 바꾸기: jsonb 순서(도쿄역이 먼저)여도 도쿄 1순위 신주쿠."""
+    places = tokyo_repo().places("tokyo")
+    svc = services(FixtureRepository(FIXTURE_PATH, more=[CityData(shuffled_tokyo(JSONB_ORDER), places)]))
+    c = use(svc)
+    events = run_sse(c, {**BODY, "city": "tokyo", "note": "신주쿠 출발"})
+    (route,) = [e for k, e in events if k == "route"]
+    rec = svc.repo.rec_logs[-1]
+    rec["result"]["limits"].pop("start_point")
+    rec["conditions"].pop("start_point", None)
+    r = c.post("/api/routes/replace", json={"rec_id": rec["id"], "replace_id": route["order"][0], "kept_ids": route["order"]})
+    assert r.status_code == 200, r.text
+    assert r.json()["route"]["start"]["code"] == "shinjuku"
