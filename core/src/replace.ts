@@ -1,3 +1,4 @@
+import { customPlaceRefs, isCustomId } from "./custom-place";
 import { EXCLUDE_MAX, type ErrorBody, type Place, type ReplaceRequest, type ReplaceResponse } from "./contract";
 import { errorNotice } from "./notices";
 import { dayPlaces, isMultiDay, type RouteState } from "./route-state";
@@ -10,7 +11,7 @@ const PLACE_ID = /^pl_[A-Za-z0-9_]{1,60}$/;
 
 /** 새로 본 id를 뒤에 붙인다(다시 본 id도 맨 뒤로). 넘치면 오래된 것부터 버려 SEEN_MAX개만 남긴다. */
 export function addSeen(seen: string[], ids: string[], max = SEEN_MAX): string[] {
-  const fresh = new Set(ids);
+  const fresh = new Set(ids.filter((id) => !isCustomId(id))); // D-081: pl_custom_N은 요청마다 다시 매겨져 다른 장소를 가리키므로 본 장소로 두지 않는다
   return [...seen.filter((id) => !fresh.has(id)), ...fresh].slice(-max);
 }
 
@@ -49,11 +50,14 @@ export async function replaceRoute(baseUrl: string, req: ReplaceRequest,
 /** P5 바꾸기 요청: 단일 루트는 지금까지와 같고, 여러 날이면 day(지금 탭의 날)와 그날 루트의 장소 id만 kept_ids로 보낸다. */
 export function buildReplaceRequest(s: RouteState, recId: string, replaceId: string, exclude: string[], day: number | null): ReplaceRequest {
   const multi = isMultiDay(s) && day != null;
+  const kept = multi ? dayPlaces(s, day) : s.places;
+  const customs = customPlaceRefs(kept, kept.map((p) => p.id));
   return {
     rec_id: recId, replace_id: replaceId,
-    kept_ids: (multi ? dayPlaces(s, day) : s.places).map((p) => p.id),
-    exclude_ids: exclude.slice(-EXCLUDE_MAX),
+    kept_ids: kept.map((p) => p.id),
+    exclude_ids: exclude.filter((id) => !isCustomId(id)).slice(-EXCLUDE_MAX),
     ...(multi ? { day } : {}),
+    ...(customs.length ? { custom_places: customs } : {}), // D-081: 서버는 임시 장소를 저장하지 않아 화면 메모리 값을 다시 보낸다
   };
 }
 

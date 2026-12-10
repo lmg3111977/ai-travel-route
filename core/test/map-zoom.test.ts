@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { INITIAL_VIEW, MAX_ZOOM, clampView, coverOf, fitBox, googleZoomOf, isInitialView, zoomToward, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
+import { INITIAL_VIEW, MAX_ZOOM, fitCamera, lerpCamera, easeOf, mercX, mercY, clampView, coverOf, fitBox, googleZoomOf, isInitialView, zoomToward, panBy, pinchStep, wheelFactor, zoomAt } from "../src/map-zoom";
 
 describe("map-zoom (D-049 정적 지도 확대·이동)", () => {
   it("초기 상태는 배율 1·위치 0", () => {
@@ -120,5 +120,50 @@ describe("zoomToward (상세 지도 panTo + 줌 16과 같게)", () => {
   });
   it("데스크톱 틀(900×700)에서도 줌 16", () => {
     expect(googleZoomOf(zoomToward({ x: 320, y: 320 }, INITIAL_VIEW, 900, 700, 640, 640, 15).scale, 900, 700, 640, 640, 15)).toBeCloseTo(16);
+  });
+});
+
+describe("fitCamera (상세 지도 구간 확대의 목표 시점)", () => {
+  it("점들을 틀에 여백 80px로 맞추는 가운데·줌을 구한다", () => {
+    const pts = [{ lat: 34.67, lng: 135.5 }, { lat: 34.7, lng: 135.52 }];
+    const c = fitCamera(pts, 400, 300, 80)!;
+    expect(c.lat).toBeCloseTo(34.685, 2);
+    expect(c.lng).toBeCloseTo(135.51, 3);
+    const big = fitCamera(pts, 800, 600, 80)!;
+    expect(big.zoom).toBeGreaterThan(c.zoom); // 틀이 크면 더 확대
+    expect(fitCamera(pts, 400, 300, 0)!.zoom).toBeGreaterThan(c.zoom); // 여백이 작으면 더 확대
+  });
+  it("한 점뿐이면 지도의 확대 한도(기본 22, 지정하면 그 값)로 묶고, 틀 크기를 모르면 null", () => {
+    expect(fitCamera([{ lat: 34.7, lng: 135.5 }], 400, 300, 80)!.zoom).toBe(22);
+    expect(fitCamera([{ lat: 34.7, lng: 135.5 }], 400, 300, 80, 20)!.zoom).toBe(20);
+    expect(fitCamera([{ lat: 34.7, lng: 135.5 }], 0, 0, 80)).toBeNull();
+  });
+});
+
+describe("lerpCamera·easeOf (상세 지도 카드 이동)", () => {
+  const dist = (c: { lat: number; lng: number; zoom: number }, t: { lat: number; lng: number }) =>
+    Math.hypot((mercX(t.lng) - mercX(c.lng)), (mercY(t.lat) - mercY(c.lat))) * 256 * 2 ** c.zoom;
+  it("확대하며 가도 목표 점의 화면 거리가 프레임마다 줄기만 한다(13→16, 12→16)", () => {
+    const to = { lat: 34.7, lng: 135.52, zoom: 16 };
+    for (const z0 of [13, 12]) {
+      const from = { lat: 34.66, lng: 135.5, zoom: z0 };
+      let prev = Infinity;
+      for (let i = 0; i <= 20; i++) { const d = dist(lerpCamera(from, to, i / 20), to); expect(d).toBeLessThan(prev); prev = d; }
+      expect(prev).toBeCloseTo(0, 6);
+    }
+  });
+  it("k=0은 출발, k=1은 도착 시점", () => {
+    const a = { lat: 34.6, lng: 135.4, zoom: 12 }, b = { lat: 34.7, lng: 135.5, zoom: 16 };
+    expect(lerpCamera(a, b, 0)).toMatchObject(a);
+    const e = lerpCamera(a, b, 1);
+    expect(e.lat).toBeCloseTo(b.lat, 9); expect(e.lng).toBeCloseTo(b.lng, 9); expect(e.zoom).toBeCloseTo(16, 9);
+  });
+  it("easeOf: linear는 그대로, 모르는 값은 linear, 지원하는 ease-in-out은 가운데 0.5", () => {
+    expect(easeOf("linear")(0.3)).toBe(0.3);
+    expect(easeOf("steps(4)")(0.3)).toBe(0.3); // 지원 안 하는 값은 linear
+    expect(easeOf("ease-in-out")(0.5)).toBeCloseTo(0.5);
+    expect(easeOf("ease-in-out")(0.25)).toBeLessThan(0.25);
+    expect(easeOf("ease-in")(0.5)).toBeLessThan(0.5);
+    expect(easeOf("ease-out")(0.5)).toBeGreaterThan(0.5);
   });
 });

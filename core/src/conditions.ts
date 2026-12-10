@@ -2,7 +2,7 @@ import { DAYS_MAX, DAYS_MIN, EXCLUDE_MAX, type BaseCity, type City, type PlaceSe
 import { HttpError } from "./sse-client";
 
 /** 조건 화면이 들고 있는 값(요청에서 seed·토큰·본 장소를 뺀 것). companion null = 고르지 않음, 그대로 null로 보냄(D-062). */
-export type ConditionValues = Required<Omit<RouteRequest, "seed" | "turnstile_token" | "exclude_ids" | "days" | "regions">> & {
+export type ConditionValues = Required<Omit<RouteRequest, "seed" | "turnstile_token" | "exclude_ids" | "days" | "regions" | "custom_must_visit">> & {
   /** P5 여러 날 일수(2~7). duration이 "multi"일 때만 뜻이 있고 그때만 요청에 들어간다. 반나절·하루면 null. */
   days: number | null;
 };
@@ -49,9 +49,10 @@ export function defaultConditions(now = new Date()): ConditionValues {
 /** 요청 본문: 조건 값 전부(이동 범위 세 값 포함, 늘 들어간다) + seed·토큰·본 장소.
  * days는 duration이 "multi"일 때만 넣고(2~7 정수로 묶음) 반나절·하루에서는 키 자체를 보내지 않는다(서버가 422).
  * 본 장소는 서버 상한(EXCLUDE_MAX)을 넘으면 오래된 것부터 버려 최신 것만 보낸다(7일 × 7곳 = 49곳 충돌 방지). */
-export function buildRouteRequest(f: ConditionValues, extra: Pick<RouteRequest, "seed" | "turnstile_token" | "exclude_ids">): RouteRequest {
+export function buildRouteRequest(f: ConditionValues, extra: Pick<RouteRequest, "seed" | "turnstile_token" | "exclude_ids" | "custom_must_visit">): RouteRequest {
   const { days, ...rest } = f;
   const body: RouteRequest = { ...rest, themes: [...f.themes], must_visit: [...f.must_visit], ...extra };
+  if (!extra.custom_must_visit?.length) delete body.custom_must_visit; // 고른 곳이 없으면 키 자체를 빼 옛 서버·옛 화면과 같게
   if (extra.exclude_ids) body.exclude_ids = extra.exclude_ids.slice(-EXCLUDE_MAX);
   if (f.duration === "multi") body.days = Math.min(DAYS_MAX, Math.max(DAYS_MIN, Math.round(days ?? DEFAULT_DAYS)));
   return body;

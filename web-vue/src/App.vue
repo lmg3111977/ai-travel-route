@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } fro
 import {
   addSeen, applyReplace, buildReplaceRequest, dayCount, dayDate, dayPlaces, dayView, drawAll, errorNotice, formatTripDate, isMultiDay, loadSeen, replaceErrorText, replaceRoute, saveSeen, shortDate, createMapRenderer, buildRouteRequest, defaultConditions, rangeSummary, drawState, fetchCities, initialRouteState, reduceRoute, sameFocus, searchPlaces, staticMapUrl, staticMapUrlAll, staticOverlay, staticOverlayAll, streamRoute,
   HttpError, StreamEndedError, type CapKind, type City, type ConditionValues, type ErrorBody, type ErrorCode, type MapRenderer, type RelaxSuggestion,
-  type LatLng, type MapFocus, type PlaceSearchItem, type RouteState, LEGAL_DOCS, type LegalPath, minScrollDelta,
+  type LatLng, type MapFocus, type MustPick, type RouteState, splitPicks, LEGAL_DOCS, type LegalPath, legalChangeTag, minScrollDelta,
   COMMENT_STARS_MAX, FEEDBACK_PROMPT_DELAY_MS, THANKS_HOLD_MS, commentRequest, feedbackErrorText, markFeedbackAsked, reportRequest, sendFeedback, wasFeedbackAsked,
 } from "@ai-travel/core";
 import ConditionForm from "./ConditionForm.vue";
@@ -28,6 +28,7 @@ const siteKey = env.VITE_TURNSTILE_SITE_KEY || "";
 // 라우터 없이 경로만 나눈다(Workers not_found_handling=single-page-application이 /attributions·/privacy·/terms도 index.html로 보냄)
 const path = location.pathname.replace(/\/+$/, "");
 const legalPath = Object.hasOwn(LEGAL_DOCS, path) ? (path as LegalPath) : null;
+const changeTag = legalChangeTag(new Date()); // 약관·방침 개정 7일 전 고지: 푸터 링크 옆 "(12월 18일 변경)", 시행일부터 빈 글
 const isTextPage = isDocPath(path); // 글만 있는 화면(출처·방침·약관): 지도·도시 목록을 안 씀
 // 탭·방문 기록에서 화면을 구분하게 화면마다 제목(감사 A29, WCAG 2.4.2). 메인은 index.html 그대로
 if (isTextPage) document.title = `${DOC_TITLE[path]} · AI 여행 루트`;
@@ -47,7 +48,8 @@ const busy = ref(false);
 // companion null = 고르지 않음: 그대로 null로 보냄(D-062, 서버가 프롬프트에서 동행을 뺌)
 const form = ref<ConditionValues>(defaultConditions());
 const chosen = ref<string[]>([]); // 사용자가 고른 조건 줄(없으면 "· 기본")
-const mustPlaces = ref<PlaceSearchItem[]>([]); // 꼭 갈 곳으로 고른 장소(이름까지, form.must_visit은 이 순서의 id). 조건 화면을 오가도 남는다
+const mustPlaces = ref<MustPick[]>([]); // 꼭 갈 곳으로 고른 장소(이름까지, form.must_visit은 이 중 우리 장소의 id). 지도에서 고른 곳(D-081)도 섞여 있고 이름은 화면 메모리에만 둔다(D-083). 조건 화면을 오가도 남는다
+const sentCustom = ref<string[]>([]); // 방금 보낸 custom_must_visit의 name(결과 "찾지 못함" 띠에서 지도에서 고른 곳 줄을 알아보는 데만 쓰는 화면 메모리)
 const findPlaces = (city: string, q: string, signal?: AbortSignal) => searchPlaces(apiBase, city, q, { signal });
 const submitting = ref(false); // [루트 만들기]·[다시 추천]·[다시 시도] 뒤 숨은 사람 확인 중(D-054 ⑯, D-066 ⑤)
 const botFail = ref(false); // 숨은 사람 확인이 브라우저 쪽에서 실패(그 화면에 남아 주 버튼 위에 안내)
@@ -528,7 +530,9 @@ async function run(excludeIds: string[] = []) {
   renderer?.clear();
   drawn = undefined;
   liveFocus = null;
-  const req = buildRouteRequest(form.value, { turnstile_token: turnstileToken, exclude_ids: excludeIds });
+  const custom = splitPicks(mustPlaces.value).custom;
+  sentCustom.value = custom.map((c) => c.name);
+  const req = buildRouteRequest(form.value, { turnstile_token: turnstileToken, exclude_ids: excludeIds, custom_must_visit: custom });
   try {
     await streamRoute(apiBase, req, (e) => {
       state.value = reduceRoute(state.value, e);
@@ -558,8 +562,8 @@ async function run(excludeIds: string[] = []) {
       <LegalPage v-if="legalPath" :path="legalPath" />
       <AttributionsPage v-else />
       <footer class="footer"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
-        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a> ·
-        <a href="/terms" data-testid="terms-link">이용약관</a></footer>
+        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg">{{ changeTag }}</small></a> ·
+        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg">{{ changeTag }}</small></a></footer>
     </section>
     <!-- 메인(조건)·대기: 가운데 열(D-059 ⑥ size-col) -->
     <section v-else-if="!showMap" class="page">
@@ -580,12 +584,12 @@ async function run(excludeIds: string[] = []) {
         </WaitingPanel>
       </div></div>
       <footer class="ft doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a>
-        <a href="/terms" data-testid="terms-link">이용약관</a>
-        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></footer>
+        <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg">{{ changeTag }}</small></a>
+        <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg">{{ changeTag }}</small></a></footer>
     </section>
     <!-- 결과: 시간표 왼쪽 400px + 오른쪽 지도 무대(D-078), 버튼은 아래 고정 띠(D-059 ④) -->
     <section v-else class="panel">
-      <ResultPanel :state="state" :conditions="condSummary" :range="form.range" :tab="tab" :req-city="form.city" :city-names="cityNames" @tab="selectTab"
+      <ResultPanel :state="state" :conditions="condSummary" :range="form.range" :tab="tab" :req-city="form.city" :city-names="cityNames" :custom-sent="sentCustom" @tab="selectTab"
                    :start-label="curView.start?.name_ko ?? null" :trip-date="form.trip_date" :replacing="replacing" :changed-id="changedId" :replace-error="replaceError"
                    :replace-error-id="replaceErrorId" :replace-msg="replaceMsg"
                    :seen-count="seen.length" :focus="focus" @focus="pick" :again-disabled="busy || !!replacing || submitting"
@@ -599,8 +603,8 @@ async function run(excludeIds: string[] = []) {
         <template #footer>
           <!-- 누르면 팝업(DocDialog), 주소로 직접 들어오면 페이지(메인·대기 바닥 .ft도 같음) -->
           <span class="doc-links" @click="openDoc"><a href="/attributions" data-testid="attributions-link">출처·라이선스</a> ·
-            <a href="/terms" data-testid="terms-link">이용약관</a> ·
-            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong></a></span>
+            <a href="/terms" data-testid="terms-link">이용약관<small v-if="changeTag" class="chg">{{ changeTag }}</small></a> ·
+            <a href="/privacy" data-testid="privacy-link"><strong>개인정보처리방침</strong><small v-if="changeTag" class="chg">{{ changeTag }}</small></a></span>
         </template>
       </ResultPanel>
     </section>
@@ -659,6 +663,7 @@ button, input, textarea { font: inherit; color: inherit; }
 .page-main { flex: 1; display: flex; justify-content: center; padding: var(--space-xxl) var(--space-xl) calc(var(--space-xxl) * 2); }
 .col { width: 100%; max-width: var(--size-col); }
 .ft { padding: 0 var(--space-xxl) var(--space-sm); font-size: var(--font-size-sm); display: flex; gap: var(--space-xl); justify-content: center; flex-wrap: wrap; }
+.chg { font-size: var(--font-size-xs); margin-left: var(--space-xs); }
 .ft a { color: var(--color-muted); display: inline-flex; align-items: center; min-height: var(--size-touch); }
 
 /* 메인: 주인공 = 제목 + 입력칸(D-055) */
