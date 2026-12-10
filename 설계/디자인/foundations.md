@@ -6,7 +6,7 @@
 > - 담당: Claude(작성) · 민규(확정)
 > - 관련 결정: D-003 · D-044 · D-048 · D-052 · D-059 · D-078
 
-화면이 쓰는 색·글꼴·간격·크기·움직임 토큰을 한곳에 정리한 문서다. 값의 정본은 코드(`core/src/design-tokens.ts`)이고, 이 문서는 그 값을 옮겨 적은 것이라 코드와 다르면 코드가 맞다. 결정 내용은 `설계/결정기록.md`가 원본이다. D-항목에 없는 용도·근거는 `[제안]`, D-항목 안에서 이미 [제안]으로 적힌 것은 `[D-xxx 제안]`(예: `[D-048 제안]`)으로 표시한다([`README.md`](README.md) 문서 규칙 6). 토큰 수는 색 35 · 글꼴 1 · 글자 크기 8 · 간격 7 · 모서리 4 · 크기 7 · 움직임 2, 모두 64개다.
+화면이 쓰는 색·글꼴·간격·크기·움직임 토큰을 한곳에 정리한 문서다. 값의 정본은 코드(`core/src/design-tokens.ts`)이고, 이 문서는 그 값을 옮겨 적은 것이라 코드와 다르면 코드가 맞다. 결정 내용은 `설계/결정기록.md`가 원본이다. D-항목에 없는 용도·근거는 `[제안]`, D-항목 안에서 이미 [제안]으로 적힌 것은 `[D-xxx 제안]`(예: `[D-048 제안]`)으로 표시한다([`README.md`](README.md) 문서 규칙 6). 토큰 수는 색 35 · 글꼴 1 · 글자 크기 8 · 간격 7 · 모서리 4 · 크기 7 · 움직임 5, 모두 67개다.
 
 ## 1. 목적과 단일 원본 구조
 
@@ -16,7 +16,7 @@
 |---|---|
 | `core/src/design-tokens.ts` | **TS 정본.** 그룹(`color`·`font`·`fontSize`·`space`·`radius`·`size`·`motion`)별 값, CSS 변수 이름을 만드는 `cssVars()`, 검증할 글자색·배경 짝 `TEXT_PAIRS`, WCAG 대비 계산 `contrastRatio()`. 정적 지도 SVG 덧그림·상세 지도(JS) 같은 지도 코드가 여기서 직접 읽는다 |
 | `web-vue/src/tokens.css` | 같은 값의 CSS 변수(`:root`). 화면 파일은 색·크기 값을 직접 쓰지 않고 이 변수만 쓴다(`시각디자인` 스킬 작업 규칙) |
-| `core/test/design-tokens.test.ts` | ① `tokens.css`의 변수 이름·값이 `cssVars()`와 정확히 같은지 ② WCAG 대비 계산 기준값 ③ D-059 새 토큰 3개 값과 입력·선택 테두리 3:1 ④ `TEXT_PAIRS` 전체 4.5:1 ⑤ 날짜 색 6개: 토큰 64개·대비·서로 다름 |
+| `core/test/design-tokens.test.ts` | ① `tokens.css`의 변수 이름·값이 `cssVars()`와 정확히 같은지 ② WCAG 대비 계산 기준값 ③ D-059 새 토큰 3개 값과 입력·선택 테두리 3:1 ④ `TEXT_PAIRS` 전체 4.5:1 ⑤ 날짜 색 6개: 토큰 67개·대비·서로 다름 |
 
 CSS 변수 이름 규칙: `--{그룹}-{키(kebab-case)}`. 그룹 이름은 `color` · `font` · `font-size` · `space` · `radius` · `size` · `motion`이고, `font`는 키가 `family` 하나라 `--font-family`다.
 
@@ -238,14 +238,17 @@ CSS 변수 이름 규칙: `--{그룹}-{키(kebab-case)}`. 그룹 이름은 `colo
 
 ## 7. 모션 토큰 요약
 
-토큰은 아래 2개다. 규칙·reduced-motion 대체는 [`모션.md`](모션.md)가 맡는다(M4 지도 이동·확대, 3절 reduced-motion 대체 규칙).
+토큰은 아래 5개다. 규칙·reduced-motion 대체는 [`모션.md`](모션.md)가 맡는다(M4 지도 이동·확대, 3절 reduced-motion 대체 규칙).
 
 | TS 키 | CSS 변수 | 값 | 용도 | 근거 |
 |---|---|---|---|---|
 | `motion.focus` | `--motion-focus` | `800ms` | 카드·지도 번호·위치 초기화로 정적 지도 시점이 바뀔 때의 이동 시간 | [제안] |
 | `motion.easing` | `--motion-easing` | `linear` | 같은 이동의 곡선(처음부터 끝까지 일정 속도, 상세 지도와 같음) | [제안] |
+| `motion.fly` | `--motion-fly` | `600ms` | M8 확정 값 칩이 보정 패널에서 해당 구간 줄로 날아가는 시간(두 번째 칩은 80ms 늦게 출발) | 3-UI-A [제안] |
+| `motion.settle` | `--motion-settle` | `240ms` | M8 칩이 닿은 뒤 값 교체 크로스페이드·강조 깜박임, 다음 구간으로 넘어가는 시간, M9 배너 높이 접힘 | 3-UI-A [제안] |
+| `motion.flyEasing` | `--motion-fly-easing` | `cubic-bezier(0.2, 0, 0, 1)` | M8 칩 이동과 M9 접힘의 곡선(처음에 빠르고 끝에 부드럽게 멈춤) | 3-UI-A [제안] |
 
-`모션.md` M1·M2·M3·M5·M6·M7의 시간·곡선은 아직 토큰이 아니다(`design-tokens.ts`에 `motion.focus`·`motion.easing`만 있음). 손으로 끌기·휠·핀치는 토큰과 무관하게 즉시 반영된다.
+`모션.md` M1·M2·M3·M5·M6·M7의 시간·곡선은 아직 토큰이 아니다(`design-tokens.ts`의 움직임 토큰은 `motion.focus`·`motion.easing`과 M8·M9용 `motion.fly`·`motion.settle`·`motion.flyEasing`). 손으로 끌기·휠·핀치는 토큰과 무관하게 즉시 반영된다.
 
 ## 8. 토큰 변경·추가 절차
 
@@ -258,4 +261,4 @@ CSS 변수 이름 규칙: `--{그룹}-{키(kebab-case)}`. 그룹 이름은 `colo
 
 ### 대조 결과 (2026-12-10 작성 시점)
 
-`design-tokens.ts`와 `tokens.css`의 변수 64개(P5 날짜별 색 6개 포함, 2026-12-10 구현)는 이름·값이 모두 같고(두 파일 직접 대조), 이 문서 표의 값과도 같다. 두 파일 사이 불일치는 없었다.
+`design-tokens.ts`와 `tokens.css`의 변수 67개(P5 날짜별 색 6개 포함, 2026-12-10 구현)는 이름·값이 모두 같고(두 파일 직접 대조), 이 문서 표의 값과도 같다. 두 파일 사이 불일치는 없었다.
