@@ -7,12 +7,15 @@ export type TimelineRow =
   | { kind: "leg"; leg: Leg }
   | { kind: "stop"; index: number; place: Place; intro?: Intro };
 
-/** route 이벤트가 온 뒤의 상태 → 출발 → 이동 → 장소 → 이동 → … (route 전에는 빈 배열). */
+/** route 이벤트가 온 뒤의 상태 → (출발 →) 이동 → 장소 → 이동 → … (route 전에는 빈 배열).
+ * 출발 줄은 서버가 출발점(s.start)을 보냈을 때만. 없으면 첫 장소가 1번으로 맨 앞에 온다(첫 구간이 "start"에서 시작하지 않을 때). */
 export function buildTimeline(s: RouteState): TimelineRow[] {
   if (!s.legs.length) return [];
   const byId = new Map(s.places.map((p) => [p.id, p]));
-  const rows: TimelineRow[] = [{ kind: "start" }];
+  const rows: TimelineRow[] = s.start ? [{ kind: "start" }] : [];
   let index = 0;
+  const first = byId.get(s.legs[0].from);
+  if (first && s.legs[0].from !== "start") rows.push({ kind: "stop", index: ++index, place: first, intro: s.intros[first.id] });
   for (const leg of s.legs) {
     const place = byId.get(leg.to);
     if (!place) continue;
@@ -52,9 +55,9 @@ export interface LegPath {
 }
 
 /** 구간 → 지도 선. 도보 폴리라인은 그대로 실선, 도보 실패(폴리라인 없음)는 직선 실선, 전철 추정은 직선 점선. */
-export function legPaths(legs: Leg[], places: Place[], start: LatLng): LegPath[] {
+export function legPaths(legs: Leg[], places: Place[], start: LatLng | null): LegPath[] {
   const pos = new Map<string, LatLng>(places.map((p) => [p.id, { lat: p.lat, lng: p.lng }]));
-  pos.set("start", start);
+  if (start) pos.set("start", start);
   const out: LegPath[] = [];
   for (const leg of legs) {
     const a = pos.get(leg.from), b = pos.get(leg.to);

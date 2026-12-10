@@ -34,6 +34,27 @@ AREAS: dict[str, tuple[str, ...]] = {
     "usj": ("유니버설", "usj", "유에스제이"),
 }
 AREA_NAME_KO = {code: names[0] for code, names in AREAS.items()}
+# P4 출발점 대표 좌표(위도, 경도): 그 지명의 대표 역·광장(역 fixture·공개 지도 기준, 구글 캐시 좌표 아님).
+# namba·umeda는 도시 출발 지점(city.start_points)이 있으면 그 값이 우선한다(recommend.start_point)
+AREA_COORDS: dict[str, tuple[float, float]] = {
+    "namba": (34.6664, 135.5010),         # 난바역
+    "umeda": (34.7025, 135.4959),         # 오사카·우메다역
+    "shinsaibashi": (34.6751, 135.5007),  # 신사이바시역
+    "dotonbori": (34.6687, 135.5013),     # 도톤보리(에비스바시)
+    "nipponbashi": (34.6665, 135.5065),   # 닛폰바시역
+    "horie": (34.6727, 135.4961),         # 요쓰바시역(아메리카무라·호리에)
+    "tennoji": (34.6466, 135.5135),       # 텐노지역
+    "shinsekai": (34.6525, 135.5063),     # 츠텐카쿠
+    "osaka_castle": (34.6873, 135.5262),  # 오사카성 천수각
+    "kyobashi": (34.6967, 135.5340),      # 교바시역
+    "tsuruhashi": (34.6655, 135.5300),    # 츠루하시역
+    "nakazakicho": (34.7071, 135.5050),   # 나카자키초역
+    "honmachi": (34.6823, 135.4980),      # 혼마치역
+    "kitahama": (34.6920, 135.5040),      # 기타하마·요도야바시(나카노시마)
+    "shin_osaka": (34.7334, 135.5001),    # 신오사카역
+    "bay": (34.6545, 135.4310),           # 오사카코역(가이유칸·덴포잔)
+    "usj": (34.6667, 135.4352),           # 유니버설시티역
+}
 MUST_MAX = 3
 
 _ALIASES = [(a.casefold(), code) for code, names in AREAS.items() for a in names]
@@ -168,8 +189,9 @@ def parse(note: str | None) -> NoteHints:
 
 def effective_range(control: str, hints: NoteHints, start_point: str | None = None) -> str:
     """A안: 이동 범위 컨트롤이 기본값('city')일 때만 문장의 near·far를 쓴다.
-    near는 출발 지점 둘레 반경이라, 문장이 가리키는 지역·숙소가 출발 지점(namba·umeda)과 다르면 쓰지 않는다
-    ("우메다 위주로"인데 난바 출발이면 우메다가 빠지는 반대 결과가 됨). 그 지역을 중심으로 하는 것은 P4."""
+    near는 출발점 둘레 반경이라, 문장이 가리키는 지역·숙소가 출발점과 다르면 쓰지 않는다
+    ("난바에서 출발, 우메다 근처만"이면 우메다가 빠지는 반대 결과가 됨). P4: 문장에 출발지가 없으면 숙소·near 지역이
+    출발점이 되므로(recommend.note_start) "우메다 위주로"·"숙소가 신사이바시라 그 근처 위주로"는 그 지역 둘레 near가 된다."""
     if control != "city" or hints.range_hint not in ("near", "far"):
         return control
     anchor = hints.area_hint or hints.lodging_hint

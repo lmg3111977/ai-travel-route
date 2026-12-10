@@ -2,14 +2,16 @@
 import math
 import random
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from types import EllipsisType
 
+from app import note_parser
 from app.contract import RouteRequest
 from app.repo import CityInfo, PlaceRow
 
-RADIUS_M = {"half": 3000, "full": 6000}          # [조정] 출발 지점에서 직선거리('시내 곳곳' 반경)
+# [조정] 출발 지점에서 직선거리('시내 곳곳' 반경). P5 여러 날(multi)은 날마다 하루(full) 기준
+RADIUS_M = {"half": 3000, "full": 6000, "multi": 6000}
 
 
 @dataclass(frozen=True)
@@ -23,7 +25,7 @@ class Range:
 
 # P2 수치(민규 2026-12-10 "추천대로 진행", fixture 40사례 측정: 5_구현계획 P2 줄). 기준 도시는 지금 오사카뿐('auto' = 오사카, D-073)
 RANGES = {
-    "near": Range({"half": 1500, "full": 2000}, 15, 0.3),   # 한 동네 위주: 출발 지점 주변 도보권
+    "near": Range({"half": 1500, "full": 2000, "multi": 2000}, 15, 0.3),   # 한 동네 위주: 출발 지점 주변 도보권
     "city": Range(RADIUS_M, 30, 0.2),                      # 시내 곳곳(기본): 지금 반경·λ, 상한은 지금 결과를 바꾸지 않는 값
     "far": Range(None, 45, 0.15),                          # 멀어도 괜찮아요: 근교 데이터 전까지 오사카 시내 전체(D-072 ①)
 }
@@ -67,13 +69,12 @@ def radius_of(req: RouteRequest, stage: str | None = None) -> int | None:
     return None if r is None else r[req.duration]
 
 
-def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *,
+def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, start: dict, *,
                   radius: int | None | EllipsisType = ...) -> list[PlaceRow]:
     """정본 1번 + R2a 이미 본 장소(exclude_ids) 제외. 저장소가 이미 city·active·좌표 있음으로 거른 행을 받는다.
-    radius: 출발 지점 반경(m), None = 도시 전체, 생략 = 요청 단계의 반경(P2)."""
+    start: 출발점 {lat, lng}(P4 Start.point). radius: 출발점 반경(m), None = 도시 전체, 생략 = 요청 단계의 반경(P2)."""
     excluded = set(req.exclude_ids)
     weekday = req.trip_date.isoweekday()
-    start = city.start_points[req.start_point]
     if radius is ...:
         radius = radius_of(req)
     max_band = MAX_BAND[req.budget]
@@ -87,19 +88,138 @@ def filter_places(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *
     ]
 
 
-def widen_pool(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo) -> tuple[list[PlaceRow], int | None, bool]:
+def widen_pool(rows: Sequence[PlaceRow], req: RouteRequest, start: dict,
+               must_ids: Collection[str] = ()) -> tuple[list[PlaceRow], int | None, bool]:
     """P2 완화 1단계: 요청 단계 반경으로 거른 곳이 MIN_CANDIDATES보다 적으면 다음 단계 반경으로 넓힌다.
-    (거른 곳, 쓴 반경, 넓혔는지). 끝까지 모자라면 마지막 반경의 결과(select_candidates가 거절)."""
+    (거른 곳, 쓴 반경, 넓혔는지). 끝까지 모자라면 마지막 반경의 결과(select_candidates가 거절).
+    must_ids(P4 꼭 갈 곳)는 필터와 상관없이 후보가 되므로 함께 센다."""
     stage = req.range
     radius = radius_of(req, stage)
-    pool = filter_places(rows, req, city, radius=radius)
+    pool = filter_places(rows, req, start, radius=radius)
     widened = False
-    while len(pool) < MIN_CANDIDATES and stage in EXPAND:
+    while len({r.id for r in pool} | set(must_ids)) < MIN_CANDIDATES and stage in EXPAND:
         stage = EXPAND[stage]
         radius = radius_of(req, stage)
-        pool = filter_places(rows, req, city, radius=radius)
+        pool = filter_places(rows, req, start, radius=radius)
         widened = True
     return pool, radius, widened
+
+
+# ---------- P4 출발점(D-071 ④·D-073) ----------
+
+AUTO_SIM_TOP = 10  # [제안] 자동 출발점: 메모와 가장 닮은 이만큼의 장소 유사도 합으로 비교
+
+
+@dataclass(frozen=True)
+class Start:
+    """고른 출발점. source: note_start(문장 출발지) · note_lodging(숙소) · note_area(near 지역) · auto(코드가 고름) ·
+    rec(바꾸기: 추천 때 고른 값)."""
+    code: str
+    name_ko: str
+    lat: float
+    lng: float
+    source: str = "auto"
+
+    @property
+    def point(self) -> dict:
+        return {"lat": self.lat, "lng": self.lng}
+
+
+def start_point(code: str, city: CityInfo, source: str = "auto") -> Start:
+    """지명 코드 → 출발점. 도시 출발 지점(city.start_points)에 있으면 그 좌표, 아니면 note_parser.AREA_COORDS."""
+    p = city.start_points.get(code)
+    lat, lng = (p["lat"], p["lng"]) if p else note_parser.AREA_COORDS[code]
+    return Start(code, note_parser.AREA_NAME_KO.get(code, code), lat, lng, source)
+
+
+def note_start(hints: note_parser.NoteHints, control_range: str) -> tuple[str, str] | None:
+    """문장 단서로 정하는 출발점 (코드, source): ① 출발지 → ② 숙소 → ③ near일 때 지역(컨트롤 near, 또는 컨트롤이 기본값
+    'city'이고 문장이 near — A안). 없으면 None(④ 자동)."""
+    if hints.start_hint:
+        return hints.start_hint, "note_start"
+    if hints.lodging_hint:
+        return hints.lodging_hint, "note_lodging"
+    near = control_range == "near" or (control_range == "city" and hints.range_hint == "near")
+    if hints.area_hint and near:
+        return hints.area_hint, "note_area"
+    return None
+
+
+def auto_start(rows: Sequence[PlaceRow], req: RouteRequest, city: CityInfo, *, must: Sequence[PlaceRow] = (),
+               note_sims: Mapping[str, float] | None = None) -> str:
+    """④ 문장 단서가 없을 때 도시 출발 지점(난바·우메다) 중 지금 조건에 가장 맞는 곳(결정적). 비교 순서:
+    후보 12곳 이상 → 반경을 넓히지 않음 → 꼭 갈 곳까지 직선 합이 짧음(0.1km 단위) → 메모와 닮은 상위 장소 유사도 합 →
+    필터를 통과한 곳 수(20곳까지) → 도시 출발 지점 순서(앞). req는 유효 조건(테마·예산·휴무·범위·이미 본 곳)."""
+    must_ids = {m.id for m in must}
+    best: tuple[tuple, str] | None = None
+    for n, code in enumerate(city.start_points):
+        s = start_point(code, city)
+        pool, _, widened = widen_pool(rows, req, s.point, must_ids)
+        pool = [r for r in pool if r.id not in must_ids]
+        sims = sorted((note_sims[r.id] for r in pool if r.id in note_sims), reverse=True) if note_sims else []
+        key = (len(pool) + len(must) >= MIN_CANDIDATES, not widened,
+               -round(sum(distance_m(s.point, (m.lat, m.lng)) for m in must) / 1000, 1),
+               round(sum(sims[:AUTO_SIM_TOP]), 4), min(len(pool), CANDIDATE_COUNT), -n)
+        if best is None or key > best[0]:
+            best = (key, code)
+    assert best is not None, "city has no start_points"
+    return best[1]
+
+
+# ---------- P4 꼭 갈 곳·장소 검색(D-065) ----------
+
+_NORM_RE = re.compile(r"[\s·・\-_.,'’()（）「」]")
+
+
+def norm_name(s: str | None) -> str:
+    """이름 비교용: 공백·구두점 삭제, 대소문자 무시."""
+    return _NORM_RE.sub("", s or "").casefold()
+
+
+def closed_on(row: PlaceRow, weekday: int) -> bool:
+    """그 요일(ISO)에 쉬는 것이 알려진 곳(closed_days가 NULL이면 모름 → False)."""
+    return row.closed_days is not None and weekday in row.closed_days
+
+
+def match_name(name: str, rows: Sequence[PlaceRow]) -> PlaceRow | None:
+    """입력 문장의 꼭 갈 곳 이름 → 우리 장소(정규화한 한글·현지어 이름). 같은 이름 → 이름이 그 말을 포함(또는 3자 이상 이름이
+    그 말에 들어감) 순. 같은 단계에서 포함은 이름이 짧은 곳(가장 가까운 이름), 들어감은 긴 곳(가장 구체적인 이름), 그다음 id 순.
+    없으면 None(임베딩 비교는 pipeline)."""
+    n = norm_name(name)
+    if len(n) < 2:
+        return None
+    names = {r.id: [x for x in (norm_name(r.name_ko), norm_name(r.name_local)) if x] for r in rows}
+    exact = [r for r in rows if n in names[r.id]]
+    if exact:
+        return min(exact, key=lambda r: (len(norm_name(r.name_ko)), r.id))
+    wider = [r for r in rows if any(n in x for x in names[r.id])]
+    if wider:
+        return min(wider, key=lambda r: (min(len(x) for x in names[r.id] if n in x), r.id))
+    inner = [(max(len(x) for x in names[r.id] if len(x) >= 3 and x in n), r) for r in rows
+             if any(len(x) >= 3 and x in n for x in names[r.id])]
+    return min(inner, key=lambda lr: (-lr[0], lr[1].id))[1] if inner else None
+
+
+def search_places(rows: Sequence[PlaceRow], q: str, limit: int) -> list[PlaceRow]:
+    """GET /api/places/search: 이름(한글·현지어)·구역 부분 일치. 순위 = 같은 이름 → 앞부분 일치 → 이름 안 → 구역, 같으면 이름·id 순."""
+    n = norm_name(q)
+    if not n:
+        return []
+
+    def rank(r: PlaceRow) -> int | None:
+        names = [x for x in (norm_name(r.name_ko), norm_name(r.name_local)) if x]
+        if n in names:
+            return 0
+        if any(x.startswith(n) for x in names):
+            return 1
+        if any(n in x for x in names):
+            return 2
+        if r.area and n in norm_name(r.area):
+            return 3
+        return None
+
+    hits = sorted(((k, r) for r in rows if (k := rank(r)) is not None), key=lambda kr: (kr[0], kr[1].name_ko, kr[1].id))
+    return [r for _, r in hits[:limit]]
 
 
 def _split(total: int, k: int) -> list[int]:
@@ -108,19 +228,25 @@ def _split(total: int, k: int) -> list[int]:
 
 
 def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.Random, *,
-                      preordered: bool = False) -> list[PlaceRow]:
+                      preordered: bool = False, must: Sequence[PlaceRow] = (), count: int = CANDIDATE_COUNT,
+                      min_count: int = MIN_CANDIDATES) -> list[PlaceRow]:
     """정본 2번. 덜 알려진 곳 몫 × 테마 칸으로 뽑기, 모자란 칸은 같은 묶음 → 아무 데서 채움.
     칸 안의 우선순위 = preordered면 받은 순서(R1 MMR 순서, embed.mmr_order), 아니면 seed 무작위.
     몫·칸은 순서와 무관한 하드 제약(D-056). 테마 칸 = 20/k곳씩(나머지는 앞 테마부터), 그 안의 덜 알려진 곳 칸 = 몫/k.
     돌려주는 순서 = 테마 할당 순(테마를 돌아가며), AI 없는 대체(P1)는 이 순서로 점수를 매긴다(앞일수록 높음, pipeline.rank_scores).
-    테마 안 순서는 덜 알려진 곳/아닌 곳을 몫 비율(몫/20)대로 섞음(AI 없는 대체 앞쪽도 몫을 따르게)."""
-    if len(pool) < MIN_CANDIDATES:
-        raise NotEnoughCandidates(len(pool))
+    테마 안 순서는 덜 알려진 곳/아닌 곳을 몫 비율(몫/20)대로 섞음(AI 없는 대체 앞쪽도 몫을 따르게).
+    P4 must(꼭 갈 곳, D-065): 필터와 상관없이 맨 앞에 넣고, 나머지 칸(20 − 꼭 갈 곳 수)을 위 규칙으로 채운다.
+    P5 여러 날: 하루 후보 수 count·하한 min_count로 부른다(덜 알려진 곳 몫은 count/20 비율로 줄임, 20이면 그대로)."""
+    must_ids = {m.id for m in must}
+    pool = [r for r in pool if r.id not in must_ids]
+    if len(pool) + len(must) < min_count:
+        raise NotEnoughCandidates(len(pool) + len(must))
     shuffled = list(pool)
     if not preordered:
         rng.shuffle(shuffled)
     themes = list(req.themes)
-    quota = min(LESSER_KNOWN_QUOTA[req.lesser_known], CANDIDATE_COUNT)
+    total = count - len(must)
+    quota = min(round(LESSER_KNOWN_QUOTA[req.lesser_known] * count / CANDIDATE_COUNT), total)
     chosen: dict[str, list[PlaceRow]] = {t: [] for t in themes}
     used: set[str] = set()
 
@@ -135,27 +261,27 @@ def select_candidates(pool: Sequence[PlaceRow], req: RouteRequest, rng: random.R
                 got += 1
         return got
 
-    for is_lk, sizes in slot_sizes(quota, len(themes)):
+    for is_lk, sizes in slot_sizes(quota, len(themes), total):
         short = 0
         for theme, n in zip(themes, sizes):
             short += n - take(lambda r, t=theme: r.lesser_known == is_lk and r.theme == t, n)
         if short:
             take(lambda r: r.lesser_known == is_lk, short)
-    take(lambda r: True, CANDIDATE_COUNT - len(used))
+    take(lambda r: True, total - len(used))
 
-    return _interleave([chosen[t] for t in themes], quota)
+    return [*must, *_interleave([chosen[t] for t in themes], quota, total)]
 
 
-def slot_sizes(quota: int, k: int) -> list[tuple[bool, list[int]]]:
-    """테마 칸 크기: 테마마다 20/k곳(나머지는 앞 테마부터), 그 안의 덜 알려진 곳 칸 = 몫/k, 나머지는 아닌 곳.
-    [(True, 테마별 덜 알려진 곳 칸), (False, 테마별 아닌 곳 칸)]."""
-    totals = _split(CANDIDATE_COUNT, k)
+def slot_sizes(quota: int, k: int, total: int = CANDIDATE_COUNT) -> list[tuple[bool, list[int]]]:
+    """테마 칸 크기: 테마마다 total/k곳(나머지는 앞 테마부터, total = 20 − 꼭 갈 곳 수), 그 안의 덜 알려진 곳 칸 = 몫/k,
+    나머지는 아닌 곳. [(True, 테마별 덜 알려진 곳 칸), (False, 테마별 아닌 곳 칸)]."""
+    totals = _split(total, k)
     lk = _split(quota, k)
     return [(True, lk), (False, [t - n for t, n in zip(totals, lk)])]
 
 
-def _interleave(lists: list[list[PlaceRow]], quota: int) -> list[PlaceRow]:
-    """테마를 돌아가며 한 곳씩 내되, 앞에서 m곳 안의 덜 알려진 곳이 round(m × 몫/20)이 되게 고른다
+def _interleave(lists: list[list[PlaceRow]], quota: int, total: int = CANDIDATE_COUNT) -> list[PlaceRow]:
+    """테마를 돌아가며 한 곳씩 내되, 앞에서 m곳 안의 덜 알려진 곳이 round(m × 몫/total)이 되게 고른다
     (그 테마에 원하는 쪽이 없으면 다른 쪽). 각 테마 안 같은 종류끼리는 받은 순서를 지킨다."""
     queues = [[[r for r in x if not r.lesser_known], [r for r in x if r.lesser_known]] for x in lists]
     out: list[PlaceRow] = []
@@ -164,7 +290,7 @@ def _interleave(lists: list[list[PlaceRow]], quota: int) -> list[PlaceRow]:
         for q in queues:
             if not q[0] and not q[1]:
                 continue
-            want = int(lk_taken < (2 * quota * (len(out) + 1) + CANDIDATE_COUNT) // (2 * CANDIDATE_COUNT))
+            want = int(lk_taken < (2 * quota * (len(out) + 1) + total) // (2 * total))
             k = want if q[want] else 1 - want
             out.append(q[k].pop(0))
             lk_taken += k

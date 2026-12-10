@@ -24,7 +24,6 @@
  "routes": [
   {
    "duration": "full",
-   "start_point": "namba",
    "events": [
     {
      "type": "accepted",
@@ -194,7 +193,13 @@
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.691500,135.508000&destination=34.673000,135.493000&travelmode=transit"
       }
-     ]
+     ],
+     "start": {
+      "code": "namba",
+      "name_ko": "난바",
+      "lat": 34.6662,
+      "lng": 135.5013
+     }
     },
     {
      "type": "stage",
@@ -245,7 +250,6 @@
   },
   {
    "duration": "full",
-   "start_point": "namba",
    "events": [
     {
      "type": "accepted",
@@ -413,7 +417,13 @@
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.691500,135.508000&destination=34.697000,135.486000&travelmode=transit"
       }
-     ]
+     ],
+     "start": {
+      "code": "namba",
+      "name_ko": "난바",
+      "lat": 34.6662,
+      "lng": 135.5013
+     }
     },
     {
      "type": "stage",
@@ -464,7 +474,6 @@
   },
   {
    "duration": "full",
-   "start_point": "umeda",
    "events": [
     {
      "type": "accepted",
@@ -647,7 +656,13 @@
        "estimated": false,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.652000,135.505800&destination=34.652500,135.506300&travelmode=walking"
       }
-     ]
+     ],
+     "start": {
+      "code": "umeda",
+      "name_ko": "우메다",
+      "lat": 34.7025,
+      "lng": 135.4959
+     }
     },
     {
      "type": "stage",
@@ -698,7 +713,6 @@
   },
   {
    "duration": "full",
-   "start_point": "umeda",
    "events": [
     {
      "type": "accepted",
@@ -892,7 +906,13 @@
        "estimated": false,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.668200,135.502800&destination=34.665000,135.502000&travelmode=walking"
       }
-     ]
+     ],
+     "start": {
+      "code": "umeda",
+      "name_ko": "우메다",
+      "lat": 34.7025,
+      "lng": 135.4959
+     }
     },
     {
      "type": "stage",
@@ -954,7 +974,6 @@
   },
   {
    "duration": "half",
-   "start_point": "namba",
    "events": [
     {
      "type": "accepted",
@@ -1044,7 +1063,13 @@
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.647000,135.503000&destination=34.665000,135.531000&travelmode=transit"
       }
-     ]
+     ],
+     "start": {
+      "code": "namba",
+      "name_ko": "난바",
+      "lat": 34.6662,
+      "lng": 135.5013
+     }
     },
     {
      "type": "stage",
@@ -1074,7 +1099,6 @@
   },
   {
    "duration": "half",
-   "start_point": "namba",
    "events": [
     {
      "type": "accepted",
@@ -1190,7 +1214,13 @@
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.665000,135.531000&destination=34.674000,135.518000&travelmode=transit"
       }
-     ]
+     ],
+     "start": {
+      "code": "namba",
+      "name_ko": "난바",
+      "lat": 34.6662,
+      "lng": 135.5013
+     }
     },
     {
      "type": "stage",
@@ -1227,7 +1257,6 @@
   },
   {
    "duration": "half",
-   "start_point": "umeda",
    "events": [
     {
      "type": "accepted",
@@ -1332,7 +1361,13 @@
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.693000,135.507000&destination=34.683000,135.500000&travelmode=transit"
       }
-     ]
+     ],
+     "start": {
+      "code": "umeda",
+      "name_ko": "우메다",
+      "lat": 34.7025,
+      "lng": 135.4959
+     }
     },
     {
      "type": "stage",
@@ -1373,7 +1408,6 @@
   },
   {
    "duration": "half",
-   "start_point": "umeda",
    "events": [
     {
      "type": "accepted",
@@ -1491,7 +1525,13 @@
        "estimated": true,
        "maps_url": "https://www.google.com/maps/dir/?api=1&origin=34.693500,135.506000&destination=34.706900,135.505200&travelmode=transit"
       }
-     ]
+     ],
+     "start": {
+      "code": "umeda",
+      "name_ko": "우메다",
+      "lat": 34.7025,
+      "lng": 135.4959
+     }
     },
     {
      "type": "stage",

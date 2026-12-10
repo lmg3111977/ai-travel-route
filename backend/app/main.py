@@ -10,15 +10,19 @@ from collections.abc import AsyncIterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app import db, embed, guard, jobs, llm, logs, pipeline, replace, routing
-from app.contract import City, ErrorCode, ErrorEvent, FeedbackRequest, ReplaceRequest, ReplaceResponse, RouteRequest
+from app import db, embed, guard, jobs, llm, logs, pipeline, recommend, replace, routing
+from app.contract import (
+    HINT_ERROR, PLACE_QUERY_MAX, City, ErrorCode, ErrorEvent, FeedbackRequest, PlaceSearchItem, ReplaceRequest, ReplaceResponse,
+    RouteRequest,
+)
 from app.repo import FIXTURE_PATH, DbRepository, FixtureRepository
 from app.status import GooglePlaceStatus
 
@@ -120,20 +124,26 @@ FIELD_KO = {"city": "도시", "trip_date": "여행 날짜", "duration": "기간"
             "lesser_known": "덜 알려진 곳 비율", "seed": "seed", "turnstile_token": "확인 토큰",
             "exclude_ids": "이미 본 장소", "rec_id": "추천 번호", "replace_id": "바꿀 장소", "kept_ids": "지금 루트",
             "note": "하고 싶은 것", "kind": "의견 종류", "stars": "별점", "place_id": "신고할 장소", "reason": "신고 사유",
-            "base_city": "기준 도시", "range": "이동 범위", "less_walking": "걷기 적게"}
+            "base_city": "기준 도시", "range": "이동 범위", "less_walking": "걷기 적게",
+            "must_visit": "꼭 갈 곳", "q": "장소 이름", "limit": "검색 개수",
+            "days": "여행 일수", "regions": "여행 지역", "day": "바꿀 날"}
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
-    """화면에 그대로 보이는 안내라 필드 이름을 조건 입력 화면의 한국어 이름으로 바꾼다(모르는 필드는 '요청 형식')."""
-    names = []
+    """화면에 그대로 보이는 안내라 필드 이름을 조건 입력 화면의 한국어 이름으로 바꾼다(모르는 필드는 '요청 형식').
+    P5: 계약이 한국어 안내를 단 오류(HINT_ERROR, 예: 여러 지역은 여러 날에서만)는 항목 이름 뒤에 ' — 안내'로 붙인다."""
+    names, notes = [], []
     for e in exc.errors():
         loc = e["loc"][1:]
         # 모르는 필드(extra=forbid, 예: 의견 요청의 자유 글)는 같은 이름의 조건 화면 칸이 아니라 '요청 형식'
         name = FIELD_KO.get(str(loc[0]), "요청 형식") if loc and e["type"] != "extra_forbidden" else "요청 형식"
         if name not in names:
             names.append(name)
-    return error_response(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: " + ", ".join(names))
+        if e["type"] == HINT_ERROR and e["msg"] not in notes:
+            notes.append(e["msg"])
+    hint = "다시 확인할 항목: " + ", ".join(names)
+    return error_response(422, ErrorCode.INVALID_REQUEST, hint + (" — " + " ".join(notes) if notes else ""))
 
 
 def sse(event) -> ServerSentEvent:
@@ -240,6 +250,32 @@ def get_guard() -> guard.Guard:
 
 get_guard()  # Cloud Run에서 TURNSTILE_SECRET이 비면 서버 시작에서 멈춘다
 
+
+@app.get("/api/places/search", responses={422: {}, 429: {}, 503: {}})
+async def places_search(request: Request, q: str = Query(min_length=1, max_length=PLACE_QUERY_MAX),
+                        city: Literal["osaka"] = "osaka", limit: int = Query(default=8, ge=1, le=10),
+                        svc: pipeline.Services = Depends(get_services),
+                        g: guard.Guard = Depends(get_guard)) -> list[PlaceSearchItem]:
+    """P4 꼭 갈 곳 고르기: 우리 장소(활성·위치 있음)를 이름(한글·현지어)·구역 부분 일치로 찾는다(recommend.search_places).
+    읽기만 하고 구글·Claude·임베딩을 부르지 않는다. IP 속도 제한은 별도 키(search:ip:…, 시간당 search_ip_cap), Turnstile 없음."""
+    key = "search:" + guard.ip_key(_request_ip(request), g.ip_hash_key)
+    try:
+        allowed = await asyncio.to_thread(g.limiter.take, key, guard.hour_start(datetime.now(timezone.utc)), 1,
+                                          g.search_ip_cap)
+    except Exception:  # 카운터를 못 세면 받지 않는다(닫힌 쪽)
+        log.exception("카운터 실패(%s)", "search:ip")
+        raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+    if not allowed:
+        raise Refused(429, ErrorCode.RATE_LIMITED, "검색이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요")
+    try:
+        rows = await asyncio.to_thread(svc.repo.places, city)
+    except Exception:
+        log.exception("장소 검색: 장소 읽기 실패")
+        raise Refused(503, ErrorCode.INTERNAL, "잠시 뒤 다시 시도해 주세요") from None
+    return [PlaceSearchItem(id=r.id, name_ko=r.name_ko, name_local=r.name_local, theme=r.theme, area=r.area)
+            for r in recommend.search_places(rows, q, limit)]
+
+
 GOOGLE_CAP_HINT = "지도 서비스의 하루 사용량을 다 썼습니다. 한국 시간 오후 4~5시(미국 서부 자정)에 다시 열립니다"
 
 
@@ -302,7 +338,8 @@ async def admit(request: Request, req: RouteRequest, svc: pipeline.Services = De
             raise Refused(429, ErrorCode.DAILY_CAP, "오늘 추천 횟수를 다 썼습니다. 내일(한국 시간 자정 이후) 다시 시도해 주세요",
                           cap="service")
         adm.rec = 1
-    n = guard.ROUTES_PER_REQUEST if getattr(svc.walker, "real_calls", False) else 0
+    # P5: 여러 날은 요청당 도보 교체 총 상한(14)만큼 잡는다(단일 7)
+    n = guard.routes_per_request(req.duration) if getattr(svc.walker, "real_calls", False) else 0
     if n and not await take("google:routes", adm.google_day, n, g.google_routes_cap):
         await asyncio.to_thread(_give_back, g, adm, adm.rec, adm.routes)
         raise Refused(429, ErrorCode.DAILY_CAP, GOOGLE_CAP_HINT, cap="google")
@@ -385,6 +422,8 @@ async def _replace_route(request: Request, req: ReplaceRequest, svc: pipeline.Se
     except replace.StaleRec:
         log.warning("바꾸기: rec %s의 루트 장소가 지금 데이터에 없음", req.rec_id)
         raise Refused(404, ErrorCode.REC_NOT_FOUND, "장소 정보가 바뀌어 이 추천은 더 바꿀 수 없습니다. 다시 추천을 받아 주세요") from None
+    except replace.BadDay:
+        raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 바꿀 날") from None
     except replace.BadRoute:
         raise Refused(422, ErrorCode.INVALID_REQUEST, "다시 확인할 항목: 지금 루트") from None
     except replace.NoCandidate:

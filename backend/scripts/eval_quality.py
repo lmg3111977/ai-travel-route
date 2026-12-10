@@ -9,6 +9,9 @@
   P2 이동 범위 단계별:         python -X utf8 scripts/eval_quality.py --range near [--less-walking]  (모든 사례에 덮어씀)
   블라인드 비교 시트:          python -X utf8 scripts/eval_quality.py --blind eval_out/A.json eval_out/B.json
   운영 지표(DB 읽기 전용):     python -X utf8 scripts/eval_quality.py --ops --days 7   (L7: 완료율·평균 별점 포함)
+P5 여러 날(D-073): 가짜·--no-ai·--db 실행은 40사례 뒤에 고정 여러 날 사례(MULTI_CASES: 3일·5일)도 돌려 날짜별 결정적 검사
+(일수·하루 장소 수 5~7(장소 수 완화면 3~)·날짜 사이 중복 0·그날 요일 휴무 위반 0·그날 구간 상한(추정 분) 위반 0·rec_log에
+구글 유래 값 없음)와 지표(채점 호출 수·도보 교체 수·응답 시간·완화)를 multi에 남긴다. --live에서는 돌리지 않는다(유료 호출 수 그대로).
 
 결정적 검사(사례마다): done · 지어낸 장소 0(후보 밖 id·지어낸 별칭) · 개수(half 3~4·full 5~7, order = 고른 곳)
 · 중복 0 · 휴무 위반 0 · 테마 ⊆ 요청 · 예산 · 반경(P2: 실제로 쓴 반경 result.limits) · 구간 상한(P2: 고른 수단의 추정 분 ≤
@@ -30,6 +33,7 @@ LLM 심사(--judge 가짜 결정적 점수 / --judge-live 실제 Claude, --live�
 """
 import argparse
 import asyncio
+import contextlib
 import itertools
 import json
 import logging
@@ -47,14 +51,15 @@ BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from app import db, embed, llm, pipeline, recommend, routing  # noqa: E402
+from app import db, embed, llm, note_parser, pipeline, recommend, routing  # noqa: E402
 from app.contract import RouteRequest, jst_today  # noqa: E402
 from app.repo import FIXTURE_PATH, CityInfo, DbRepository, FixtureRepository, PlaceRow  # noqa: E402
 from measure_jaccard import env_value, jaccard  # noqa: E402
 
 CASES_FILE = BACKEND / "tests" / "fixtures" / "eval_cases.json"
 OUT_DIR = BACKEND / "eval_out"
-CASE_DEFAULTS = {"start_point": "namba", "companion": "solo"}  # 사례의 start_time은 P1c 뒤 무시됨(옛 결과와 사례 키를 맞추려고 남김)
+# 사례의 start_time(P1c)·start_point(P4: 출발점은 서버가 고름)는 요청에서 무시됨(옛 결과와 사례 키를 맞추려고 남김)
+CASE_DEFAULTS = {"companion": "solo"}
 DEFAULT_WEEKDAY = 4
 CALLS_PER_RUN = 2           # 생성 1회 + 재시도 1회(파이프라인 정본 4번)
 SAME_MAX, DIFF_MAX = 0.5, 0.3
@@ -125,10 +130,13 @@ class CountingLLM:
         self.last_usage_partial = False
 
     async def stream(self, model, system, user):
+        self.last_usage, self.last_usage_partial = None, False  # 상한에 걸려도 앞 시도 사용량이 다시 더해지지 않게
         self.budget.take()
         try:
-            async for chunk in self.inner.stream(model, system, user):
-                yield chunk
+            # 바깥이 닫히면 안쪽(AnthropicLLM)도 바로 닫아 끊긴 데까지의 사용량을 그 시도에 남기게
+            async with contextlib.aclosing(self.inner.stream(model, system, user)) as inner:
+                async for chunk in inner:
+                    yield chunk
         finally:
             self.last_usage = getattr(self.inner, "last_usage", None)
             self.last_usage_partial = getattr(self.inner, "last_usage_partial", False)
@@ -282,6 +290,106 @@ async def run_all(ctx: Context, cases: list[dict]) -> tuple[list[CaseRun], bool]
     return runs, False
 
 
+# ── P5 여러 날 ──────────────────────────────────────────────
+
+MULTI_CASES = [  # [제안] 3일·5일 고정 사례(가짜 LLM, 호출 수·중복·상한 확인용)
+    {"name": "m3-all", "days": 3, "themes": ["sight", "food", "cafe"], "budget": "high", "lesser_known": "mid", "seed": 1},
+    {"name": "m3-sf-mid", "days": 3, "themes": ["sight", "food"], "budget": "mid", "lesser_known": "mid", "seed": 2},
+    {"name": "m3-near", "days": 3, "themes": ["sight", "food", "cafe"], "budget": "high", "lesser_known": "low",
+     "range": "near", "seed": 3},
+    {"name": "m3-less", "days": 3, "themes": ["sight", "food", "cafe"], "budget": "high", "lesser_known": "mid",
+     "less_walking": True, "seed": 4},
+    {"name": "m5-all", "days": 5, "themes": ["sight", "food", "cafe"], "budget": "high", "lesser_known": "mid", "seed": 5},
+    {"name": "m5-lk-high", "days": 5, "themes": ["sight", "food", "cafe"], "budget": "high", "lesser_known": "high",
+     "seed": 6},
+    {"name": "m5-far", "days": 5, "themes": ["sight", "food", "cafe"], "budget": "high", "lesser_known": "mid",
+     "range": "far", "seed": 7},
+    {"name": "m5-note", "days": 5, "themes": ["sight", "food", "cafe"], "budget": "high", "lesser_known": "mid",
+     "note": "숙소가 난바 근처예요. 걷기 싫어요", "seed": 8},
+]
+
+
+def make_multi_request(case: dict) -> RouteRequest:
+    c = {k: v for k, v in case.items() if k != "name"}
+    return RouteRequest(**{**CASE_DEFAULTS, **c, "duration": "multi", "trip_date": trip_date_for(DEFAULT_WEEKDAY)})
+
+
+def check_multi(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, stations) -> dict[str, list[str]]:
+    """P5 날짜별 결정적 검사(검사 이름 → 문제 목록)."""
+    rec, req = run.rec, run.req
+    c: dict[str, list[str]] = {k: [] for k in ("done", "days", "count", "duplicate", "closed", "leg_cap",
+                                               "fabricated", "google_free")}
+    if rec["status"] != "done":
+        c["done"].append(f"status={rec['status']} error={rec['meta'].get('error_code')}")
+        return c
+    days = rec["result"]["days"]
+    routes = [e for e in run.events if e.type == "route"]
+    if len(days) != req.days or len(routes) != req.days:
+        c["days"].append(f"일수 {len(days)}·route {len(routes)} ≠ {req.days}")
+    ids = [p for d in days for p in d["order"]]
+    if len(ids) != len(set(ids)):
+        c["duplicate"].append("날짜 사이 중복")
+    if not set(ids) <= set(rec["candidate_ids"]):
+        c["fabricated"].append("후보 밖 장소")
+    lw = (days[0]["limits"] if days else {}).get("less_walking", req.less_walking)
+    for d in days:
+        lim, order = d["limits"], d["order"]
+        lo = recommend.MIN_PLACES if "count" in lim["relaxed"] else llm.PICK_RANGE["multi"][0]
+        if not lo <= len(order) <= llm.PICK_RANGE["multi"][1] and not req.must_visit:
+            c["count"].append(f"{d['day']}일차 {len(order)}곳")
+        weekday = (req.trip_date + timedelta(days=d["day"] - 1)).isoweekday()
+        c["closed"] += [f"{d['day']}일차 {p}" for p in order if weekday in (places[p].closed_days or ())]
+        if lim["leg_cap"] is not None:
+            s = recommend.start_point(lim["start_point"], city).point
+            pts = {"start": (s["lat"], s["lng"])} | {p: (places[p].lat, places[p].lng) for p in order}
+            ch = routing.choice_table(pts, stations, *routing.walking(lw))
+            seq = ["start", *order]
+            c["leg_cap"] += [f"{d['day']}일차 {ch[(a, b)].minutes}분>{lim['leg_cap']}" for a, b in zip(seq, seq[1:])
+                             if ch[(a, b)].minutes > lim["leg_cap"]]
+    leaked = banned_keys_in(rec["result"]) & set(REC_BANNED)
+    if leaked:
+        c["google_free"].append(f"rec_log에 {sorted(leaked)}")
+    return c
+
+
+async def run_multi(ctx: Context) -> tuple[list[CaseRun], bool]:
+    runs = []
+    for case in MULTI_CASES:
+        if ctx.budget.left() < 2 * CALLS_PER_RUN:  # 후보가 50곳을 넘으면 채점 2회(+재시도)
+            return runs, True
+        req = make_multi_request(case)
+        events = [e async for e in pipeline.run_route(req, ctx.svc, is_test=True)]
+        runs.append(CaseRun(case, req, events, ctx.repo.recs[-1]))
+    return runs, False
+
+
+def multi_summary(runs: list[CaseRun], places: dict[str, PlaceRow], city: CityInfo, stations) -> dict:
+    rows = []
+    for r in runs:
+        checks = check_multi(r, places, city, stations)
+        days = (r.rec["result"] or {}).get("days", [])
+        rows.append({"name": r.case["name"], "days": r.req.days, "checks": checks, "failed": any(checks.values()),
+                     "llm_calls": r.rec["meta"]["llm_calls"], "walk_calls": r.rec["meta"]["walk_calls"],
+                     "latency_ms": r.rec["latency_ms"], "first_place_ms": r.rec["first_place_ms"],
+                     "candidates": len(r.rec["candidate_ids"]), "places_per_day": [len(d["order"]) for d in days],
+                     "relaxed_days": sum(bool(d["limits"]["relaxed"]) for d in days),
+                     "start_points": [d["limits"]["start_point"] for d in days],
+                     "fallback_reason": r.rec["fallback_reason"]})
+
+    def by_days(n: int) -> dict:
+        xs = [x for x in rows if x["days"] == n]
+        if not xs:
+            return {}
+        return {"cases": len(xs), "llm_calls_max": max(x["llm_calls"] for x in xs),
+                "walk_calls_max": max(x["walk_calls"] for x in xs),
+                "latency_ms_mean": round(statistics.mean(x["latency_ms"] for x in xs)),
+                "latency_ms_max": max(x["latency_ms"] for x in xs),
+                "places_per_day_mean": round(statistics.mean(p for x in xs for p in x["places_per_day"]), 2),
+                "relaxed_day_ratio": round(sum(x["relaxed_days"] for x in xs) / sum(x["days"] for x in xs), 2)}
+    return {"passed": bool(rows) and not any(x["failed"] for x in rows), "by_days": {n: by_days(n) for n in (3, 5)},
+            "cases": rows}
+
+
 # ── 결정적 검사 ─────────────────────────────────────────────
 
 def _route(run: CaseRun):
@@ -298,10 +406,19 @@ def less_walking_of(run: CaseRun) -> bool:
     return ((run.rec.get("result") or {}).get("limits") or {}).get("less_walking", run.req.less_walking)
 
 
+def start_code(run: CaseRun) -> str:
+    """P4: 그 실행이 고른 출발점 코드(result.limits.start_point, 없으면 난바)."""
+    return ((run.rec.get("result") or {}).get("limits") or {}).get("start_point") or "namba"
+
+
+def start_of(run: CaseRun, city: CityInfo) -> dict:
+    return recommend.start_point(start_code(run), city).point
+
+
 def leg_estimates(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, stations) -> list:
     """고른 순서의 구간 수단(추정, 구글 도보로 바꾸기 전) — 파이프라인과 같은 걷기 설정."""
     order = list((run.rec["result"] or {}).get("order") or [])
-    s = city.start_points[run.req.start_point]
+    s = start_of(run, city)
     pts = {"start": (s["lat"], s["lng"])} | {p: (places[p].lat, places[p].lng) for p in order if p in places}
     ch = routing.choice_table(pts, stations, *routing.walking(less_walking_of(run)))
     seq = ["start", *order]
@@ -341,7 +458,7 @@ def check_case(run: CaseRun, places: dict[str, PlaceRow], city: CityInfo, statio
             c["duplicate"].append(f"{name}에 중복")
 
     weekday, max_band = req.trip_date.isoweekday(), recommend.MAX_BAND[req.budget]
-    start = city.start_points[req.start_point]
+    start = start_of(run, city)
     limits = result.get("limits") or {}
     radius = limits["radius_m"] if limits else recommend.radius_of(req)
     for pid in order:
@@ -437,7 +554,7 @@ def route_metrics(run: CaseRun, places: dict, city) -> dict | None:
     order = list((run.rec.get("result") or {}).get("order") or [])
     if run.rec["status"] != "done" or route is None or not order or any(p not in places for p in order):
         return None
-    s = city.start_points[run.req.start_point]
+    s = start_of(run, city)
     start = (s["lat"], s["lng"])
     pos = {p: (places[p].lat, places[p].lng) for p in order}
     line = [start, *(pos[p] for p in order)]
@@ -769,6 +886,7 @@ def result_payload(report: Report, runs: list[CaseRun], labels: dict, budget: Bu
         result = r.rec["result"] or {}
         cases.append({
             "name": r.case["name"], "group": r.case.get("group"), "conditions": r.rec["conditions"],
+            "start_point": start_code(r),  # P4: 서버가 고른 출발점 코드
             "weekday": r.req.trip_date.isoweekday(), "seed": r.rec["seed"], "has_note": r.req.note is not None,
             "status": r.rec["status"], "error_code": r.rec["meta"].get("error_code"),
             "fallback_reason": r.rec["fallback_reason"], "candidate_ids": r.rec["candidate_ids"],
@@ -802,7 +920,7 @@ def out_path(args, suffix: str, default_stem: str) -> Path:
 # ── 블라인드 비교 ────────────────────────────────────────────
 
 THEME_KO = recommend.THEME_KO
-COND_KO = {"half": "반나절", "full": "하루", "namba": "난바", "umeda": "우메다", "low": "낮음", "mid": "보통",
+COND_KO = {"half": "반나절", "full": "하루", "low": "낮음", "mid": "보통",
            "high": "높음", "solo": "혼자", "friends": "친구", "couple": "연인", "family": "가족",
            None: "동행 미지정"}
 WEEKDAY_KO = "월화수목금토일"
@@ -824,7 +942,8 @@ def blind_sheet(a: dict, b: dict, label_a: str, label_b: str, places: dict[str, 
         rng.shuffle(pair)
         key[ca["name"]] = {"1": pair[0][0], "2": pair[1][0]}
         c = ca["conditions"]
-        cond = (f"{COND_KO[c['duration']]} · {COND_KO[c['start_point']]} 출발 · "
+        start = note_parser.AREA_NAME_KO.get(ca.get("start_point") or c.get("start_point"), "?")  # 옛 결과는 conditions에
+        cond = (f"{COND_KO[c['duration']]} · {start} 출발 · "
                 f"{WEEKDAY_KO[ca['weekday'] - 1]}요일 · 예산 {COND_KO[c['budget']]} · {COND_KO[c['companion']]} · "
                 f"테마 {', '.join(THEME_KO[t] for t in c['themes'])} · 덜 알려진 곳 {COND_KO[c['lesser_known']]}")
         lines += [f"## {ca['name']}", "", f"조건: {cond}", ""]
@@ -996,6 +1115,22 @@ def _main(args) -> int:
     runs, stopped = asyncio.run(run_all(ctx, cases))
     report = evaluate(runs, ctx.places, ctx.city, no_ai=args.no_ai, stations=ctx.repo.stations("osaka"))
     print_report(report, runs, ctx.labels, ctx.budget, stopped)
+    multi = None
+    if args.live:
+        print("P5 여러 날 사례: --live에서는 돌리지 않음(유료 호출 수 그대로)")
+    else:
+        mruns, mstopped = asyncio.run(run_multi(ctx))
+        multi = multi_summary(mruns, ctx.places, ctx.city, ctx.repo.stations("osaka"))
+        stopped = stopped or mstopped
+        for n, v in multi["by_days"].items():
+            if v:
+                print(f"P5 {n}일 {v['cases']}사례: 채점 호출 최대 {v['llm_calls_max']}회 · 도보 교체 최대 {v['walk_calls_max']}회 · "
+                      f"응답 평균 {v['latency_ms_mean']}ms(최대 {v['latency_ms_max']}) · 하루 장소 {v['places_per_day_mean']} · "
+                      f"완화된 날 {v['relaxed_day_ratio']}")
+        for x in multi["cases"]:
+            if x["failed"]:
+                print(f"  미달 {x['name']}: {dict((k, v) for k, v in x['checks'].items() if v)}")
+        print(f"P5 여러 날 판정: {'통과' if multi['passed'] else '미달'}")
 
     judge = None
     if judge_on:
@@ -1013,12 +1148,14 @@ def _main(args) -> int:
 
     path = out_path(args, ".json", "eval" + ("-live" if args.live else "-noai" if args.no_ai else ""))
     payload = result_payload(report, runs, ctx.labels, ctx.budget, stopped, judge)
+    if multi is not None:
+        payload["multi"] = multi
     leaked = banned_keys_in(payload)
     if leaked:  # 구글 유래·이름 필드가 섞이면 파일로 남기지 않는다
         print(f"결과에 금지 필드 {sorted(leaked)} — 파일을 쓰지 않음")
         return 1
     write_json(path, payload)
-    passed = report.passed and not stopped
+    passed = report.passed and not stopped and (multi is None or multi["passed"])
     print(f"결과 파일: {path}")
     print(f"판정: {'통과' if passed else '미달'}(결정적 검사{', 호출 상한·심사 누락 없음' if judge_on else ''})")
     return 0 if passed else 1

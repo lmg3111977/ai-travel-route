@@ -112,3 +112,25 @@ def test_capped_search_matches_brute_force(seed):
         assert search.objective(order, scores, m, 0.5, 0.1) == pytest.approx(want[0])
     else:
         assert not search.feasible(value)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_must_ids_are_always_in_the_set_and_match_brute_force(seed):
+    """P4: must_ids(점수가 낮고 멀어도)를 모두 포함한 묶음 중 최선 — 전수 탐색(그 묶음만)과 같은 값."""
+    rng = random.Random(seed)
+    ids = [f"p{i}" for i in range(9)]
+    scores = {i: {"야경": rng.randint(0, 10), "디저트": rng.randint(0, 10)} for i in ids}
+    must = ["p7", "p8"]
+    for i in must:
+        scores[i] = {"야경": 0, "디저트": 0}
+    pts = {"start": (0, 0)} | {i: (rng.random(), rng.random()) for i in ids} | {"p8": (3.0, 3.0)}
+    m = {(a, b): round(60 * ((pts[a][0] - pts[b][0]) ** 2 + (pts[a][1] - pts[b][1]) ** 2) ** 0.5) + 3
+         for a in pts for b in pts if a != b}
+    value, order = search.best_route(ids, scores, m, k_range=(3, 4), alpha=0.5, lam=0.1, top_n=9, must_ids=must)
+    assert set(must) <= set(order) and 3 <= len(order) <= 4
+    _, cut = search.best_route(ids, scores, m, k_range=(3, 4), alpha=0.5, lam=0.1, top_n=3, must_ids=must)
+    assert set(must) <= set(cut)  # 상위 몇 곳만 남겨도 꼭 갈 곳은 남는다
+    want = max((search.objective(perm, scores, m, 0.5, 0.1), perm)
+               for k in (3, 4) for combo in itertools.combinations(ids, k) if set(must) <= set(combo)
+               for perm in itertools.permutations(combo))
+    assert value == pytest.approx(want[0])

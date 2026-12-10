@@ -55,6 +55,9 @@ export function applyReplace(s: RouteState, r: ReplaceResponse): RouteState {
     ...s,
     places: r.route.order.map((id) => byId.get(id)).filter((p): p is Place => !!p),
     legs: r.route.legs,
+    start: r.route.start !== undefined ? r.route.start : s.start,
+    // 휴무인 꼭 갈 곳을 바꾸면 그 줄을 띠에서 지운다(비면 띠가 사라짐, 결과.md 5절)
+    mustVisitClosed: s.mustVisitClosed.filter((c) => c.id !== r.replaced_id),
     intros: { ...intros, [r.intro.id]: r.intro },
   };
 }

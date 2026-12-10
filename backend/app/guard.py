@@ -3,12 +3,13 @@
 모두 스트림을 열기 전에 검사한다(429·403, 본문은 ErrorEvent). 카운터는 rate_limit 표 한 곳에 키 이름공간으로 센다:
 - `replace:ip:<HMAC>` 한 시간 창. R2b 바꾸기(Claude 안 부름)만 따로 센다.
 - `feedback:ip:<HMAC>` 한 시간 창. L7 의견(별점·신고)만 따로 센다.
+- `search:ip:<HMAC>` 한 시간 창. P4 장소 검색(꼭 갈 곳 고르기, 우리 DB만)만 따로 센다.
 - `ip:<HMAC>`      한 시간 창. IP는 X-Forwarded-For의 맨 오른쪽 값(Cloud Run 앞단이 붙인 값), IPv6는 /64로 자른 뒤
                    HMAC-SHA256(키는 JOB_SECRET에서 파생). 키 없는 해시는 IPv4 전수 대입으로 되돌려져 IP 저장과 같다.
 - `global:rec`     JST 자정 하루. 실제 Claude를 부른 서비스 요청 수(DAILY_REC_CAP). 시험(is_test)은 엔드포인트를 거치지 않는다.
 - `google:place`   LA 자정 하루(구글 쿼터 초기화 시각). Place Details — 매일 작업만 쓴다(30일 위치 재조회·폐업 신고 장소
                    영업 확인 D-068). 추천·바꾸기는 D-068부터 Places를 부르지 않는다.
-- `google:routes`  LA 자정 하루. Routes 도보.
+- `google:routes`  LA 자정 하루. Routes 도보(추천 요청당 최악 값: 단일 7·여러 날 14, 바꾸기 7).
 세는 방식: 요청마다 최악 값을 먼저 잡고(take, 넘치면 아무것도 세지 않고 거절) 끝나면 안 쓴 만큼 돌려준다(give_back).
 DB는 `INSERT … ON CONFLICT … DO UPDATE … WHERE … RETURNING` 한 문장이라 동시 요청에서도 넘치지 않는다.
 """
@@ -32,10 +33,17 @@ LA = ZoneInfo("America/Los_Angeles")
 DEFAULT_DAILY_REC_CAP = 15
 DEFAULT_IP_CAP = 10                 # [제안] IP당 한 시간 10회(S4 확인 스크립트 9회가 들어가는 값)
 DEFAULT_REPLACE_IP_CAP = 30         # [제안] R2b 바꾸기: IP당 한 시간 30회(키 `replace:ip:…`, 추천과 따로 셈)
+DEFAULT_SEARCH_IP_CAP = 60          # [제안] P4 장소 검색: IP당 한 시간 60회(키 `search:ip:…`, 글자를 칠 때마다가 아니라 화면이 멈춘 뒤 부름)
 DEFAULT_FEEDBACK_IP_CAP = 30        # [제안] L7 의견: IP당 한 시간 30회(키 `feedback:ip:…`, 추천 10회 × 표 1 + 신고 몇 건이 들어가는 값)
 DEFAULT_GOOGLE_PLACE_CAP = 150      # 콘솔 일일 쿼터 GetPlace 150과 같게
 DEFAULT_GOOGLE_ROUTES_CAP = 300     # 콘솔 일일 쿼터 ComputeRoutes 300과 같게
 ROUTES_PER_REQUEST = routing.MAX_WALK_CALLS
+MULTI_ROUTES_PER_REQUEST = routing.MULTI_MAX_WALK_CALLS  # P5 여러 날 요청이 미리 잡는 google:routes
+
+
+def routes_per_request(duration: str) -> int:
+    """추천 요청이 미리 잡는 google:routes 최악 값(끝나면 안 쓴 만큼 돌려준다)."""
+    return MULTI_ROUTES_PER_REQUEST if duration == "multi" else ROUTES_PER_REQUEST
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
 TURNSTILE_TEST_PASS = "1x0000000000000000000000000000000AA"  # Cloudflare 공개 테스트 비밀(항상 통과)
@@ -204,6 +212,7 @@ class Guard:
     ip_cap: int = DEFAULT_IP_CAP
     replace_ip_cap: int = DEFAULT_REPLACE_IP_CAP
     feedback_ip_cap: int = DEFAULT_FEEDBACK_IP_CAP
+    search_ip_cap: int = DEFAULT_SEARCH_IP_CAP
     google_place_cap: int = DEFAULT_GOOGLE_PLACE_CAP
     google_routes_cap: int = DEFAULT_GOOGLE_ROUTES_CAP
     job_secret: str = ""  # 같으면 Turnstile만 건너뜀(배포 확인 스크립트). 비면 우회 없음

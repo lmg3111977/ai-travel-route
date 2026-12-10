@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from app import llm, pipeline, recommend, routing
+from app import llm, note_parser, pipeline, recommend, routing
 from app.contract import ErrorCode, RouteRequest, jst_today
 from app.repo import FixtureRepository
 
@@ -140,14 +140,14 @@ def test_fabricated_alias_is_never_sent_and_counted():
     # 후보 15곳만 남는 조건이면 c16~c20은 지어낸 별칭
     r = req(duration="half", budget="low", lesser_known="low")  # 후보 17곳
     cands = recommend.select_candidates(
-        recommend.filter_places(repo.places("osaka"), r, repo.cities()[0]), r, random.Random(42))
+        recommend.filter_places(repo.places("osaka"), r, repo.cities()[0].start_points["namba"]), r, random.Random(42))
     n = len(cands)
     assert n < 20, "이 시험은 후보가 20곳 미만인 조건이 필요하다"
     fake = f"c{n + 1:02d}"
     script = ScriptLLM([answer(["c01", "c02", "c03"], extra=[fake])] * 2)
     ev = run(r, services(script, repo=repo))
     sent = {e.id for e in places(ev)}
-    assert sent <= {c.id for c in cands}
+    assert sent <= set(repo.rec_logs[-1]["candidate_ids"])
     assert repo.rec_logs[-1]["meta"]["invalid_aliases"] >= 1
 
 
@@ -183,7 +183,7 @@ def test_retry_once_then_fallback_to_allocation_order():
     # 대체 = 후보 순서로 매긴 점수(앞일수록 높음)로 같은 탐색
     by_id = {r.id: r for r in repo.places("osaka")}
     cands = [by_id[i] for i in rec["candidate_ids"]]
-    start = repo.cities()[0].start_points["namba"]
+    start = _start_of(repo, rec)
     choices = routing.choice_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
                                    repo.stations("osaka"))
     assert rec["picked_ids"] == pipeline.route_for(cands, pipeline.rank_scores(cands), choices, (5, 7)).order
@@ -529,10 +529,15 @@ def _legs(ev):
     return next(e for e in ev if e.type == "route").legs
 
 
+def _start_of(repo, rec):
+    """P4: 추천 때 고른 출발점(limits.start_point)의 좌표."""
+    return recommend.start_point(rec["result"]["limits"]["start_point"], repo.cities()[0]).point
+
+
 def _est(repo, rec, r):
     """고른 순서의 구간 추정(구글 도보로 바꾸기 전 값) — 상한 검사용."""
     by_id = {p.id: p for p in repo.places("osaka")}
-    start = repo.cities()[0].start_points[r.start_point]
+    start = _start_of(repo, rec)
     order = rec["result"]["order"]
     pts = {"start": (start["lat"], start["lng"])} | {i: (by_id[i].lat, by_id[i].lng) for i in order}
     ch = routing.choice_table(pts, repo.stations("osaka"), *routing.walking(r.less_walking))
@@ -550,7 +555,8 @@ def test_request_without_p2_fields_is_same_as_before_p2(monkeypatch, kw):
     rec = repo.rec_logs[-1]
     assert rec["conditions"]["range"] == "city" and rec["conditions"]["less_walking"] is False
     assert rec["result"]["limits"] == {"radius_m": recommend.RADIUS_M[req(**kw).duration],
-                                       "leg_cap": recommend.RANGES["city"].leg_cap, "relaxed": []}
+                                       "leg_cap": recommend.RANGES["city"].leg_cap, "relaxed": [],
+                                       "start_point": rec["result"]["limits"]["start_point"]}
     monkeypatch.setitem(recommend.RANGES, "city", recommend.Range(recommend.RADIUS_M, 10**6, 0.2))  # 상한 없음
     before_repo = FixtureRepository(FIXTURE)
     before = run(req(**kw), services(repo=before_repo))
@@ -574,7 +580,7 @@ def test_each_range_keeps_leg_cap_and_place_count_without_relaxing(rng, less):
             assert all(c.minutes <= recommend.RANGES[rng].leg_cap for c in est)
             assert lo <= len(rec["result"]["order"]) <= hi
             radius = recommend.radius_of(r)
-            start = repo.cities()[0].start_points["namba"]
+            start = _start_of(repo, rec)
             by_id = {p.id: p for p in repo.places("osaka")}
             assert radius is None or all(recommend.distance_m(start, (by_id[i].lat, by_id[i].lng)) <= radius
                                          for i in rec["result"]["order"])
@@ -617,7 +623,7 @@ def test_no_route_even_after_relaxing_is_not_enough_before_calling_claude(monkey
 
 def test_route_for_relaxes_in_order():
     repo = FixtureRepository(FIXTURE)
-    cands = recommend.filter_places(repo.places("osaka"), req(), repo.cities()[0])[:20]
+    cands = recommend.filter_places(repo.places("osaka"), req(), repo.cities()[0].start_points["namba"])[:20]
     start = repo.cities()[0].start_points["namba"]
     choices = routing.choice_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
                                    repo.stations("osaka"))
@@ -626,3 +632,124 @@ def test_route_for_relaxes_in_order():
     assert wide.relaxed == [] and 5 <= len(wide.order) <= 7
     with pytest.raises(recommend.NotEnoughCandidates):
         pipeline.route_for(cands, scores, choices, (5, 7), recommend.Range(None, 0, 0.2))
+
+
+# --- P4 출발점 자동 선택·문장 출발지·꼭 갈 곳(D-065) ---
+
+def _route(ev):
+    return next(e for e in ev if e.type == "route")
+
+
+def _weekday(n):
+    d = jst_today() + timedelta(days=1)
+    while d.isoweekday() != n:
+        d += timedelta(days=1)
+    return d
+
+
+def test_auto_start_is_a_city_start_point_sent_in_route_and_deterministic():
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(), services(repo=repo))
+    rec = repo.rec_logs[-1]
+    code = rec["result"]["limits"]["start_point"]
+    p = repo.cities()[0].start_points[code]
+    s = _route(ev).start
+    assert (s.code, s.lat, s.lng) == (code, p["lat"], p["lng"]) and s.name_ko in ("난바", "우메다")
+    assert rec["meta"]["start_source"] == "auto"
+    assert _route(run(req(), services())).start == s  # 같은 조건 → 같은 출발점
+
+
+def test_auto_start_follows_must_visit_places():
+    """꼭 갈 곳이 모두 북쪽(우메다 둘레)이면 우메다에서 출발한다."""
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(must_visit=["pl_fx_06", "pl_fx_17", "pl_fx_25"]), services(repo=repo))
+    assert _route(ev).start.code == "umeda" and repo.rec_logs[-1]["result"]["limits"]["start_point"] == "umeda"
+
+
+@pytest.mark.parametrize("note, code, source, rng", [
+    ("우메다역에서 출발", "umeda", "note_start", "city"),
+    ("숙소가 신사이바시라 그 근처 위주로", "shinsaibashi", "note_lodging", "near"),
+])
+def test_note_start_and_lodging_set_start_point(note, code, source, rng):
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(note=note), services(repo=repo))
+    assert ev[-1].type == "done"
+    rec = repo.rec_logs[-1]
+    s = _route(ev).start
+    assert s.code == code and (s.lat, s.lng) == note_parser.AREA_COORDS[code]
+    assert rec["result"]["limits"]["start_point"] == code and rec["meta"]["start_source"] == source
+    assert rec["result"]["limits"].get("range", rec["conditions"]["range"]) == rng
+
+
+MUST_SETS = [["pl_fx_01"], ["pl_fx_06", "pl_fx_35"], ["pl_fx_12", "pl_fx_35", "pl_fx_42"]]
+
+
+@pytest.mark.parametrize("seed", range(4))
+@pytest.mark.parametrize("must", MUST_SETS)
+@pytest.mark.parametrize("kw", [dict(), dict(duration="half", range="near", themes=["cafe", "food"], budget="mid")])
+def test_must_visit_is_always_in_route_regardless_of_filters(seed, must, kw):
+    """요청한 꼭 갈 곳은 테마·예산·반경·이미 본 곳과 상관없이 100% 루트에 들어간다."""
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(seed=seed, must_visit=must, exclude_ids=must[:1], **kw), services(repo=repo))
+    assert ev[-1].type == "done", ev[-1]
+    assert set(must) <= set(_route(ev).order)
+    assert ev[-1].must_visit_closed == [] and ev[-1].must_visit_unmatched == []
+    meta = repo.rec_logs[-1]["meta"]["must_visit"]
+    assert meta["requested"] == meta["used"] == len(must) and meta["unmatched"] == 0
+
+
+def test_closed_must_visit_is_kept_and_announced():
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(trip_date=_weekday(1), must_visit=["pl_fx_07"]), services(repo=repo))  # 덴노지 공원: 월요일 휴무
+    assert "pl_fx_07" in _route(ev).order
+    assert [c.model_dump() for c in ev[-1].must_visit_closed] == [
+        {"id": "pl_fx_07", "name_ko": "덴노지 공원", "weekday": 1}]
+    assert repo.rec_logs[-1]["meta"]["must_visit"]["closed"] == 1
+
+
+def test_note_must_visit_name_is_included_and_unknown_ones_are_announced():
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(note="오사카성은 꼭 가고 싶어요"), services(repo=repo))
+    assert "pl_fx_01" in _route(ev).order and ev[-1].must_visit_unmatched == []
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(note="엉터리상점은 꼭 가고 싶어요", must_visit=["pl_nope"]), services(repo=repo))
+    assert ev[-1].type == "done" and ev[-1].must_visit_unmatched == ["pl_nope", "엉터리상점"]
+    meta = repo.rec_logs[-1]["meta"]["must_visit"]
+    assert meta["matched"] == 0 and meta["unmatched"] == 2
+    assert "엉터리상점" not in json.dumps(repo.rec_logs[-1]["meta"], ensure_ascii=False)  # 이름은 남기지 않음
+
+
+def test_must_visit_beyond_every_cap_drops_the_cap_and_says_so(monkeypatch):
+    """상한·방문 수를 풀어도 꼭 갈 곳을 넣은 루트가 없으면 상한 없이 찾고 relaxed에 leg_cap을 남긴다."""
+    monkeypatch.setitem(recommend.RANGES, "near", recommend.Range({"half": 1500, "full": 2000}, 0, 0.3))
+    repo = FixtureRepository(FIXTURE)
+    ev = run(req(range="near", must_visit=["pl_fx_12"]), services(repo=repo))
+    assert ev[-1].type == "done" and "leg_cap" in ev[-1].relaxed
+    assert "pl_fx_12" in _route(ev).order and repo.rec_logs[-1]["result"]["limits"]["leg_cap"] is None
+
+
+def test_must_visit_is_deduped_and_capped_at_three():
+    assert req(must_visit=["pl_fx_01", "pl_fx_01", "pl_fx_02"]).must_visit == ["pl_fx_01", "pl_fx_02"]
+    with pytest.raises(ValueError):
+        req(must_visit=["pl_fx_01", "pl_fx_02", "pl_fx_03", "pl_fx_04"])
+
+
+def test_routable_requires_a_capped_route_with_must_places():
+    repo = FixtureRepository(FIXTURE)
+    cands = recommend.filter_places(repo.places("osaka"), req(), repo.cities()[0].start_points["namba"])[:20]
+    start = repo.cities()[0].start_points["namba"]
+    choices = routing.choice_table({"start": (start["lat"], start["lng"])} | {r.id: (r.lat, r.lng) for r in cands},
+                                   repo.stations("osaka"))
+    far = max(cands, key=lambda r: recommend.distance_m(start, (r.lat, r.lng))).id
+    assert pipeline.routable(cands, choices, recommend.Range(None, 10**6, 0.2), [far])
+    assert not pipeline.routable(cands, choices, recommend.Range(None, 0, 0.2), [far])
+    routed = pipeline.route_for(cands, pipeline.rank_scores(cands), choices, (5, 7), recommend.Range(None, 0, 0.2),
+                                must_ids=[far])
+    assert far in routed.order and routed.leg_cap is None and routed.relaxed[0] == "leg_cap"
+
+
+def test_rec_log_keeps_no_must_visit_ids():
+    repo = FixtureRepository(FIXTURE)
+    run(req(must_visit=["pl_fx_01", "pl_fx_12"]), services(repo=repo))
+    rec = repo.rec_logs[-1]
+    assert "must_visit" not in rec["conditions"] and "pl_fx_12" not in json.dumps(rec["meta"])

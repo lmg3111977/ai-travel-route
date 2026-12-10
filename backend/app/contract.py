@@ -11,7 +11,10 @@ from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (
+    BaseModel, ConfigDict, Field, StringConstraints, ValidationInfo, field_validator, model_validator,
+)
+from pydantic_core import PydanticCustomError
 
 JST = timezone(timedelta(hours=9))  # 일본은 서머타임이 없다
 
@@ -35,6 +38,26 @@ def new_rec_id() -> str:
 # 장소 id(migrations/0001_baseline.sql place.id CHECK 'pl\_%'): 적재 스크립트는 pl_<출처>_<sha1 16자>, fixture는 pl_fx_NN
 PlaceId = Annotated[str, StringConstraints(pattern=r"^pl_[A-Za-z0-9_]{1,60}$")]
 EXCLUDE_MAX = 40  # R2: 브라우저가 모아 보내는 "이미 본 장소" 상한
+MUST_VISIT_MAX = 3  # P4: 꼭 갈 곳 상한(요청 id + 입력 문장 이름 합계)
+DAYS_MIN, DAYS_MAX = 2, 7  # P5(D-073 ①): 여러 날 일수 [제안]
+DAY_PLACES_MAX = 7  # 하루 장소 최대(D-071 ⑤ 하루 5~7곳)
+# P5(D-072·D-073): 지원하는 여행 지역 묶음 → 기준 도시(앞이 거점). 근교 데이터를 넣기 전까지 간사이 = 오사카만(D-072 ①).
+# 묶음을 더하면 여기와 repo의 도시 데이터를 함께 넣는다(모르는 묶음은 422)
+REGIONS: dict[str, tuple[str, ...]] = {"kansai": ("osaka",)}
+HINT_ERROR = "hint"  # 422 hint 뒤에 붙일 한국어 안내(main.invalid_request)
+
+
+def region_of(city: str) -> str:
+    """그 도시가 속한 묶음(앞 묶음). 없으면 KeyError."""
+    code = next((code for code, cities in REGIONS.items() if city in cities), None)
+    if code is None:
+        raise KeyError(city)
+    return code
+
+
+def _hint(msg: str) -> PydanticCustomError:
+    """화면에 그대로 붙는 한국어 안내가 있는 검증 오류(main.invalid_request가 '다시 확인할 항목' 뒤에 붙인다)."""
+    return PydanticCustomError(HINT_ERROR, msg)
 
 
 def _dedupe(v: list[str]) -> list[str]:
@@ -59,11 +82,12 @@ def clean_note(v: str | None) -> str | None:
 
 class RouteRequest(BaseModel):
     # 모르는 필드는 버린다(pydantic 기본 ignore). P1c(D-071 ⑩)로 없앤 start_time을 보내던 옛 화면은 이미 사라졌다
-    # (디자인 쪽 배포 e4bb0059 뒤). start_time이 와도 이 기본 동작으로 무시된다
+    # (디자인 쪽 배포 e4bb0059 뒤). start_time이 와도 이 기본 동작으로 무시된다.
+    # P4(D-071 ④): start_point(난바·우메다 선택)를 없앴다 — 출발점은 서버가 문장·조건으로 고른다(RouteEvent.start).
+    # 배포된 옛 화면이 start_point를 계속 보내도 같은 기본 동작으로 무시된다(한 배포 동안)
     city: Literal["osaka"] = "osaka"
     trip_date: date = Field(default_factory=lambda: jst_today() + timedelta(days=1))
-    duration: Literal["half", "full"]
-    start_point: Literal["namba", "umeda"]
+    duration: Literal["half", "full", "multi"]  # P5: multi = 여러 날(days 필수, 날마다 하루 기준)
     budget: Literal["low", "mid", "high"]
     # 메인페이지(D-055): 입력 문장이 있고 동행을 기본값 그대로 두면 화면이 비워 보낸다. 비면 프롬프트 조건에서 뺀다(문장의 선호를 따름)
     companion: Literal["solo", "friends", "couple", "family"] | None = None
@@ -80,6 +104,13 @@ class RouteRequest(BaseModel):
     base_city: Literal["auto", "osaka"] = "auto"
     range: Literal["near", "city", "far"] = "city"  # 한 동네 위주 · 시내 곳곳 · 멀어도 괜찮아요
     less_walking: bool = False
+    # P4(D-065): 꼭 갈 곳(우리 장소 id, 장소 검색 /api/places/search로 고름). 필터·이동 상한·방문 수와 상관없이 루트에 넣는다.
+    # 입력 문장의 꼭 갈 곳 이름과 합쳐 최대 MUST_VISIT_MAX곳(중복은 서버가 합침)
+    must_visit: list[PlaceId] = Field(default_factory=list, max_length=MUST_VISIT_MAX)
+    # P5(D-073): 여러 날 일수(multi에서만, 2~7) · 여행 지역 묶음(빈 목록 = city가 속한 묶음, 2개 이상은 multi에서만).
+    # 출발지·숙소는 따로 받지 않고 입력 문장(note)에서 읽는다(D-079 A안). half·full이면 둘 다 기본값이라 P5 전과 같다
+    days: int | None = Field(default=None, ge=DAYS_MIN, le=DAYS_MAX, validate_default=True)
+    regions: list[str] = Field(default_factory=list, max_length=DAYS_MAX, validate_default=True)
 
     _clean_note = field_validator("note")(clean_note)
 
@@ -92,6 +123,34 @@ class RouteRequest(BaseModel):
         return v
 
     _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
+    _dedupe_must = field_validator("must_visit")(_dedupe)
+
+    @field_validator("days")
+    @classmethod
+    def _days_for_duration(cls, v: int | None, info: ValidationInfo) -> int | None:
+        duration = info.data.get("duration")
+        if duration == "multi" and v is None:
+            raise _hint("여러 날은 일수(2~7일)를 골라 주세요")
+        if duration in ("half", "full") and v is not None:
+            raise _hint("일수는 '여러 날'에서만 고를 수 있어요")
+        return v
+
+    @field_validator("regions")
+    @classmethod
+    def _regions(cls, v: list[str], info: ValidationInfo) -> list[str]:
+        v = _dedupe(v)
+        if any(r not in REGIONS for r in v):
+            raise _hint("아직 고를 수 없는 지역이 있어요")
+        duration, days = info.data.get("duration"), info.data.get("days")
+        if len(v) >= 2 and duration != "multi":
+            raise _hint("지역 여러 개는 '여러 날'에서만 고를 수 있어요")
+        if duration == "multi" and days is not None and days < len(v):
+            raise _hint(f"일수가 고른 지역 수({len(v)}곳)보다 적어요")
+        return v
+
+    def trip_regions(self) -> list[str]:
+        """P5: 실제로 쓸 묶음(고르지 않았으면 city가 속한 묶음)."""
+        return self.regions or [region_of(self.city)]
 
     @field_validator("themes")
     @classmethod
@@ -135,6 +194,11 @@ class StageEvent(BaseModel):
     name: Literal["filtering", "selecting", "checking", "routing", "writing"]
 
 
+# P5 새 선택 필드: 값이 없으면(단일 루트) 본문에서 빠진다 → half·full 응답 JSON이 P5 전과 글자까지 같다
+_P5 = {"default": None, "exclude_if": lambda v: v is None}
+Relaxed = Literal["radius", "leg_cap", "count"]
+
+
 class PlaceEvent(BaseModel):
     type: Literal["place"] = "place"
     id: str
@@ -147,6 +211,7 @@ class PlaceEvent(BaseModel):
     price_band: int | None = None
     closed_unknown: bool = False
     google_place_id: str | None = None
+    day: int | None = Field(**_P5)  # P5: 몇째 날 루트의 장소(1부터)
 
 
 class PlaceRemovedEvent(BaseModel):
@@ -169,10 +234,26 @@ class Leg(BaseModel):
     maps_url: str | None = None
 
 
+class StartPoint(BaseModel):
+    """P4: 서버가 고른 출발점(구간 'start'의 위치). code = 지명 코드(note_parser.AREAS, 예: namba·umeda·shinsaibashi).
+    좌표는 도시 출발 지점(city.start_points)이나 역·공개 지도 기준 대표 좌표(구글 값 아님)."""
+    code: str
+    name_ko: str
+    lat: float
+    lng: float
+
+
 class RouteEvent(BaseModel):
     type: Literal["route"] = "route"
     order: list[str]
     legs: list[Leg]  # P1c(D-071 ⑩): 시각 없는 순서표 — timeline(도착·출발 시각) 삭제
+    start: StartPoint | None = None  # P4: 출발 핀 'S'·출발지 이름용(옛 화면은 무시)
+    # P5 여러 날: 날마다 route 하나(시각 없음, D-073 ②). day = 몇째 날 · region = 그날 묶음 · base_city = 그날 기준 도시 ·
+    # relaxed = 그날 푼 조건(done.relaxed는 모든 날의 합). 단일 루트에서는 모두 빠진다
+    day: int | None = Field(**_P5)
+    region: str | None = Field(**_P5)
+    base_city: str | None = Field(**_P5)
+    relaxed: list[Relaxed] | None = Field(**_P5)
 
 
 class Attribution(BaseModel):
@@ -187,6 +268,14 @@ class IntroEvent(BaseModel):
     text: str
     basis: Literal["wikivoyage", "template"]
     attribution: Attribution | None = None
+    day: int | None = Field(**_P5)  # P5
+
+
+class MustVisitClosed(BaseModel):
+    id: str
+    name_ko: str
+    weekday: int  # ISO 1=월~7=일(여행 날짜의 요일, P5는 그 장소를 넣은 날 = trip_date + day − 1)
+    day: int | None = Field(**_P5)  # P5: 그 장소를 넣은 날
 
 
 class DoneEvent(BaseModel):
@@ -198,7 +287,13 @@ class DoneEvent(BaseModel):
     note_unused: bool = False
     # P2: 후보가 모자라 푼 조건(푼 순서). radius = 반경을 넓힘 · leg_cap = 한 번 이동 상한을 늘림 · count = 장소 수를 줄임.
     # 안내 문구는 화면이 코드로 정한다. 풀지 않았으면 빈 목록
-    relaxed: list[Literal["radius", "leg_cap", "count"]] = []
+    relaxed: list[Relaxed] = []
+    # P4(D-065): 꼭 갈 곳 안내(안내 문구는 화면이 코드로 정한다, 없으면 빈 목록).
+    # must_visit_closed = 여행 날짜 요일에 쉬는 꼭 갈 곳(빼지 않고 루트에 넣은 채 사실만 알림).
+    # must_visit_unmatched = 찾지 못한 꼭 갈 곳(요청 id가 없거나 비활성이면 그 id, 입력 문장의 이름이 우리 장소와 안 맞으면 그 이름)
+    must_visit_closed: list[MustVisitClosed] = []
+    must_visit_unmatched: list[str] = []
+    days: int | None = Field(**_P5)  # P5: 여러 날 결과의 일수(route 이벤트 수). 단일 루트에서는 빠진다
 
 
 class ErrorEvent(BaseModel):
@@ -224,6 +319,8 @@ class ReplaceRequest(BaseModel):
     replace_id: PlaceId
     kept_ids: list[PlaceId] = Field(min_length=1, max_length=7)  # 장소 최대 7곳(정본 3번)
     exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
+    # P5 여러 날: 바꿀 날(1부터, 여러 날 rec이면 필수·단일 rec이면 비움). 서버는 그날 후보 안에서만 고른다(날짜 사이 중복 0)
+    day: int | None = Field(default=None, ge=1, le=DAYS_MAX)
 
     _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
 
@@ -289,6 +386,18 @@ class FeedbackRequest(BaseModel):
             if len(self.note) > REPORT_NOTE_MAX:
                 raise ValueError(f"report note must be at most {REPORT_NOTE_MAX} characters")
         return self
+
+
+PLACE_QUERY_MAX = 50  # P4 장소 검색 글자 수 상한
+
+
+class PlaceSearchItem(BaseModel):
+    """P4 GET /api/places/search 항목(꼭 갈 곳 고르기). 우리 장소만 찾는다(구글 호출 없음)."""
+    id: str
+    name_ko: str
+    name_local: str
+    theme: Theme
+    area: str | None = None
 
 
 class ReplaceResponse(BaseModel):

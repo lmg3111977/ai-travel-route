@@ -123,13 +123,34 @@ describe("unknown server values (server deployed before the front)", () => {
   });
 });
 
+describe("P4 start · 꼭 갈 곳 안내", () => {
+  const sp = { code: "umeda", name_ko: "우메다", lat: 34.7025, lng: 135.4959 };
+  it("초기 상태: start null · 안내 빈 목록", () => {
+    const s = initialRouteState();
+    expect([s.start, s.mustVisitClosed, s.mustVisitUnmatched]).toEqual([null, [], []]);
+  });
+  it("route 이벤트의 start를 저장하고, 없으면 null", () => {
+    expect(run([place("a"), { type: "route", order: ["a"], legs: [], start: sp }]).start).toEqual(sp);
+    expect(run([place("a"), { type: "route", order: ["a"], legs: [] }]).start).toBeNull();
+    expect(run([place("a"), { type: "route", order: ["a"], legs: [], start: null }]).start).toBeNull();
+  });
+  it("done 이벤트의 must_visit_closed·must_visit_unmatched를 저장하고, 없으면 빈 목록", () => {
+    const closed = [{ id: "pl_x", name_ko: "엑스", weekday: 3 }];
+    const s = run([{ type: "done", rec_id: "r", fallback: false, must_visit_closed: closed, must_visit_unmatched: ["없는곳"] }]);
+    expect(s.mustVisitClosed).toEqual(closed);
+    expect(s.mustVisitUnmatched).toEqual(["없는곳"]);
+    const old = run([{ type: "done", rec_id: "r", fallback: false }]);
+    expect([old.mustVisitClosed, old.mustVisitUnmatched]).toEqual([[], []]);
+  });
+});
+
 describe("drawState (map loaded after places arrived)", () => {
   function recorder() {
     const calls: string[] = [];
     const r: MapRenderer = {
       addPlace: (p) => calls.push(`add:${p.id}`),
       removePlace: (id) => calls.push(`remove:${id}`),
-      showRoute: (_paths, order) => calls.push(`route:${order.join(",")}`),
+      showRoute: (_paths, order, start, name) => calls.push(`route:${order.join(",")}${start ? `@${name ?? ""}` : ":nostart"}`),
       clear: () => calls.push("clear"),
       focus: () => calls.push("focus"),
       resetView: () => calls.push("reset"),
@@ -152,6 +173,19 @@ describe("drawState (map loaded after places arrived)", () => {
     const s = run([place("a"), place("b"),
       { type: "route", order: ["b", "a"], legs: [leg("start", "b"), leg("b", "a")] }]);
     drawState(r, s, start);
-    expect(calls).toEqual(["clear", "add:b", "add:a", "route:b,a"]);
+    expect(calls).toEqual(["clear", "add:b", "add:a", "route:b,a@"]);
+  });
+
+  it("출발 이름을 showRoute에 넘기고, start가 null이면 출발 없이 그린다", () => {
+    const leg = (from: string, to: string) => ({
+      from, to, mode: "walk" as const, minutes: 5, meters: 300, polyline: null, estimated: false, maps_url: null,
+    });
+    const s = run([place("a"), place("b"), { type: "route", order: ["a", "b"], legs: [leg("a", "b")] }]);
+    const named = recorder();
+    drawState(named.r, s, start, "난바");
+    expect(named.calls.at(-1)).toBe("route:a,b@난바");
+    const none = recorder();
+    drawState(none.r, s, null);
+    expect(none.calls.at(-1)).toBe("route:a,b:nostart");
   });
 });

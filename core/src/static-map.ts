@@ -45,8 +45,8 @@ const my = (lat: number) => {
 const unMy = (y: number) => (Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) * 360) / Math.PI - 90;
 const round = (n: number) => +n.toFixed(6);
 
-function allPoints(s: RouteState, start: LatLng): LatLng[] {
-  return [start, ...s.places, ...legPaths(s.legs, s.places, start).flatMap((l) => l.path)];
+function allPoints(s: RouteState, start: LatLng | null): LatLng[] {
+  return [...(start ? [start] : []), ...s.places, ...legPaths(s.legs, s.places, start).flatMap((l) => l.path)];
 }
 
 /** 모든 점이 여백 안에 들어가는 가장 큰 정수 줌과 그 가운데(이미지 좌표를 직접 계산하려고 구글 자동 맞춤 대신 씀). */
@@ -67,7 +67,7 @@ function project(p: LatLng, f: Frame, img: { w: number; h: number }) {
  * 결과 화면 기본 지도(D-044 ①): 구글 Maps Static API 바탕 이미지 주소(핀·선 없음, POI 숨김, map_id 없음, 서명 없이 브라우저 키).
  * 핀과 선은 화면이 staticOverlay로 그 위에 그린다(카드를 누르면 선을 연하게 하려고).
  */
-export function staticMapUrl(s: RouteState, start: LatLng, opts: { key: string; box?: MapBox }): string {
+export function staticMapUrl(s: RouteState, start: LatLng | null, opts: { key: string; box?: MapBox }): string {
   const img = staticImageSize(opts.box);
   const f = frameOf(allPoints(s, start), img);
   const q = new URLSearchParams({
@@ -78,15 +78,15 @@ export function staticMapUrl(s: RouteState, start: LatLng, opts: { key: string; 
   return `https://maps.googleapis.com/maps/api/staticmap?${q}`;
 }
 
-/** 바탕 이미지(0~W·0~H 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발, 방문 순서 1~n). */
-export function staticOverlay(s: RouteState, start: LatLng, box?: MapBox): StaticOverlay {
+/** 바탕 이미지(0~W·0~H 좌표) 위에 그릴 선(도보 폴리라인·전철 추정 점선)과 핀(출발, 방문 순서 1~n). start가 null이면 출발 핀 없음. */
+export function staticOverlay(s: RouteState, start: LatLng | null, box?: MapBox): StaticOverlay {
   const img = staticImageSize(box);
   const f = frameOf(allPoints(s, start), img);
   return {
     zoom: f.zoom, width: img.w, height: img.h,
     lines: legPaths(s.legs, s.places, start).map((l) => ({ to: l.to, dashed: l.dashed, points: l.path.map((p) => project(p, f, img)) })),
     pins: [
-      { id: "start", label: START_LABEL, start: true, ...project(start, f, img) },
+      ...(start ? [{ id: "start", label: START_LABEL, start: true, ...project(start, f, img) }] : []),
       ...s.places.map((p, i) => ({ id: p.id, label: String(i + 1), start: false, ...project(p, f, img) })),
     ],
   };

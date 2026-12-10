@@ -61,7 +61,7 @@ def measure(cases, places, city, index, note_vecs, *, seeds, labels, top_k) -> l
     rows = []
     for case in cases:
         req = make_request(case)
-        pool = recommend.filter_places(list(places.values()), req, city)
+        pool = recommend.filter_places(list(places.values()), req, city.start_points[case.get("start_point", "namba")])  # 사례의 출발 지점(P4 전 방식)
         note_vec = note_vecs.get(case["name"])
         if case["name"] in labels:
             related, basis = set(labels[case["name"]]), "labels"

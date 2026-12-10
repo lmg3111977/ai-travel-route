@@ -115,7 +115,7 @@ def test_place_text_and_hash_change_with_input():
 def fixture_pool(r):
     repo = FixtureRepository(FIXTURE)
     city = repo.cities()[0]
-    return repo, recommend.filter_places(repo.places("osaka"), r, city)
+    return repo, recommend.filter_places(repo.places("osaka"), r, city.start_points["namba"])
 
 
 def mix(cands):

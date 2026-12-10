@@ -93,6 +93,23 @@ describe("map renderer showRoute", () => {
     expect(lines.every((l: any) => l.map === null)).toBe(true);
   });
 
+  it("P4 출발 핀: 이름이 있으면 말풍선 '{이름} 출발', 없으면 '출발 지점', start null이면 핀 없음·범위는 장소·구간만", async () => {
+    const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 } });
+    r.addPlace(place("a", 34.67));
+    const start = { lat: 34.66, lng: 135.5 };
+    const path = [{ to: "a", dashed: false, estimated: false, path: [start, { lat: 34.67, lng: 135.5 }] }];
+    const titles = () => made.filter((m) => m.kind === "marker" && (m.opts.content as any)?.textContent === "출발").map((m) => m.opts.title);
+    r.showRoute(path, ["a"], start, "우메다");
+    expect(titles()).toEqual(["우메다 출발"]);
+    r.showRoute(path, ["a"], start);
+    expect(titles().at(-1)).toBe("출발 지점");
+    made.length = 0;
+    fits.length = 0;
+    r.showRoute([{ to: "a", dashed: false, estimated: false, path: [{ lat: 34.67, lng: 135.5 }, { lat: 34.68, lng: 135.5 }] }], ["a"], null);
+    expect(titles()).toEqual([]);
+    expect((fits[0] as { pts: { lat: number }[] }).pts.some((p) => p.lat === 34.66)).toBe(false);
+  });
+
   it("focus: a leg fades the other lines and fits that leg; a place pans there; null restores and goes home", async () => {
     const moved: boolean[] = [];
     const r = await createMapRenderer({} as HTMLElement, { apiKey: "k", mapId: "m", center: { lat: 0, lng: 0 }, onMoved: (m) => moved.push(m) });
