@@ -7,6 +7,7 @@
 가짜 LLM·가짜 구글·fixture. 네트워크·DB 없음."""
 import contextlib
 import hashlib
+import itertools
 import json
 import re
 from dataclasses import replace as dc_replace
@@ -422,6 +423,9 @@ def test_tokyo_replace_of_old_rec_without_start_defaults_to_shinjuku(use):
 COMMON = load("ingest_common")
 NEW_CITIES = {k: c for k, c in COMMON.CITIES.items() if k not in ("osaka", "tokyo")}
 SQL_0009 = (BACKEND / "migrations" / "0009_japan_nationwide_cities.sql").read_text(encoding="utf-8")
+# 0009 뒤 번호 파일이 도시를 더하면(예: 보류한 미야코지마) 함께 읽는다 — 적용된 0009는 고치지 않는다
+SQL_CITY_SEEDS = "\n".join(p.read_text(encoding="utf-8") for p in sorted((BACKEND / "migrations").glob("*.sql"))
+                           if int(p.name[:4]) >= 9)
 
 
 def test_osaka_tokyo_city_values_unchanged_after_moving_to_json():
@@ -440,7 +444,7 @@ def test_osaka_tokyo_city_values_unchanged_after_moving_to_json():
 
 
 def test_nationwide_cities_are_consistent():
-    assert len(NEW_CITIES) == 46  # 묶음 49 − 오사카·도쿄 − 보류 미야코지마(대표 지점 없음)
+    assert len(NEW_CITIES) >= 46  # 묶음 49 − 오사카·도쿄 − 보류 미야코지마(대표 지점 없음)
     start_codes = [s for c in COMMON.CITIES.values() for s in c.start_points]
     assert len(start_codes) == len(set(start_codes))  # 출발 지점 코드는 도시 사이에 겹치지 않는다(hints.start가 코드만 받음)
     area_codes = {a for areas in note_parser.CITY_AREAS.values() for a in areas}
@@ -453,12 +457,17 @@ def test_nationwide_cities_are_consistent():
         assert c.start_points and set(c.start_points).isdisjoint(area_codes), code
         for p in c.start_points.values():
             assert COMMON.in_bbox(p["lat"], p["lng"], b), code
+    # 도시 bbox끼리 겹치지 않는다(경계 포함): 장소·역 id가 도시 공통이고 upsert가 city를 바꾸지 않아 겹친 곳은 먼저 적재한 도시가 가짐
+    for a, z in itertools.combinations(COMMON.CITIES.values(), 2):
+        x, y = a.bbox, z.bbox
+        assert not (x["min_lat"] <= y["max_lat"] and y["min_lat"] <= x["max_lat"]
+                    and x["min_lng"] <= y["max_lng"] and y["min_lng"] <= x["max_lng"]), (a.code, z.code)
 
 
 def test_0009_seed_matches_cities_json_and_is_inactive():
     rows = re.findall(r"\('([a-z]+)', '([^']+)',\s*'(\{.*?\})',\s*'(\{.*?\}\})',\s*"
-                      r"'JP', 'Asia/Tokyo', 'JPY', 'ja', (true|false)\)", SQL_0009, re.S)
-    assert [r[0] for r in rows] == list(NEW_CITIES)
+                      r"'JP', 'Asia/Tokyo', 'JPY', 'ja', (true|false)\)", SQL_CITY_SEEDS, re.S)
+    assert [r[0] for r in rows] == list(NEW_CITIES)  # 0009 뒤 파일에서 값을 UPDATE로 바꾸면 이 비교도 함께 고친다
     for code, name_ko, bbox, starts, active in rows:
         c = NEW_CITIES[code]
         assert (name_ko, json.loads(bbox), json.loads(starts), active) == (c.name_ko, c.bbox, c.start_points, "false")

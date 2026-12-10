@@ -3,9 +3,9 @@
     "적재 스크립트(scripts/ingest_common.CITIES)가 읽는 도시 설정. 키 = 도시 코드(city.code). source는 사람이 보는 메모이고 코드는 읽지 않는다.",
     "osaka·tokyo 값은 migrations/0001·0008 city 행과 같고, 나머지는 migrations/0009 city 행(비활성)과 같아야 한다(tests/test_multicity.py가 검사).",
     "새 도시(D-085, 2026-12-10 확인): start_points = 설계/참고자료/딥리서치/reports/일본 전국 지역 묶음.md 표의 대표역 1곳, 좌표는 Wikidata P625(소수 4자리)이고 OSM 같은 이름 지점과 160m 안에서 맞음을 확인.",
-    "bbox [제안] = 대표역 둘레 정사각형(정령지정도시 ±10km, 그 밖 ±5km)과 그 시·정 행정 경계(OSM, Nominatim) bbox의 겹친 부분을 0.01도 바깥으로 올림. 하코네만 정(町) 전체(관광지가 하코네유모토역 서쪽 5~10km).",
-    "bbox는 사각형이라 대표역 가까운 근교 일부(예: 요코하마 북쪽 끝의 가와사키역 부근, 나하의 슈리·도미구스쿠, 후지카와구치코 동쪽의 후지요시다)가 걸칠 수 있다. 근교(묶음 A·B) 데이터는 D-085 범위 밖.",
-    "wikivoyage_main = en.wikivoyage.org 문서 제목(2026-12-10 MediaWiki API로 존재·도시 문서 확인). kawaguchiko·nago는 시 문서가 없어 위키보이지 공식 넘겨주기 대상인 지역 문서(Fuji Five Lakes·Northern Okinawa)를 쓰고 bbox로 거른다."
+    "bbox [제안] = 대표역 둘레 정사각형(정령지정도시 ±10km, 그 밖 ±5km)과 그 시·정 행정 경계(OSM, Nominatim) bbox의 겹친 부분을 0.01도 바깥으로 올림. 하코네만 정(町) 전체(관광지가 하코네유모토역 서쪽 5~10km). 도시 bbox끼리는 겹치지 않는다(장소·역 id가 도시 공통이라 겹친 곳은 먼저 적재한 도시가 가짐 — 요코하마 북쪽을 도쿄 아래 35.52까지 자름, 시험이 검사).",
+    "bbox는 사각형이라 대표역 가까운 근교 일부(예: 나하의 슈리·도미구스쿠, 후지카와구치코 동쪽의 후지요시다)가 걸칠 수 있다. 근교(묶음 A·B) 데이터는 D-085 범위 밖.",
+    "wikivoyage_main = en.wikivoyage.org 문서 제목(2026-12-10 MediaWiki API로 존재·도시 문서 확인). kawaguchiko·nago는 시 문서가 없어 위키보이지 공식 넘겨주기 대상인 지역 문서(Fuji Five Lakes·Northern Okinawa)를 쓴다. 좌표 있는 목록만 bbox로 걸러지고 좌표 없는 목록은 그대로 들어오므로 적재 전 dry-run으로 확인."
   ],
   "cities": {
     "osaka": {"name_ko": "오사카", "bbox": {"min_lat": 34.55, "max_lat": 34.78, "min_lng": 135.35, "max_lng": 135.62},
@@ -65,10 +65,10 @@
                      "start_points": {"aizuwakamatsu": {"lat": 37.5081, "lng": 139.9302}},
                      "wikivoyage_main": "Aizuwakamatsu", "stations_fixture": "aizuwakamatsu_stations.json", "seed_prefix": "aizuwakamatsu_",
                      "source": "会津若松駅 = Wikidata Q4699462 P625 · bbox rule 5km ∩ OSM relation/4174424 会津若松市 · https://en.wikivoyage.org/wiki/Aizuwakamatsu"},
-    "yokohama": {"name_ko": "요코하마", "bbox": {"min_lat": 35.37, "max_lat": 35.56, "min_lng": 139.51, "max_lng": 139.74},
+    "yokohama": {"name_ko": "요코하마", "bbox": {"min_lat": 35.37, "max_lat": 35.52, "min_lng": 139.51, "max_lng": 139.74},
                 "start_points": {"yokohama": {"lat": 35.4658, "lng": 139.6228}},
                 "wikivoyage_main": "Yokohama", "stations_fixture": "yokohama_stations.json", "seed_prefix": "yokohama_",
-                "source": "横浜駅 = Wikidata Q801658 P625 · bbox rule 10km ∩ OSM relation/2689482 横浜市 · https://en.wikivoyage.org/wiki/Yokohama"},
+                "source": "横浜駅 = Wikidata Q801658 P625 · bbox rule 10km ∩ OSM relation/2689482 横浜市, max_lat 35.52(도쿄 bbox와 겹치지 않게) · https://en.wikivoyage.org/wiki/Yokohama"},
     "hakone": {"name_ko": "하코네", "bbox": {"min_lat": 35.17, "max_lat": 35.29, "min_lng": 138.97, "max_lng": 139.13},
               "start_points": {"hakone_yumoto": {"lat": 35.2335, "lng": 139.1039}},
               "wikivoyage_main": "Hakone", "stations_fixture": "hakone_stations.json", "seed_prefix": "hakone_",

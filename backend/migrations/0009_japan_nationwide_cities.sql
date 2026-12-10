@@ -57,7 +57,7 @@ INSERT INTO city (code, name_ko, bbox, start_points, country_code, timezone, cur
      '{"aizuwakamatsu": {"lat": 37.5081, "lng": 139.9302}}',
      'JP', 'Asia/Tokyo', 'JPY', 'ja', false),
     ('yokohama', '요코하마',
-     '{"min_lat": 35.37, "max_lat": 35.56, "min_lng": 139.51, "max_lng": 139.74}',
+     '{"min_lat": 35.37, "max_lat": 35.52, "min_lng": 139.51, "max_lng": 139.74}',
      '{"yokohama": {"lat": 35.4658, "lng": 139.6228}}',
      'JP', 'Asia/Tokyo', 'JPY', 'ja', false),
     ('hakone', '하코네',

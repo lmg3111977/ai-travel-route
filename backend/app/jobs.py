@@ -4,7 +4,7 @@
 1. DB 깨우기 — 실제 쿼리 한 번(Supabase 무료는 쿼리가 없으면 일시정지).
 2. 30일 삭제 — 내 지도 핀 좌표(retrieved_at + 30일) NULL.
 3. 구글 위치 30일 캐시 — Place Details Essentials(id·location)로 다시 받아 건별로 UPSERT한다. 순서는
-   ① 캐시 행이 없는 활성 장소(geom 없음·google_place_id 있음 = 갤러리 장소, 추천에서 빠져 있는 상태) →
+   ① 캐시 행이 없는 활성 도시의 활성 장소(geom 없음·google_place_id 있음 = 갤러리 장소, 추천에서 빠져 있는 상태) →
    ② 추천에 쓰는 장소의 REFRESH_AFTER_DAYS(20일) 넘은 행을 오래된 것(만료 임박)부터(추천에 안 쓰는 캐시는 재조회하지 않음).
    하루 JOB_REFRESH_LIMIT건(rate_limit `job:refresh`, LA 자정 하루)과
    구글 카운터(`google:place`)에 한 건씩 잡고, 남은 몫이 없거나 전체 시간 예산(JOB_BUDGET_S)을 넘기면 멈춘다.
@@ -57,18 +57,20 @@ DETAILS_URL = "https://places.googleapis.com/v1/places/{pid}"
 MASK_DETAILS = "id,location"  # Place Details Essentials
 
 WAKE_SQL = "SELECT count(*) FROM place WHERE active"
-# 매일 작업용: used = 추천이 이 캐시로 좌표를 얻는 장소(활성·테마 있음·geom 없음)가 있는지
+# 매일 작업용: used = 추천이 이 캐시로 좌표를 얻는 장소(활성 도시·활성·테마 있음·geom 없음)가 있는지.
+# 비활성 도시(0008·0009, D-085) 장소는 추천에 안 쓰여 재조회 몫을 쓰지 않는다(켜면 캐시 없음으로 먼저 받음)
 JOB_CACHE_SQL = """
 SELECT c.google_place_id, c.fetched_at,
-       EXISTS (SELECT 1 FROM place p WHERE p.google_place_id = c.google_place_id
-               AND p.active AND p.theme IS NOT NULL AND p.geom IS NULL) AS used
+       EXISTS (SELECT 1 FROM place p JOIN city ci ON ci.code = p.city WHERE p.google_place_id = c.google_place_id
+               AND ci.active AND p.active AND p.theme IS NOT NULL AND p.geom IS NULL) AS used
 FROM place_geo_cache c ORDER BY c.fetched_at
 """
-# 추천 SQL(repo.PLACES_SQL)이 좌표를 못 얻는 활성 장소: geom 없음 + 캐시 행 없음
+# 추천 SQL(repo.PLACES_SQL)이 좌표를 못 얻는 활성 도시의 활성 장소: geom 없음 + 캐시 행 없음
 MISSING_SQL = """
 SELECT p.google_place_id FROM place p
+JOIN city ci ON ci.code = p.city
 LEFT JOIN place_geo_cache c ON c.google_place_id = p.google_place_id
-WHERE p.active AND p.theme IS NOT NULL AND p.geom IS NULL AND p.google_place_id IS NOT NULL
+WHERE ci.active AND p.active AND p.theme IS NOT NULL AND p.geom IS NULL AND p.google_place_id IS NOT NULL
   AND c.google_place_id IS NULL
 ORDER BY p.id
 """
