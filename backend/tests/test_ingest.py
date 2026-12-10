@@ -338,13 +338,103 @@ def test_overture_release_pinned():
     assert ov.parse_args([]).release == ov.RELEASE == "2026-11-18.0"
 
 
-def test_wv_api_continuation_is_an_error(monkeypatch):
+def _rev(title, text="", ts="t"):
+    return {"title": title, "revisions": [{"timestamp": ts, "slots": {"main": {"content": text}}}]}
+
+
+def test_wv_allpages_continue_collects_every_page(monkeypatch):
+    calls = []
+
+    def fake_api(params):
+        calls.append(params)
+        if params.get("list") == "allpages":
+            if "apcontinue" not in params:
+                return {"continue": {"apcontinue": "Tokyo/M", "continue": "-||"},
+                        "query": {"allpages": [{"title": "Tokyo/Asakusa"}]}}
+            return {"query": {"allpages": [{"title": "Tokyo/Shinjuku"}]}}
+        return {"query": {"pages": [_rev(t) for t in params["titles"].split("|")]}}
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    pages = wv.fetch_pages("tokyo")
+    assert calls[1]["apcontinue"] == "Tokyo/M" and calls[1]["continue"] == "-||"
+    assert calls[1]["apprefix"] == "Tokyo/"  # 원래 파라미터 유지
+    assert [p["title"] for p in pages] == ["Tokyo", "Tokyo/Asakusa", "Tokyo/Shinjuku"]
+
+
+def test_wv_revisions_split_into_batches(monkeypatch):
+    subs = [f"Tokyo/{i}" for i in range(4)]
+    batches = []
+
+    def fake_api(params):
+        if params.get("list") == "allpages":
+            return {"query": {"allpages": [{"title": t} for t in subs]}}
+        titles = params["titles"].split("|")
+        batches.append(titles)
+        return {"query": {"pages": [_rev(t, text=t) for t in reversed(titles)]}}
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    monkeypatch.setattr(wv, "REV_BATCH", 2)
+    pages = wv.fetch_pages("tokyo")
+    assert batches == [["Tokyo", "Tokyo/0"], ["Tokyo/1", "Tokyo/2"], ["Tokyo/3"]]
+    assert [p["title"] for p in pages] == ["Tokyo"] + subs  # 본 문서 먼저, 중복 없음
+    assert all(p["wikitext"] == p["title"] for p in pages)
+
+
+def test_wv_revisions_continue_fills_missing_content(monkeypatch):
+    rv_calls = []
+
+    def fake_api(params):
+        if params.get("list") == "allpages":
+            return {"query": {"allpages": [{"title": "Tokyo/A"}, {"title": "Tokyo/Gone"}]}}
+        rv_calls.append(params)
+        if "rvcontinue" not in params:  # 응답 크기 상한: Tokyo/A 본문은 다음 응답으로
+            return {"continue": {"rvcontinue": "123|456", "continue": "||"},
+                    "query": {"pages": [_rev("Tokyo", "main", "t1"), {"title": "Tokyo/A"},
+                                        {"title": "Tokyo/Gone", "missing": True}]}}
+        return {"query": {"pages": [{"title": "Tokyo"}, _rev("Tokyo/A", "a", "t2"),
+                                    {"title": "Tokyo/Gone", "missing": True}]}}
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    pages = wv.fetch_pages("tokyo")
+    assert len(rv_calls) == 2 and rv_calls[1]["rvcontinue"] == "123|456"
+    assert pages == [{"title": "Tokyo", "timestamp": "t1", "wikitext": "main"},
+                     {"title": "Tokyo/A", "timestamp": "t2", "wikitext": "a"}]
+
+
+def test_wv_page_without_content_after_continue_is_an_error(monkeypatch):
+    def fake_api(params):
+        if params.get("list") == "allpages":
+            return {"query": {"allpages": [{"title": "Tokyo/A"}]}}
+        return {"query": {"pages": [_rev("Tokyo"), {"title": "Tokyo/A"}]}}
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    with pytest.raises(RuntimeError, match="Tokyo/A"):  # 일부만 받은 채 적재하지 않는다
+        wv.fetch_pages("tokyo")
+
+
+def test_wv_endless_continue_stops_with_error(monkeypatch):
+    calls = []
+
+    def fake_api(params):
+        calls.append(params)
+        return {"continue": {"apcontinue": f"x{len(calls)}", "continue": "-||"}, "query": {"allpages": []}}
+
+    monkeypatch.setattr(wv, "_api", fake_api)
+    with pytest.raises(RuntimeError, match="continue"):
+        wv.fetch_pages()
+    assert len(calls) == wv.MAX_CONTINUE + 1
+
+
+def test_wv_api_raises_on_error_and_returns_continue(monkeypatch):
     import io
     import json
     body = json.dumps({"continue": {"apcontinue": "x"}, "query": {"allpages": []}}).encode()
     monkeypatch.setattr(wv.urllib.request, "urlopen", lambda req, timeout: io.BytesIO(body))
-    with pytest.raises(RuntimeError, match="continue"):
-        wv.fetch_pages()
+    assert wv._api({"action": "query"})["continue"] == {"apcontinue": "x"}
+    err = json.dumps({"error": {"code": "maxlag"}}).encode()
+    monkeypatch.setattr(wv.urllib.request, "urlopen", lambda req, timeout: io.BytesIO(err))
+    with pytest.raises(RuntimeError, match="maxlag"):
+        wv._api({"action": "query"})
 
 
 def test_dry_run_flag_parses():
