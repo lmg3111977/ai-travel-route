@@ -15,6 +15,19 @@ export interface PlacePicker {
   clearPin(): void;
   /** 지도 가운데를 옮긴다(도시를 바꿨을 때). */
   recenter(c: LatLng, zoom?: number): void;
+  /** 자동완성 세션을 끝낸다(창을 닫을 때·지도 아이콘으로 고른 뒤). 다음 검색은 새 토큰. */
+  endSession(): void;
+  /** 인증 실패 처리기를 해제한다(창이 없어질 때). */
+  destroy(): void;
+}
+
+/** 장소 요청이 쿼터 초과로 실패했는지(키·허용 주소 문제처럼 다시 해도 같으므로 창이 "쓸 수 없음"으로 바뀐다). */
+export function isQuotaError(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const x = e as { status?: unknown; code?: unknown; message?: unknown };
+  if (x.status === 429 || x.code === 429) return true;
+  const t = `${String(x.status ?? "")} ${String(x.code ?? "")} ${String(x.message ?? "")}`;
+  return /RESOURCE_EXHAUSTED|OVER_QUERY_LIMIT|quota/i.test(t);
 }
 
 const BIAS_RADIUS_M = 30000;
@@ -30,7 +43,7 @@ export async function createPlacePicker(
     onPlaceClick?: (load: () => Promise<PickedPlace>) => void;
   },
 ): Promise<PlacePicker> {
-  if (opts.onAuthFailure) onGoogleAuthFailure(opts.onAuthFailure);
+  const offAuth = opts.onAuthFailure ? onGoogleAuthFailure(opts.onAuthFailure) : undefined;
   configureGoogleMaps(opts.apiKey);
   const [{ Map: GoogleMap }, { AdvancedMarkerElement }, { Place, AutocompleteSuggestion, AutocompleteSessionToken }] = await Promise.all([
     importLibrary("maps"), importLibrary("marker"), importLibrary("places"),
@@ -54,6 +67,7 @@ export async function createPlacePicker(
     opts.onPlaceClick?.(async () => {
       const place = new Place({ id: placeId, requestedLanguage: "ko" });
       await place.fetchFields({ fields });
+      token = undefined; // 고르면 자동완성 세션이 끝난다
       return read(place);
     });
   });
@@ -90,6 +104,8 @@ export async function createPlacePicker(
       if (pin) pin.map = null;
       pin = undefined;
     },
+    endSession() { token = undefined; },
+    destroy() { offAuth?.(); },
     recenter(c, zoom) {
       center = c;
       map.setCenter(c);

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import {
-  cleanCustomName, createPlacePicker, customKey, isCustomPick, isDuplicateCustom, japaneseLang,
+  cleanCustomName, createPlacePicker, customKey, isCustomPick, isDuplicateCustom, isQuotaError, japaneseLang,
   type CustomPick, type LatLng, type MustPick, type PickedPlace, type PlacePicker, type PlaceSuggestion,
 } from "@ai-travel/core";
 
@@ -33,6 +33,7 @@ type Sel = { kind: "none" | "loading" | "fail" | "unusable" } | { kind: "ok" | "
 const shown = ref(false);
 const dlg = ref<HTMLDialogElement>();
 const title = ref<HTMLElement>();
+const stateEl = ref<HTMLElement>();
 const mapEl = ref<HTMLElement>();
 const input = ref<HTMLInputElement>();
 const phase = ref<Phase>("loading");
@@ -64,16 +65,25 @@ const canRetry = computed(() => phase.value === "failed" || phase.value === "off
 const ready = computed(() => phase.value === "ready");
 
 function say(m: string) { announce.value = m; }
+/** 불러오기 실패·쓸 수 없음일 때 초점을 상태 문구로(스크린 리더가 읽고, 눌러서 사라진 버튼 때문에 body로 빠지지 않게). */
+async function focusState() { await nextTick(); stateEl.value?.focus(); }
+/** 장소 요청이 쿼터 초과면 다시 해도 같으므로 ⑫ 상태로(인증 실패와 같은 취급). */
+function deadIfQuota(e: unknown): boolean {
+  if (!isQuotaError(e)) return false;
+  dead = true; phase.value = "unavailable"; say(T.unavailable); void focusState();
+  return true;
+}
+function retry() { stateEl.value?.focus(); void ensure(); }
 
 async function ensure() {
-  if (dead) { phase.value = "unavailable"; return; }
+  if (dead) { phase.value = "unavailable"; void focusState(); return; }
   if (picker) {
     phase.value = "ready";
     if (usedCenter !== centerKey()) { picker.recenter(props.center, CITY_ZOOM); usedCenter = centerKey(); } // 그사이 도시를 바꿨으면 새 중심으로
     return;
   }
-  if (!keyOk()) { phase.value = "unavailable"; say(T.unavailable); return; }
-  if (!navigator.onLine) { phase.value = "offline"; say(T.offline); return; }
+  if (!keyOk()) { phase.value = "unavailable"; say(T.unavailable); void focusState(); return; }
+  if (!navigator.onLine) { phase.value = "offline"; say(T.offline); void focusState(); return; }
   if (loadingNow) return;
   loadingNow = true;
   phase.value = "loading";
@@ -83,7 +93,7 @@ async function ensure() {
     const make = props.factory ?? createPlacePicker;
     const p = await make(mapEl.value!, {
       apiKey: env.VITE_GOOGLE_MAPS_BROWSER_KEY, mapId: env.VITE_GOOGLE_PICKER_MAP_ID, center: props.center, zoom: CITY_ZOOM,
-      onAuthFailure: () => { dead = true; picker = undefined; phase.value = "unavailable"; say(T.unavailable); },
+      onAuthFailure: () => { dead = true; picker = undefined; phase.value = "unavailable"; say(T.unavailable); void focusState(); },
       onPlaceClick: (load) => { void takePlace(load); },
     });
     usedCenter = centerKey();
@@ -93,7 +103,7 @@ async function ensure() {
     say("");
   } catch (e) {
     console.error("지도에서 고르기 창 불러오기 실패", e);
-    if (!dead) { phase.value = navigator.onLine ? "failed" : "offline"; say(T[phase.value]); }
+    if (!dead) { phase.value = navigator.onLine ? "failed" : "offline"; say(T[phase.value]); void focusState(); }
   } finally {
     loadingNow = false;
     clearTimeout(slowTimer);
@@ -133,6 +143,7 @@ function onClose() {
   active.value = -1;
   searchMsg.value = "";
   picker?.clearPin();
+  picker?.endSession();
   opener?.focus?.();
 }
 /** Esc 두 단계: 제안 목록이 열려 있으면 목록만 닫는다(입력 글자는 그대로). */
@@ -175,6 +186,7 @@ async function search(q: string) {
     console.error("지도 장소 검색 실패", e);
     results.value = [];
     closeList();
+    if (deadIfQuota(e)) return;
     searchMsg.value = T.searchFail;
     say(T.searchFail);
   }
@@ -220,8 +232,9 @@ async function takePlace(load: () => Promise<PickedPlace>) {
   } catch (e) {
     if (my !== selSeq) return;
     console.error("장소 정보 불러오기 실패", e);
-    sel.value = { kind: "fail" };
     picker?.clearPin();
+    if (deadIfQuota(e)) return;
+    sel.value = { kind: "fail" };
     say(T.infoFail);
   }
 }
@@ -238,7 +251,7 @@ function choose() {
   close();
 }
 
-onBeforeUnmount(() => { clearTimeout(slowTimer); cancelSearch(); });
+onBeforeUnmount(() => { clearTimeout(slowTimer); cancelSearch(); picker?.destroy(); });
 defineExpose({ open });
 </script>
 
@@ -264,9 +277,9 @@ defineExpose({ open });
     </div>
     <div class="pick-map-wrap">
       <div ref="mapEl" class="pick-map" role="region" aria-label="장소 고르기 지도" data-testid="pick-map" />
-      <div v-if="!ready" class="pick-state" data-testid="pick-state">
+      <div v-if="!ready" ref="stateEl" class="pick-state" tabindex="-1" data-testid="pick-state">
         <p>{{ stateText }}</p>
-        <button v-if="canRetry" type="button" class="pick-btn" data-testid="pick-retry" @click="ensure">다시 시도</button>
+        <button v-if="canRetry" type="button" class="pick-btn" data-testid="pick-retry" @click="retry">다시 시도</button>
       </div>
     </div>
     <div class="pick-bar" data-testid="pick-bar">
@@ -320,6 +333,7 @@ defineExpose({ open });
 .pick-state { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-md);
   padding: var(--space-lg); text-align: center; background: var(--color-map-bg); color: var(--color-ink); font-size: var(--font-size-base); }
 .pick-state p { margin: 0; max-width: 32em; }
+.pick-state:focus { outline: none; }
 /* 아래 바는 지도 밖(로고를 가리지 않음) */
 .pick-bar { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); box-sizing: border-box;
   padding: var(--space-md) var(--space-lg) calc(var(--space-md) + env(safe-area-inset-bottom)); }

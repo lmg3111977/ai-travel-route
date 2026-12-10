@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubEnv("VITE_GOOGLE_PICKER_MAP_ID", "m");
   searchImpl = async () => [sug()];
   pickImpl = async () => DT;
-  picker = { search: (q) => searchImpl(q), show: vi.fn(), clearPin: vi.fn(), recenter: vi.fn() };
+  picker = { search: (q) => searchImpl(q), show: vi.fn(), clearPin: vi.fn(), recenter: vi.fn(), endSession: vi.fn(), destroy: vi.fn() };
   createImpl = async () => picker;
   factory = vi.fn(async (_el: HTMLElement, o: { onPlaceClick?: PlacePicker["search"] extends never ? never : (l: () => Promise<PickedPlace>) => void; onAuthFailure?: () => void }) => {
     picker.clicked = o.onPlaceClick;
@@ -214,6 +214,45 @@ it("창 이름은 제목에 잇고, 닫기·선택·검색칸은 44px 규칙의 
   expect(wrapper!.find('[data-testid="pick-map"]').attributes("aria-label")).toBe("장소 고르기 지도");
   expect(wrapper!.find('[data-testid="pick-input"]').attributes("aria-label")).toBe("지도 장소 검색");
   expect(wrapper!.find('[data-testid="pick-input"]').attributes("placeholder")).toBe("지도에서 장소 찾기");
+  expect(wrapper!.find('[data-testid="pick-close"]').classes()).toContain("pick-btn");
+  expect(wrapper!.find('[data-testid="pick-select"]').classes()).toContain("pick-ok");
+  expect(wrapper!.find('[data-testid="pick-input"]').classes()).toContain("pick-input");
+});
+
+it("창을 닫으면 자동완성 세션을 끝내고, 창이 없어지면 처리기를 해제한다", async () => {
+  await openIt();
+  wrapper!.find("dialog").element.dispatchEvent(new Event("close"));
+  expect(picker.endSession).toHaveBeenCalled();
+  wrapper!.unmount(); wrapper = undefined;
+  expect(picker.destroy).toHaveBeenCalled();
+});
+
+it("장소 쿼터 초과로 검색이 실패하면 ⑫ 지도 쓸 수 없음 상태로 바뀐다(다시 시도 없음)", async () => {
+  searchImpl = async () => { throw new Error("RESOURCE_EXHAUSTED: Quota exceeded"); };
+  await openIt();
+  await type("도톤");
+  expect(text("pick-state")).toBe("지금은 지도에서 고를 수 없어요. 장소 이름으로 찾아 주세요.");
+  expect(wrapper!.find('[data-testid="pick-retry"]').exists()).toBe(false);
+});
+
+it("장소 쿼터 초과로 장소 정보 불러오기가 실패해도 ⑫ 상태로 바뀐다", async () => {
+  await openIt();
+  picker.clicked!(async () => { throw Object.assign(new Error("x"), { status: 429 }); });
+  await flushPromises();
+  expect(text("pick-state")).toBe("지금은 지도에서 고를 수 없어요. 장소 이름으로 찾아 주세요.");
+});
+
+it("⑩ 불러오기 실패하면 초점이 상태 문구로 가고, [다시 시도]를 눌러도 body로 빠지지 않는다", async () => {
+  createImpl = async () => { throw new Error("net"); };
+  await openIt();
+  const state = wrapper!.find('[data-testid="pick-state"]').element;
+  expect(state.getAttribute("tabindex")).toBe("-1");
+  expect(document.activeElement).toBe(state);
+  createImpl = () => new Promise(() => {}); // 다시 불러오는 중
+  await wrapper!.find('[data-testid="pick-retry"]').trigger("click");
+  await flushPromises();
+  expect(document.activeElement).not.toBe(document.body);
+  expect(wrapper!.find("dialog").element.contains(document.activeElement)).toBe(true);
 });
 
 it("키보드만으로: ↓로 제안을 고르고 Enter로 확정하면 선택된다(검색칸이 지도 누르기의 대체)", async () => {

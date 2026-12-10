@@ -13,7 +13,7 @@ vi.mock("@ai-travel/core", async (orig) => ({
     fake.created++;
     return {
       search: async () => [{ main: "카페 쿠로", secondary: "오사카", pick: async () => fake.picked as PickedPlace }],
-      show() {}, clearPin() {}, recenter() {},
+      show() {}, clearPin() {}, recenter() {}, endSession() {}, destroy() {},
     };
   }),
 }));

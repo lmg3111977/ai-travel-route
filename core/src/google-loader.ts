@@ -2,9 +2,10 @@ import { setOptions } from "@googlemaps/js-api-loader";
 
 const authHandlers = new Set<() => void>();
 /** 구글은 키·허용 주소 문제를 전역 gm_authFailure 하나로만 알린다. 결과 지도와 지도 고르기 창이 서로 덮어쓰지 않게 처리기를 모아 한꺼번에 부른다. */
-export function onGoogleAuthFailure(fn: () => void): void {
+export function onGoogleAuthFailure(fn: () => void): () => void {
   authHandlers.add(fn);
   (window as unknown as { gm_authFailure: () => void }).gm_authFailure = () => authHandlers.forEach((h) => h());
+  return () => { authHandlers.delete(fn); };
 }
 
 let configured = false;
