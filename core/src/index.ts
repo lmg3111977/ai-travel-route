@@ -20,3 +20,4 @@ export * from "./reveal";
 export * from "./relaxed-notice";
 export * from "./must-visit-notice";
 export * from "./custom-place";
+export * from "./place-picker";

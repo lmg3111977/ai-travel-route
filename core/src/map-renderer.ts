@@ -1,4 +1,5 @@
-import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
+import { importLibrary } from "@googlemaps/js-api-loader";
+import { configureGoogleMaps } from "./google-loader";
 import type { LatLng, Place } from "./contract";
 import type { LegPath } from "./timeline";
 import { color, font } from "./design-tokens";
@@ -64,7 +65,7 @@ export async function createMapRenderer(
   },
 ): Promise<MapRenderer> {
   if (opts.onAuthFailure) (window as unknown as { gm_authFailure: () => void }).gm_authFailure = opts.onAuthFailure;
-  setOptions({ key: opts.apiKey, v: "weekly", language: "ko", region: "JP" });
+  configureGoogleMaps(opts.apiKey);
   const [{ Map: GoogleMap, Polyline }, { AdvancedMarkerElement }, { LatLngBounds }] = await Promise.all([
     importLibrary("maps"),
     importLibrary("marker"),
