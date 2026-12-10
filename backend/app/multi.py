@@ -126,8 +126,8 @@ def batches(days: Sequence[Day], limit: int = len(llm.MULTI_ALIASES)) -> list[li
 
 
 def start_codes(city: CityInfo) -> list[str]:
-    """그 도시에서 출발점이 될 수 있는 지명 코드(도시 출발 지점 + 그 도시 지명 사전 대표 좌표, 사전 없는 도시는 출발 지점만)."""
-    codes = list(city.start_points)
+    """그 도시에서 출발점이 될 수 있는 지명 코드(도시 출발 지점(recommend.start_codes 결정적 순서) + 그 도시 지명 사전 대표 좌표, 사전 없는 도시는 출발 지점만)."""
+    codes = recommend.start_codes(city)
     codes += [c for c in note_parser.area_coords_for(city.code) if c not in codes]
     return codes
 
