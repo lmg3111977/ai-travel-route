@@ -19,3 +19,4 @@ export * from "./coverage-regions";
 export * from "./reveal";
 export * from "./relaxed-notice";
 export * from "./must-visit-notice";
+export * from "./custom-place";

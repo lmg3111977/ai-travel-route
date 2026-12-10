@@ -71,7 +71,10 @@ export function legPaths(legs: Leg[], places: Place[], start: LatLng | null): Le
 /** "구글 지도에서 열기" 주소(place_id는 영구 저장 허용 값). */
 export function placeMapsUrl(p: Place): string {
   const base = "https://www.google.com/maps/search/?api=1&query=";
+  const coords = `${p.lat},${p.lng}`;
+  // pl_custom_*(D-081)는 name_local이 빈 문자열이라 name_ko를 쓰고, 이름이 둘 다 없으면 좌표(빈 query 금지)
+  const name = p.name_local.trim() || p.name_ko.trim() || coords;
   return p.google_place_id
-    ? `${base}${encodeURIComponent(p.name_local)}&query_place_id=${encodeURIComponent(p.google_place_id)}`
-    : `${base}${encodeURIComponent(`${p.lat},${p.lng}`)}`;
+    ? `${base}${encodeURIComponent(name)}&query_place_id=${encodeURIComponent(p.google_place_id)}`
+    : `${base}${encodeURIComponent(coords)}`;
 }

@@ -36,6 +36,20 @@ export interface RouteRequest {
   // P5(D-073): 일수는 duration "multi"일 때만(2~7). half·full이면 키 자체를 보내지 않는다(서버가 422). regions는 지금 지원 묶음이 하나뿐이라 보내지 않는다
   days?: number;
   regions?: string[];
+  // D-081(2-JS안): 앱 지도에서 고른 우리 DB 밖 꼭 갈 곳. must_visit과 합쳐 최대 3곳. 고른 곳이 있을 때만 키를 넣는다
+  custom_must_visit?: CustomMustVisit[];
+}
+
+/** D-081: 지도에서 고른 곳(이름은 구글 이름 그대로, 그 요청과 화면 메모리에만 — D-083). google_place_id는 영구 보관 허용 값. */
+export interface CustomMustVisit {
+  name: string;
+  lat: number;
+  lng: number;
+  google_place_id?: string;
+}
+/** D-081 바꾸기: 루트에 남은 pl_custom_*(추천 응답 id)의 이름·좌표를 화면이 다시 보낸다. */
+export interface CustomPlaceRef extends CustomMustVisit {
+  id: string;
 }
 
 export interface LatLng {
@@ -150,6 +164,7 @@ export interface ReplaceRequest {
   kept_ids: string[];
   exclude_ids: string[];
   day?: number; // P5: 바꿀 날(1~7). 여러 날 rec이면 필수, 단일 rec이면 보내지 않는다. kept_ids는 그날 장소만
+  custom_places?: CustomPlaceRef[]; // D-081: kept_ids에 pl_custom_*가 있으면 빠짐없이(없으면 서버 422). 없으면 키를 보내지 않는다
 }
 
 /** L7 신고 사유: 문 닫음·없어짐 / 위치가 다름 / 소개가 틀림 / 그 밖. */

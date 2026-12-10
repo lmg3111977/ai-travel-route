@@ -37,9 +37,9 @@ describe("mustVisitUnmatchedNotice (찾지 못함 띠)", () => {
   it("1곳", () => {
     const n = mustVisitUnmatchedNotice(["없는곳"])!;
     expect(n.title).toBe("꼭 갈 곳을 찾지 못했어요");
-    expect(n.items).toEqual(["'없는곳' — 등록된 장소에서 찾지 못했어요"]);
+    expect(n.items).toEqual([{ text: "'없는곳' — 등록된 장소에서 찾지 못했어요", custom: false }]);
     expect(n.more).toBe(0);
-    expect(n.detail).toBe("'꼭 갈 곳' 줄에서 장소 이름으로 찾아 고를 수 있어요.");
+    expect(n.details).toEqual(["'꼭 갈 곳' 줄에서 장소 이름으로 찾아 고를 수 있어요."]);
   });
   it("2~3곳: 모두 줄로, more 0", () => {
     const n = mustVisitUnmatchedNotice(["a", "b", "c"])!;
@@ -50,7 +50,7 @@ describe("mustVisitUnmatchedNotice (찾지 못함 띠)", () => {
   it("4곳 이상: 줄은 3개, 나머지는 more(화면이 '외 M곳')", () => {
     const n = mustVisitUnmatchedNotice(["a", "b", "c", "d", "e"])!;
     expect(n.title).toBe("꼭 갈 곳 5곳을 찾지 못했어요");
-    expect(n.items).toEqual(["'a' — 등록된 장소에서 찾지 못했어요", "'b' — 등록된 장소에서 찾지 못했어요", "'c' — 등록된 장소에서 찾지 못했어요"]);
+    expect(n.items.map((i) => i.text)).toEqual(["'a' — 등록된 장소에서 찾지 못했어요", "'b' — 등록된 장소에서 찾지 못했어요", "'c' — 등록된 장소에서 찾지 못했어요"]);
     expect(n.more).toBe(2);
   });
 });
