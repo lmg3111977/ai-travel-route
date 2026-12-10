@@ -1,7 +1,8 @@
 import { importLibrary, setOptions } from "@googlemaps/js-api-loader";
 import type { LatLng, Place } from "./contract";
 import type { LegPath } from "./timeline";
-import { color, font } from "./design-tokens";
+import { color, font, motion } from "./design-tokens";
+import { easeOf, fitCamera, lerpCamera, type Camera } from "./map-zoom";
 import { START_COLOR, START_LABEL, TRANSIT_COLOR, WALK_COLOR, type MapFocus } from "./static-map";
 
 /** [전체] 지도(P5)에서 한 날을 그리는 데 필요한 값: 방문 순서의 장소·구간 선·출발점, 날짜 색. */
@@ -75,22 +76,59 @@ export async function createMapRenderer(
   let markers = new Map<string, { marker: google.maps.marker.AdvancedMarkerElement; pin: HTMLElement; name: string }>();
   let lines: { to: string; dashed: boolean; path: google.maps.LatLngLiteral[]; line: google.maps.Polyline; tone?: string }[] = [];
   let home: google.maps.LatLngBounds | undefined; // 루트 전체 보기 범위
+  let homePts: google.maps.LatLngLiteral[] = []; // 같은 범위의 점들(틀 크기가 바뀌어도 전체 보기 시점을 다시 계산하려고)
   let homeCam: { zoom: number; lat: number; lng: number } | undefined;
   let capture = false; // 다음 멈춤의 시점을 전체 보기로 기억
   let queued: MapFocus | undefined; // 전체 보기를 기억하기 전에 온 강조(상세 지도를 열 때)는 기억한 뒤 적용
 
-  function goHome() {
+  function goHome(animate = false) {
     if (!home) return;
+    if (animate && !capture) { // 지금 틀 크기로 전체 보기 시점을 다시 계산해 곧장(옛 homeCam은 창 크기·방향이 바뀌면 틀림). 새 전체 보기가 확정되는 중이면 아님
+      const to = fitCamera(homePts, el.clientWidth, el.clientHeight, 48, maxZoom());
+      if (to && fly(to, () => { homeCam = to; capture = true; })) return; // 도착 뒤 멈춤(idle)에서 실제 시점을 다시 기억
+    }
+    stopFly(); // 새 루트·날짜를 맞출 때 옛 움직임이 덮어쓰지 않게
     capture = true;
     map.fitBounds(home, 48);
   }
-  map.addListener("dragstart", () => { capture = false; }); // fitBounds가 안 움직여 idle이 없었으면, 손으로 옮긴 곳을 전체 보기로 잘못 기억하지 않게
+  // 카드 이동 애니메이션(M4): 구글 지도 JS는 줌을 움직여 주지 않아(panTo 뒤 setZoom은 바로 뛴다) 시점을 프레임마다 직접 옮긴다.
+  let raf: number | undefined;
+  let flying = false;
+  function stopFly() { if (raf !== undefined) globalThis.cancelAnimationFrame?.(raf); raf = undefined; flying = false; }
+  const ease = easeOf(motion.easing);
+  const maxZoom = () => (map.get?.("maxZoom") as number | undefined) ?? 22;
+  /** 지금 시점에서 to까지 motion.focus 동안 motion.easing으로 옮긴다(done: 도착 때 한 번). 못 하면(reduced-motion·API 없음) false → 호출자가 바로 옮긴다. */
+  function fly(to: Camera | null, done?: () => void): boolean {
+    stopFly();
+    const c = map.getCenter(), z = map.getZoom();
+    const dur = parseFloat(motion.focus);
+    if (!to || !c || z === undefined || !(dur > 0) || typeof map.moveCamera !== "function" || typeof globalThis.requestAnimationFrame !== "function"
+      || (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)) return false;
+    const from: Camera = { lat: c.lat(), lng: c.lng(), zoom: z };
+    let t0: number | undefined;
+    flying = true;
+    const step = (now: number) => {
+      t0 ??= now;
+      const t = Math.min(1, (now - t0) / dur), k = t < 1 ? ease(t) : 1;
+      const cam = lerpCamera(from, to, k);
+      map.moveCamera({ center: { lat: cam.lat, lng: cam.lng }, zoom: cam.zoom });
+      if (t < 1) raf = globalThis.requestAnimationFrame(step); else { stopFly(); done?.(); }
+    };
+    raf = globalThis.requestAnimationFrame(step);
+    return true;
+  }
+  const lat = (p: google.maps.LatLng | google.maps.LatLngLiteral) => (typeof p.lat === "function" ? p.lat() : p.lat);
+  const lng = (p: google.maps.LatLng | google.maps.LatLngLiteral) => (typeof p.lng === "function" ? p.lng() : p.lng);
+  // 손·키보드(방향키·+/−)로 만지면 움직임을 멈추고, 그 뒤 멈춤을 전체 보기로 잘못 기억하지 않게 한다
+  for (const e of ["wheel", "pointerdown", "dblclick", "touchstart", "keydown"]) el.addEventListener?.(e, () => { stopFly(); capture = false; }, { passive: true });
+  map.addListener("dragstart", () => { stopFly(); capture = false; }); // fitBounds가 안 움직여 idle이 없었으면, 손으로 옮긴 곳을 전체 보기로 잘못 기억하지 않게
   map.addListener("idle", () => {
+    if (flying) return; // 움직이는 중의 멈춤은 무시, 끝난 뒤 멈춤에서 처리
     const c = map.getCenter(), zoom = map.getZoom();
     if (!c || zoom === undefined) return;
     if (capture) { homeCam = { zoom, lat: c.lat(), lng: c.lng() }; capture = false; }
     if (queued) { const f = queued; queued = undefined; applyFocus(f); return; }
-    opts.onMoved?.(!!homeCam && (zoom !== homeCam.zoom
+    opts.onMoved?.(!!homeCam && (Math.abs(zoom - homeCam.zoom) > 1e-6
       || Math.abs(c.lat() - homeCam.lat) > 1e-7 || Math.abs(c.lng() - homeCam.lng) > 1e-7));
   });
   let routeMarkers: google.maps.marker.AdvancedMarkerElement[] = []; // 출발 핀·"추정" 표시
@@ -113,11 +151,11 @@ export async function createMapRenderer(
     if (leg) {
       const b = new LatLngBounds();
       leg.path.forEach((pt) => b.extend(pt));
-      map.fitBounds(b, 80);
+      if (!fly(fitCamera(leg.path, el.clientWidth, el.clientHeight, 80, maxZoom()))) map.fitBounds(b, 80);
     } else if (f?.kind === "place") {
       const pos = markers.get(f.id)?.marker.position;
-      if (pos) { map.panTo(pos); map.setZoom(Math.max(map.getZoom() ?? 0, 16)); }
-    } else goHome();
+      if (pos && !fly({ lat: lat(pos), lng: lng(pos), zoom: Math.max(map.getZoom() ?? 0, 16) })) { map.panTo(pos); map.setZoom(Math.max(map.getZoom() ?? 0, 16)); }
+    } else goHome(true);
   }
 
   return {
@@ -141,15 +179,16 @@ export async function createMapRenderer(
         const m = markers.get(id);
         if (m) { m.pin.textContent = String(i + 1); m.marker.title = `${i + 1}번 ${m.name}`; }
       });
-      const bounds = new LatLngBounds();
+      const bounds = new LatLngBounds(), pts: google.maps.LatLngLiteral[] = [];
+      const ext = (pt: google.maps.LatLngLiteral) => { bounds.extend(pt); pts.push(pt); };
       if (start) {
-        bounds.extend(start);
+        ext(start);
         routeMarkers.push(new AdvancedMarkerElement({
           map, position: start, title: startName ? `${startName} 출발` : "출발 지점", content: pinEl(START_LABEL, true),
         }));
       }
       for (const p of paths) {
-        p.path.forEach((pt) => bounds.extend(pt));
+        p.path.forEach((pt) => ext(pt));
         lines.push({ to: p.to, dashed: p.dashed, path: p.path, line: p.dashed
           ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1) })
           : new Polyline({ map, path: p.path, strokeColor: WALK_COLOR, strokeOpacity: 0.85, strokeWeight: LINE }) });
@@ -161,24 +200,25 @@ export async function createMapRenderer(
           }));
         }
       }
-      markers.forEach(({ marker }) => marker.position && bounds.extend(marker.position));
-      home = bounds;
+      markers.forEach(({ marker }) => marker.position && ext({ lat: lat(marker.position), lng: lng(marker.position) }));
+      home = bounds; homePts = pts;
       goHome();
     },
     showAll(days) {
       clearRoute();
       markers.forEach(({ marker }) => (marker.map = null));
       markers = new Map();
-      const bounds = new LatLngBounds();
+      const bounds = new LatLngBounds(), pts: google.maps.LatLngLiteral[] = [];
+      const ext = (pt: google.maps.LatLngLiteral) => { bounds.extend(pt); pts.push(pt); };
       for (const d of days) {
         if (d.start) {
-          bounds.extend(d.start);
+          ext(d.start);
           routeMarkers.push(new AdvancedMarkerElement({
             map, position: d.start, title: d.startName ? `${d.day}일차 ${d.startName} 출발` : `${d.day}일차 출발 지점`, content: pinEl(START_LABEL, true),
           }));
         }
         for (const p of d.paths) {
-          p.path.forEach((pt) => bounds.extend(pt));
+          p.path.forEach((pt) => ext(pt));
           lines.push({ to: p.to, dashed: p.dashed, path: p.path, tone: d.color, line: p.dashed
             ? new Polyline({ map, path: p.path, strokeOpacity: 0, icons: dashIcon(1, d.color) })
             : new Polyline({ map, path: p.path, strokeColor: d.color, strokeOpacity: 0.85, strokeWeight: LINE }) });
@@ -191,22 +231,24 @@ export async function createMapRenderer(
           });
           if (opts.onPick) marker.addEventListener("gmp-click", () => opts.onPick!(p.id, d.day));
           markers.set(p.id, { pin, name: p.name_ko, marker });
-          bounds.extend({ lat: p.lat, lng: p.lng });
+          ext({ lat: p.lat, lng: p.lng });
         });
       }
-      home = bounds;
+      home = bounds; homePts = pts;
       goHome();
     },
     focus(f) {
       queued = capture && f ? f : undefined;
       if (!queued) applyFocus(f);
     },
-    resetView: goHome,
+    resetView: () => goHome(true),
     clear() {
+      stopFly();
       markers.forEach(({ marker }) => (marker.map = null));
       markers = new Map();
       clearRoute();
       home = undefined;
+      homePts = [];
       homeCam = undefined;
       queued = undefined;
       added = 0;
