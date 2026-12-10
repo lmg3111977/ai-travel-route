@@ -80,6 +80,52 @@ def clean_note(v: str | None) -> str | None:
     return v or None
 
 
+# D-081 지도에서 고른 꼭 갈 곳(우리 DB 밖 장소, 2-JS안): 그 요청 1회에만 메모리에서 쓰고 DB·rec_log에는 남기지 않는다(D-025·D-018)
+CUSTOM_NAME_MAX = 60
+CUSTOM_ID_PREFIX = "pl_custom_"  # 임시 장소 id(pl_custom_1~3, 요청마다 새로 매김)
+_ANGLE_RE = re.compile(r"[<>＜＞﹤﹥]")
+_GOOGLE_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")  # 구글 place id 글자(영문·숫자·_·-)
+CustomName = Annotated[str, Field(max_length=CUSTOM_NAME_MAX * 5)]  # 정리 전 상한: 큰 입력은 정리 전에 거절
+Lat = Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+Lng = Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+
+
+def _clean_custom_name(v: str) -> str:
+    """D-081 이름: R3처럼 제어문자·줄바꿈·서식 문자·URL을 정리하고 꺾쇠도 지운다(Claude 후보 목록에 들어감). 정리 뒤 1~60자."""
+    v ="".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in v if unicodedata.category(ch) != "Cf")
+    v = re.sub(r"\s+", " ", _ANGLE_RE.sub(" ", _URL_RE.sub(" ", v))).strip()
+    if not 1 <= len(v) <= CUSTOM_NAME_MAX:
+        raise _hint(f"꼭 갈 곳 이름은 1~{CUSTOM_NAME_MAX}자로 적어 주세요")
+    return v
+
+
+def _clean_google_id(v: str | None) -> str | None:
+    """선택 값: 공백을 떼고 비면 None, 구글 place id 글자가 아니면(제어문자 등) 거절."""
+    if v is None:
+        return None
+    v = v.strip()
+    if not v:
+        return None
+    if not _GOOGLE_ID_RE.match(v):
+        raise _hint("꼭 갈 곳의 구글 장소 번호가 올바르지 않아요")
+    return v
+
+
+class CustomMustVisit(BaseModel):
+    """D-081 RouteRequest.custom_must_visit 항목: 앱 지도에서 [이 장소 선택]으로 고른 장소의 이름·좌표(·구글 place id)."""
+    name: CustomName
+    lat: Lat
+    lng: Lng
+    google_place_id: str | None = Field(default=None, max_length=256)
+
+    _clean_name = field_validator("name")(_clean_custom_name)
+    _clean_gid = field_validator("google_place_id")(_clean_google_id)
+
+
+def _custom_key(c: CustomMustVisit) -> tuple:
+    return (round(c.lat, 5), round(c.lng, 5), re.sub(r"\s+", "", c.name).casefold())
+
+
 class RouteRequest(BaseModel):
     # 모르는 필드는 버린다(pydantic 기본 ignore). P1c(D-071 ⑩)로 없앤 start_time을 보내던 옛 화면은 이미 사라졌다
     # (디자인 쪽 배포 e4bb0059 뒤). start_time이 와도 이 기본 동작으로 무시된다.
@@ -107,6 +153,9 @@ class RouteRequest(BaseModel):
     # P4(D-065): 꼭 갈 곳(우리 장소 id, 장소 검색 /api/places/search로 고름). 필터·이동 상한·방문 수와 상관없이 루트에 넣는다.
     # 입력 문장의 꼭 갈 곳 이름과 합쳐 최대 MUST_VISIT_MAX곳(중복은 서버가 합침)
     must_visit: list[PlaceId] = Field(default_factory=list, max_length=MUST_VISIT_MAX)
+    # D-081: 지도에서 고른 꼭 갈 곳(우리 DB 밖도 됨). must_visit과 합쳐 최대 MUST_VISIT_MAX곳. 같은 구글 place id나
+    # 같은 좌표(소수 5자리)·이름은 서버가 합친다. 이 요청에만 쓰고 rec_log에는 개수만(meta.must_visit.custom)
+    custom_must_visit: list[CustomMustVisit] = Field(default_factory=list, max_length=MUST_VISIT_MAX)
     # P5(D-073): 여러 날 일수(multi에서만, 2~7) · 여행 지역 묶음(빈 목록 = city가 속한 묶음, 2개 이상은 multi에서만).
     # 출발지·숙소는 따로 받지 않고 입력 문장(note)에서 읽는다(D-079 A안). half·full이면 둘 다 기본값이라 P5 전과 같다
     days: int | None = Field(default=None, ge=DAYS_MIN, le=DAYS_MAX, validate_default=True)
@@ -124,6 +173,18 @@ class RouteRequest(BaseModel):
 
     _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
     _dedupe_must = field_validator("must_visit")(_dedupe)
+
+    @field_validator("custom_must_visit")
+    @classmethod
+    def _custom_must(cls, v: list[CustomMustVisit], info: ValidationInfo) -> list[CustomMustVisit]:
+        out: list[CustomMustVisit] = []
+        for c in v:
+            if not any((c.google_place_id and c.google_place_id == o.google_place_id) or _custom_key(c) == _custom_key(o)
+                       for o in out):
+                out.append(c)
+        if len(info.data.get("must_visit") or ()) + len(out) > MUST_VISIT_MAX:
+            raise _hint(f"꼭 갈 곳은 합쳐서 {MUST_VISIT_MAX}곳까지 고를 수 있어요")
+        return out
 
     @field_validator("days")
     @classmethod
@@ -315,6 +376,18 @@ Event = Annotated[
 ]
 
 
+class CustomPlaceRef(BaseModel):
+    """D-081 바꾸기: 루트에 있는 지도 선택 꼭 갈 곳(id = 추천 때 받은 pl_custom_N)의 이름·좌표(·구글 place id)."""
+    id: Annotated[str, StringConstraints(pattern=rf"^{CUSTOM_ID_PREFIX}[0-9]{{1,2}}$")]
+    name: CustomName
+    lat: Lat
+    lng: Lng
+    google_place_id: str | None = Field(default=None, max_length=256)
+
+    _clean_name = field_validator("name")(_clean_custom_name)
+    _clean_gid = field_validator("google_place_id")(_clean_google_id)
+
+
 class ReplaceRequest(BaseModel):
     """R2b POST /api/routes/replace. kept_ids = 지금 루트의 장소 id(방문 순서, replace_id 포함).
     Claude를 부르지 않는다: 그 rec의 후보(rec_log.candidate_ids) 중 같은 테마·안 쓴 곳으로 바꾼다."""
@@ -324,8 +397,18 @@ class ReplaceRequest(BaseModel):
     exclude_ids: list[PlaceId] = Field(default_factory=list, max_length=EXCLUDE_MAX)
     # P5 여러 날: 바꿀 날(1부터, 여러 날 rec이면 필수·단일 rec이면 비움). 서버는 그날 후보 안에서만 고른다(날짜 사이 중복 0)
     day: int | None = Field(default=None, ge=1, le=DAYS_MAX)
+    # D-081: 지금 루트에 남은 지도 선택 꼭 갈 곳(pl_custom_*)의 이름·좌표. rec_log에 없으므로 화면이 메모리에서 다시 보낸다.
+    # kept_ids에 pl_custom_*가 있는데 여기에 없으면 422. 옛 화면은 보내지 않아도 된다(기본 빈 목록)
+    custom_places: list[CustomPlaceRef] = Field(default_factory=list, max_length=MUST_VISIT_MAX)
 
     _dedupe_exclude = field_validator("exclude_ids")(_dedupe)
+
+    @field_validator("custom_places")
+    @classmethod
+    def _unique_custom(cls, v: list[CustomPlaceRef]) -> list[CustomPlaceRef]:
+        if len({c.id for c in v}) != len(v):
+            raise _hint("꼭 갈 곳이 겹쳐요")
+        return v
 
     @field_validator("kept_ids")
     @classmethod

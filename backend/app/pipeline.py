@@ -28,6 +28,10 @@ filtering(필터) → selecting(후보 20곳 + Claude 점수 → 묶음·순서 
   최대 3곳. 필터와 상관없이 후보 맨 앞에 넣고 탐색 묶음에 반드시 포함한다(상한·방문 수를 풀어도 안 되면 상한 없이, relaxed
   leg_cap). 여행 날짜에 쉬는 곳도 빼지 않고 done.must_visit_closed로, 찾지 못한 것은 done.must_visit_unmatched로 알린다.
   rec_log에는 개수만(meta.must_visit, 이름은 남기지 않음).
+- D-081 지도에서 고른 꼭 갈 곳(custom_must_visit): 요청 id 다음, 문장 이름 앞에 같은 합계 안에서. 도시 bbox ± 0.5도 밖이면
+  must_visit_unmatched(이름), 같은 구글 place id(또는 50m 안 같은 이름)의 우리 장소가 있으면 그 장소, 없으면 이 요청에만 쓰는
+  메모리 행 pl_custom_N(템플릿 소개). rec_log에는 pl_custom_N의 id·이름·좌표·구글 place id를 남기지 않는다
+  (candidate_ids·picked_ids·result에서 빼고 개수만 result.custom·meta.must_visit.custom).
 """
 import asyncio
 import contextvars
@@ -41,10 +45,10 @@ from datetime import datetime, timezone
 
 from app import embed, llm, logs, note_parser, note_tags, recommend, routing, search
 from app.contract import (
-    MUST_VISIT_MAX, AcceptedEvent, Attribution, DoneEvent, ErrorCode, ErrorEvent, IntroEvent, MustVisitClosed,
+    CUSTOM_ID_PREFIX, MUST_VISIT_MAX, AcceptedEvent, Attribution, DoneEvent, ErrorCode, ErrorEvent, IntroEvent, MustVisitClosed,
     PlaceEvent, RouteEvent, RouteRequest, StageEvent, StartPoint, new_rec_id,
 )
-from app.repo import PlaceRow, Repository
+from app.repo import CityInfo, PlaceRow, Repository
 
 log = logging.getLogger(__name__)
 DATA_RELEASE = "overture-2026-11-18.0"
@@ -121,6 +125,7 @@ class _State:
     note_start: tuple[str, str] | None = None         # D-080 문장 출발지·숙소·near 지역이 출발점이 됐으면 (이름, source)
     applied_note_tags: list[str] = field(default_factory=list)  # D-080 done.applied_note_tags(rec_log에는 개수만)
     multi_meta: dict | None = None                    # P5 rec_log.meta.multi(일수·채점 호출 묶음·후보 수·출발점 출처)
+    custom_city: dict[str, str] = field(default_factory=dict)  # D-081 임시 장소 id(pl_custom_N) → 도시 코드(rec_log에서 뺌)
 
 
 class _Abort(Exception):
@@ -149,8 +154,12 @@ def _intro(p: Pick, note: str | None = None) -> IntroEvent:
     return IntroEvent(id=r.id, text=recommend.template_intro(r), basis="template")
 
 
+CUSTOM_PROMPT_NAME = "사용자가 고른 장소"  # D-081: 임시 지도 장소는 구글 이름 대신 이 문구만 Claude에 보낸다(규칙 11번·D-038)
+
+
 def _candidate(alias: str, r: PlaceRow) -> llm.Candidate:
-    return llm.Candidate(alias=alias, name_ko=r.name_ko, theme=r.theme, price_band=r.price_band,
+    name = CUSTOM_PROMPT_NAME if r.id.startswith(CUSTOM_ID_PREFIX) else r.name_ko
+    return llm.Candidate(alias=alias, name_ko=name, theme=r.theme, price_band=r.price_band,
                          lesser_known=r.lesser_known, excerpt=r.excerpt)
 
 
@@ -410,7 +419,7 @@ async def _produce(req: RouteRequest, svc: Services, st: _State, emit) -> None:
         if note_vec is None:
             log.warning("메모 임베딩 실패 %s — 메모 없이 후보를 고름", st.embed_status)
 
-    must = await _must_visit(control, st, rows, svc, index)
+    must = await _must_visit(control, st, rows, svc, index, [city])
     # P4 출발점: 문장 단서(출발지 → 숙소 → near 지역), 없으면 조건에 가장 맞는 도시 출발 지점
     noted = recommend.note_start(st.kw_hints, control.range)
     if noted:
@@ -545,11 +554,14 @@ def start_event(s: recommend.Start) -> StartPoint:
 
 
 async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: Services,
-                      index: embed.VectorIndex) -> list[PlaceRow]:
-    """P4 꼭 갈 곳(D-065): 요청 id(활성·위치 있는 우리 장소) → 문장의 이름(이름 일치 → 임베딩 유사도), 합계 MUST_VISIT_MAX곳까지.
-    찾지 못한 것은 st.must_unmatched(id 또는 이름), 개수는 st.must_meta. 임베딩 실패는 그 이름을 못 찾은 것으로 둔다."""
+                      index: embed.VectorIndex, cities: Sequence[CityInfo]) -> list[PlaceRow]:
+    """P4 꼭 갈 곳(D-065): 요청 id(활성·위치 있는 우리 장소) → 지도에서 고른 곳(D-081) → 문장의 이름(이름 일치 → 임베딩 유사도),
+    합계 MUST_VISIT_MAX곳까지. 찾지 못한 것은 st.must_unmatched(id 또는 이름), 개수는 st.must_meta. 임베딩 실패는 그 이름을
+    못 찾은 것으로 둔다. D-081: 지도 선택 장소는 여행 도시(cities) 범위 밖이면 못 찾은 것(이름), 우리 장소와 같으면
+    그 장소(recommend.match_custom), 아니면 메모리 전용 행 pl_custom_N(st.custom_city, rec_log에서 뺀다). 우리 장소로 못 찾은
+    문장 이름이 지도에서 고른 곳의 이름과 같으면(정규화) 따로 찾지 않는다(못 찾음·임베딩 없음)."""
     names = st.kw_hints.must_visit_names
-    if not req.must_visit and not names:
+    if not req.must_visit and not names and not req.custom_must_visit:
         return []
     by_id = {r.id: r for r in rows}
     must: list[PlaceRow] = []
@@ -558,11 +570,33 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
             must.append(by_id[pid])
         else:
             st.must_unmatched.append(pid)
+    from_map: set[str] = set()  # 지도에서 고른 곳(문장 꼭 갈 곳 태그에서 뺀다)
+    map_names: set[str] = set()  # 그 이름(정규화): 문장에 같은 이름이 있으면 따로 찾지 않는다
+    custom_db = 0
+    for item in req.custom_must_visit:
+        if norm := recommend.norm_name(item.name):
+            map_names.add(norm)
+        city = next((c for c in cities if recommend.near_city(c, item.lat, item.lng)), None)
+        if city is None:
+            st.must_unmatched.append(item.name)
+            continue
+        r = recommend.match_custom(item, rows)
+        if r is not None:
+            custom_db += 1
+        else:
+            pid = f"{CUSTOM_ID_PREFIX}{len(st.custom_city) + 1}"
+            st.custom_city[pid] = city.code
+            r = recommend.custom_row(pid, item, req.themes[0])
+        from_map.add(r.id)
+        if r not in must:
+            must.append(r)
     left: list[str] = []
     for name in names:
         r = recommend.match_name(name, rows)
         if r is None:
-            left.append(name)
+            # 우리 장소로 못 찾은 문장 이름이 지도에서 고른 곳(도시 밖 포함)의 이름과 같으면 그곳을 적은 것(따로 찾지 않음)
+            if recommend.norm_name(name) not in map_names:
+                left.append(name)
         elif r not in must:
             must.append(r)
     embedded = 0
@@ -584,10 +618,28 @@ async def _must_visit(req: RouteRequest, st: _State, rows: list[PlaceRow], svc: 
     elif len(must) < MUST_VISIT_MAX:  # 이미 3곳이면 남은 이름은 쓰지 않는다(찾지 못한 것이 아님)
         st.must_unmatched += left
     st.must_ids = [r.id for r in must[:MUST_VISIT_MAX]]
-    st.note_must = {r.id: r.name_ko for r in must[:MUST_VISIT_MAX] if r.id not in req.must_visit}
+    st.note_must = {r.id: r.name_ko for r in must[:MUST_VISIT_MAX] if r.id not in req.must_visit and r.id not in from_map}
     st.must_meta = {"requested": len(req.must_visit), "note_names": len(names), "matched": len(must),
                     "used": len(st.must_ids), "unmatched": len(st.must_unmatched), "embedded": embedded}
+    if req.custom_must_visit:  # D-081: 개수만(이름·좌표·구글 place id는 남기지 않음). 없으면 meta 모양이 D-081 전과 같다
+        st.must_meta |= {"custom": len(req.custom_must_visit), "custom_db": custom_db}
     return must[:MUST_VISIT_MAX]
+
+
+def _hide_custom(result: dict | None, hide: set[str]) -> dict | None:
+    """D-081: rec_log result에서 임시 장소(pl_custom_N)를 뺀다(순서·소개·점수·날마다 순서·후보). 바꾸기가 화면이 다시 보낸
+    custom_places를 검사할 수 있게 루트에 있던 개수만 custom(여러 날은 날마다)으로 남긴다. 임시 장소가 없으면 그대로."""
+    if result is None or not hide:
+        return result
+    out = {**result, "order": [i for i in result["order"] if i not in hide],
+           "picks": [p for p in result["picks"] if p["id"] not in hide],
+           "scores": {k: v for k, v in result["scores"].items() if k not in hide},
+           "custom": sum(i in hide for i in result["order"])}
+    if "days" in result:
+        out["days"] = [{**d, "order": [i for i in d["order"] if i not in hide],
+                        "candidates": [i for i in d["candidates"] if i not in hide],
+                        "custom": sum(i in hide for i in d["order"])} for d in result["days"]]
+    return out
 
 
 async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = None,
@@ -648,13 +700,16 @@ async def run_route(req: RouteRequest, svc: Services, *, rec_id: str | None = No
             yield ev
     finally:
         task.cancel()
+        hide = set(st.custom_city)  # D-081: 임시 장소는 id·이름·좌표 모두 rec_log에 남기지 않는다(개수만)
         rec = {
             "id": rec_id, "created_at": started_at, "status": status, "is_test": is_test,
             # P5: 단일 루트는 days·regions를 남기지 않는다(조건 모양이 P5 전과 같게)
             "conditions": req.model_dump(mode="json", exclude={"turnstile_token", "seed", "exclude_ids", "note", "must_visit",
+                                                               "custom_must_visit",
                                                                *(() if req.duration == "multi" else ("days", "regions"))}),
-            "seed": st.seed, "candidate_ids": st.candidate_ids, "picked_ids": st.picked_ids,
-            "result": st.result, "fallback_reason": st.fallback_reason, "model": svc.llm_label,
+            "seed": st.seed, "candidate_ids": [i for i in st.candidate_ids if i not in hide],
+            "picked_ids": [i for i in st.picked_ids if i not in hide],
+            "result": _hide_custom(st.result, hide), "fallback_reason": st.fallback_reason, "model": svc.llm_label,
             "prompt_version": llm.PROMPT_VERSION, "data_release": DATA_RELEASE,
             "latency_ms": round((time.monotonic() - t0) * 1000), "first_place_ms": first_place_ms,
             "tokens": st.tokens, "google_calls": st.google_calls,
