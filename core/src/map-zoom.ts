@@ -73,3 +73,48 @@ export function zoomToward(pt: Point, cur: ZoomView, w: number, h: number, imgW:
 /** 배율 scale이 상세 지도(구글 지도)의 몇 줌에 해당하는지. */
 export const googleZoomOf = (scale: number, w: number, h: number, imgW: number, imgH: number, imgZoom: number) =>
   imgZoom + Math.log2(scale * coverOf(w, h, imgW, imgH).k);
+
+/** 상세 지도(구글)의 시점: 가운데와 줌. */
+export type Camera = { lat: number; lng: number; zoom: number };
+export const mercX = (lng: number) => (lng + 180) / 360;
+export const mercY = (lat: number) => { const r = (lat * Math.PI) / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
+export const mercLat = (y: number) => (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI;
+
+/**
+ * 점들을 w×h 틀에 사방 여백 padding으로 맞추는 시점(구글 `fitBounds(b, padding)`와 같은 뜻). 확대는 지도의 maxZoom까지(기본 22):
+ * 이전 `fitBounds`처럼 짧은 구간도 한도 안에서 끝까지 확대한다.
+ * 구글 지도 JS에는 줌 애니메이션이 없어 카드 이동을 직접 움직이려면 도착 시점을 미리 알아야 한다. 틀 크기를 모르면 null.
+ */
+export function fitCamera(pts: { lat: number; lng: number }[], w: number, h: number, padding: number, maxZoom = 22): Camera | null {
+  if (!pts.length || !(w > 0) || !(h > 0)) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const p of pts) {
+    const x = mercX(p.lng), y = mercY(p.lat);
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  const availW = Math.max(1, w - 2 * padding), availH = Math.max(1, h - 2 * padding);
+  const zoom = Math.min(maxZoom, Math.log2(Math.min(availW / (Math.max(x1 - x0, 1e-12) * 256), availH / (Math.max(y1 - y0, 1e-12) * 256))));
+  return { lat: mercLat((y0 + y1) / 2), lng: ((x0 + x1) / 2) * 360 - 180, zoom };
+}
+
+/**
+ * 시점 a→b의 k(0~1) 지점. 정적 지도의 CSS translate+scale 선형 보간과 같다: 배율 S=2^zoom을 선형으로 섞고,
+ * 가운데(메르카토르)는 S로 가중해 섞는다. 그래서 확대하며 가도 목표 점의 화면 거리가 줄기만 하고 화면 밖으로 밀리지 않는다.
+ */
+export function lerpCamera(a: Camera, b: Camera, k: number): Camera {
+  if (k <= 0) return { ...a };
+  if (k >= 1) return { ...b }; // 끝은 부동소수 오차 없이 목표 그대로
+  const sa = 2 ** a.zoom, sb = 2 ** b.zoom, s = (1 - k) * sa + k * sb;
+  const mix = (ca: number, cb: number) => ((1 - k) * sa * ca + k * sb * cb) / s;
+  return { lat: mercLat(mix(mercY(a.lat), mercY(b.lat))), lng: mix(mercX(a.lng), mercX(b.lng)) * 360 - 180, zoom: Math.log2(s) };
+}
+
+/** `motion.easing` 값 → 진행도 변환. 지원하지 않는 값(cubic-bezier 등)은 linear로 둔다. */
+export function easeOf(name: string): (k: number) => number {
+  switch (name.trim()) {
+    case "ease-in": return (k) => k * k;
+    case "ease-out": return (k) => 1 - (1 - k) * (1 - k);
+    case "ease-in-out": return (k) => (k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k));
+    default: return (k) => k;
+  }
+}
