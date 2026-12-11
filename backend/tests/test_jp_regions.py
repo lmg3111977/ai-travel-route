@@ -148,3 +148,170 @@ def test_circled_hub_legend_and_pref_heading():
     assert notes.pref_of_heading("### 오키나와현(沖縄県)") == 47
     assert notes.pref_of_heading("### 효고현") == 28
     assert notes.pref_of_heading("### 石狩振興局") == 1
+
+
+# ---------- 작업 5: 시간 모델·권역 생성 ----------
+
+model = load("region_model")
+KM_PER_DEG = 6371.0 * 3.141592653589793 / 180   # 위도 1도(대원 거리)
+
+
+def _units(pops=(100, 200, 300, 900, 400, 500), island_pop=50, station=True):
+    """같은 경도선 위 50 km 간격 U0~U5(혼슈) + 멀리 떨어진 섬 I."""
+    out = {}
+    for k, p in enumerate(pops):
+        out[f"U{k}"] = model.Unit(code=f"U{k}", lat=35.0 + 50 * k / KM_PER_DEG, lng=135.0, landmass="honshu",
+                                  has_station=station, population=p * 1000, kind="city", pins=0)
+    out["I"] = model.Unit(code="I", lat=30.0, lng=130.0, landmass="L9", has_station=True,
+                          population=island_pop * 1000, kind="town", pins=0)
+    return out
+
+
+def _hub_at(units):
+    def hub_point_of(code):
+        u = units[code]
+        return model.Hub(city="", unit=code, lat=u.lat, lng=u.lng, point_name=code, point_source="office")
+    return hub_point_of
+
+
+def _name(code):   # 단위마다 다른 영어 이름(숫자는 코드에서 빠지므로 글자로)
+    return ("Unit" + "".join(chr(97 + int(ch)) if ch.isdigit() else ch for ch in code), "Pref")
+
+
+def _seed(units, code="U0", city="s0"):
+    u = units[code]
+    return model.Hub(city=city, unit=code, lat=u.lat, lng=u.lng, point_name="역", point_source="seed")
+
+
+def _build(units, seeds=None, **kw):
+    return model.build(units, seeds or [_seed(units)], model.DEFAULT_MODEL, kw.pop("links", []),
+                       _hub_at(units), _name, **kw)
+
+
+def _primary(res):
+    return {m["unit"]: m["region"] for m in res.members if m["is_primary"]}
+
+
+def test_minutes_same_land_rail_bus():
+    rail = model.Unit("R", 35.0 + 78 / KM_PER_DEG, 135.0, "honshu", True, 1, "city", 0)
+    bus = model.Unit("B", 35.0 + 44 / KM_PER_DEG, 135.0, "honshu", False, 1, "town", 0)
+    hub_u = model.Unit("H", 35.0, 135.0, "honshu", True, 1, "city", 0)
+    units = {"R": rail, "B": bus, "H": hub_u}
+    hub = model.Hub("h", "H", 35.0, 135.0, "역", "seed")
+    assert model.minutes_between(model.DEFAULT_MODEL, hub, rail, units, []) == pytest.approx(90.0, abs=0.01)
+    assert model.minutes_between(model.DEFAULT_MODEL, hub, bus, units, []) == pytest.approx(90.0, abs=0.01)
+    assert model.minutes_between(model.DEFAULT_MODEL, hub, hub_u, units, []) == 0
+
+
+def test_minutes_via_link_and_unreachable():
+    units = _units()
+    hub = _seed(units)
+    assert model.minutes_between(model.DEFAULT_MODEL, hub, units["I"], units, []) == float("inf")
+    link = model.Link("I", "U1", "ferry", 30)                 # 방향 무관
+    got = model.minutes_between(model.DEFAULT_MODEL, hub, units["I"], units, [link])
+    assert got == pytest.approx(12 + 50 + 30, abs=0.01)       # a + 거점→U1 50 km + 배 30 + 섬 안 0 km
+
+
+def test_fit_model_recovers_and_falls_back():
+    samples = [(d, False, 8 + d / 1.2) for d in range(10, 100, 3)]          # 철도 30개
+    samples += [(d, True, 10 + d / 0.5) for d in range(5, 50, 5)]           # 버스 9개
+    m, info = model.fit_model(samples)
+    assert m.a_rail == pytest.approx(8, abs=0.01) and m.v_rail == pytest.approx(1.2, abs=0.001)
+    assert (m.a_bus, m.v_bus) == (model.DEFAULT_MODEL.a_bus, model.DEFAULT_MODEL.v_bus)
+    assert info["fallback"] == ["bus"] and info["rail"]["n"] == 30 and info["rail"]["mae"] == pytest.approx(0, abs=1e-6)
+    m10, info10 = model.fit_model(samples[:10])
+    assert m10 == model.DEFAULT_MODEL and set(info10["fallback"]) == {"rail", "bus"}
+    fast = [(d, False, 1 + d / 5) for d in range(10, 100, 3)]                # v=5 → 범위 밖
+    assert model.fit_model(fast)[0].v_rail == model.DEFAULT_MODEL.v_rail
+
+
+def test_build_covers_all_and_terminates():
+    units = _units()
+    res = _build(units)
+    prim = [m["unit"] for m in res.members if m["is_primary"]]
+    assert sorted(prim) == sorted(units)                       # 모든 단위 주 권역 정확히 1
+    rounds = sorted(r["round"] for r in res.regions)
+    assert rounds == list(range(len(rounds))) and rounds[0] == 0
+    for r in res.regions:
+        core = [m for m in res.members if m["region"] == r["code"] and m["ring"] == "core"]
+        assert len(core) == 1 and core[0]["unit"] == r["hub_unit"] and core[0]["minutes"] == 0
+    assert res.regions[0]["kind"] == "bundle" and res.regions[0]["hub_score"] is None
+    assert res.regions[1]["hub_unit"] == "U3"                  # 덮이지 않은 단위 중 점수 최대
+
+
+def test_primary_prefers_smaller_minutes_then_bundle():
+    units = _units(pops=(100, 200, 900, 300, 400, 500))
+    res = _build(units)
+    by_code = {r["hub_unit"]: r["code"] for r in res.regions}
+    assert by_code["U2"] != "s0"
+    assert _primary(res)["U1"] == "s0"                         # s0·U2 둘 다 62분 → 묶음(round 0)
+    res2 = _build(units, checks={("U2", "U1"): 40})
+    assert _primary(res2)["U1"] == by_code["U2"]               # 시간표 40분이 더 짧음
+    row = [m for m in res2.members if m["unit"] == "U1" and m["region"] == by_code["U2"]][0]
+    assert (row["minutes"], row["basis"]) == (40, "timetable")
+
+
+def test_island_without_link_becomes_island_region():
+    units = _units()
+    res = _build(units)
+    isl = [r for r in res.regions if r["hub_unit"] == "I"]
+    assert len(isl) == 1 and isl[0]["kind"] == "island"
+    assert all(r["kind"] == "new" for r in res.regions if r["round"] > 0 and r["hub_unit"] != "I")
+
+
+def test_checks_override_model_and_can_uncover():
+    units = _units()
+    res = _build(units, checks={("U0", "U1"): 95})
+    assert "U1" not in {m["unit"] for m in res.members if m["region"] == "s0"}
+    assert _primary(res)["U1"] != "s0"
+
+
+def test_overrides_force_and_never():
+    units = _units()
+    res = _build(units, overrides={"U5": "force_hub", "U3": "never_hub"})
+    hubs = [r["hub_unit"] for r in sorted(res.regions, key=lambda r: r["round"])]
+    assert hubs[1] == "U5" and "U3" not in hubs
+    only_never = {"U0": units["U0"], "U4": model.Unit("U4", 40.0, 135.0, "honshu", True, 1, "city", 0)}
+    res2 = _build(only_never, overrides={"U4": "never_hub"})
+    assert [r["hub_unit"] for r in res2.regions] == ["U0", "U4"]          # 금지만 남으면 허용 + 경고
+    assert any("never_hub" in w for w in res2.warnings)
+
+
+def test_rings():
+    units = _units()
+    res = _build(units, checks={("U0", "U1"): 45, ("U0", "U2"): 46, ("U0", "U3"): 90, ("U0", "U4"): 91})
+    s0 = {m["unit"]: m["ring"] for m in res.members if m["region"] == "s0"}
+    assert s0 == {"U0": "core", "U1": "a", "U2": "b", "U3": "b"}
+
+
+def test_todo_reasons():
+    units = {"H": model.Unit("H", 35.0, 135.0, "honshu", True, 1, "city", 0),
+             "P": model.Unit("P", 35.0 + 68 / KM_PER_DEG, 135.0, "honshu", True, 1, "city", 3),
+             "Q": model.Unit("Q", 35.0 - 88 / KM_PER_DEG, 135.0, "honshu", True, 1, "city", 0),
+             "I": model.Unit("I", 30.0, 130.0, "L9", True, 1, "town", 0)}
+    seed = model.Hub("s0", "H", 35.0, 135.0, "역", "seed")
+    res = model.build(units, [seed], model.DEFAULT_MODEL, [model.Link("H", "I", "ferry", 53)], _hub_at(units), _name,
+                      report={("s0", "Q"): "a"}, checks={("H", "P"): 70})
+    todo = {(t["hub_unit"], t["unit"]): t for t in res.todo}
+    assert todo[("H", "P")]["reason"] == "boundary" and todo[("H", "P")]["has_pins"] is True
+    assert todo[("H", "P")]["minutes"] == 70 and todo[("H", "P")]["est_min"] == 80
+    assert todo[("H", "Q")]["reason"] == "disagree" and todo[("H", "Q")]["est_min"] == 100
+    assert todo[("H", "I")]["reason"] == "island" and todo[("H", "I")]["est_min"] == 65
+
+
+def test_region_code_slug():
+    assert model.region_code("Ōita", "Ōita", set()) == "oita"
+    assert model.region_code("Kutchan", "Hokkaido", set()) == "kutchan"
+    assert model.region_code("Fuchū", "Hiroshima", {"fuchu"}) == "fuchuhiroshima"
+    assert model.region_code("Minami-Alps-shi", "Yamanashi", set()) == "minamialps"
+
+
+def test_frozen_units_keep_primary():
+    units = _units()
+    frozen = {"U1": ("s0", "b", 62, "model")}
+    res = _build(units, checks={("U0", "U1"): 95}, frozen=frozen)
+    row = [m for m in res.members if m["unit"] == "U1" and m["is_primary"]]
+    assert len(row) == 1 and (row[0]["region"], row[0]["ring"], row[0]["minutes"], row[0]["basis"]) == ("s0", "b", 62, "model")
+    assert "U1" not in [r["hub_unit"] for r in res.regions]
+    assert any(w.startswith("frozen-over90 U1: s0 95") for w in res.warnings)
+    assert any(w.startswith("frozen U1: s0 → ") for w in res.warnings)
