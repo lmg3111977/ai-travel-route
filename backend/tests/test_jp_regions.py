@@ -547,3 +547,209 @@ def test_new_hub_area_words_keep_osaka_brand_keys(monkeypatch):
     now = [recommend.brand_key(r) for r in rows]
     monkeypatch.setattr(recommend, "_AREA_WORDS", recommend._AREA_WORDS - added)
     assert [recommend.brand_key(r) for r in rows] == now
+
+
+# ---------- 작업 10: 적재·오사카 지문 ----------
+
+class _RecConn:
+    """SQL·인자를 기록하는 가짜 연결(트랜잭션 안에서 실행됐는지도 기록)."""
+
+    def __init__(self, rows=None):
+        self.log, self.in_tx, self.rows = [], False, rows or {}
+
+    def transaction(self):
+        conn = self
+
+        class _Tx:
+            def __enter__(self):
+                conn.in_tx = True
+
+            def __exit__(self, *a):
+                conn.in_tx = False
+                return False
+        return _Tx()
+
+    def execute(self, sql, params=None):
+        self.log.append((" ".join(sql.split()), params, self.in_tx))
+        self._last = sql
+        return self
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def executemany(self, sql, seq):
+        self.log.append((" ".join(sql.split()), list(seq), self.in_tx))
+
+    def fetchall(self):
+        for key, rows in self.rows.items():
+            if key in self._last:
+                return rows
+        return []
+
+    def fetchone(self):
+        rows = self.fetchall()
+        return rows[0] if rows else None
+
+
+def _lr_inputs():
+    units = {c: {"code": c, "pref_code": "27", "name_ja": n, "name_en": "", "gun_ja": "", "kind": "city", "population": "1",
+                 "size_band": "small", "rep_lat": "34.7", "rep_lng": "135.5", "has_station": "true", "landmass": "honshu"}
+             for c, n in (("27100", "大阪市"), ("27140", "堺市"), ("28100", "神戸市"))}
+    regions = [{"code": "osaka", "hub_unit": "27100", "kind": "bundle", "round": "0", "hub_score": ""},
+               {"code": "kobe", "hub_unit": "28100", "kind": "new", "round": "1", "hub_score": "5.2"}]
+    members = [{"region": "osaka", "unit": "27100", "ring": "core", "minutes": "0", "basis": "model", "is_primary": "true"},
+               {"region": "osaka", "unit": "27140", "ring": "a", "minutes": "30", "basis": "timetable", "is_primary": "true"},
+               {"region": "osaka", "unit": "28100", "ring": "b", "minutes": "60", "basis": "model", "is_primary": "false"},
+               {"region": "kobe", "unit": "28100", "ring": "core", "minutes": "0", "basis": "model", "is_primary": "true"}]
+    return units, regions, members
+
+
+def test_validate_catches_bad_rows():
+    lr = load("load_regions")
+    units, regions, members = _lr_inputs()
+    assert lr.validate(units, regions, members, {"osaka", "kobe"}) == []
+    bad = [dict(m) for m in members]
+    bad[1]["is_primary"] = "false"                                  # 27140 주 권역 0개
+    bad[2]["is_primary"] = "true"                                   # 28100 주 권역 2개
+    bad[2]["minutes"] = "91"                                        # 90분 넘음
+    bad[0]["ring"] = "a"                                            # 거점 단위인데 core 아님
+    msgs = lr.validate(units, regions, bad, {"osaka"})              # kobe city 행 없음
+    text = "\n".join(msgs)
+    for s in ("27140 주 권역 0", "28100 주 권역 2", "91", "osaka/27100 ring", "kobe city 없음"):
+        assert s in text, (s, text)
+    msgs = lr.validate(units, regions, members + [{"region": "osaka", "unit": "99999", "ring": "b", "minutes": "70",
+                                                   "basis": "model", "is_primary": "false"}], {"osaka", "kobe"})
+    assert any("99999" in m for m in msgs)
+
+
+def test_load_is_one_transaction_and_replaces_members():
+    lr = load("load_regions")
+    conn = _RecConn()
+    out = lr.load(conn, *_lr_inputs())
+    assert out == {"units": 3, "regions": 2, "members": 4}
+    assert all(tx for _, _, tx in conn.log)                          # 모든 문장이 한 트랜잭션 안
+    sqls = [s for s, _, _ in conn.log]
+    i_del = next(i for i, s in enumerate(sqls) if s.startswith("DELETE FROM region_unit"))
+    i_ins = next(i for i, s in enumerate(sqls) if s.startswith("INSERT INTO region_unit"))
+    i_reg = next(i for i, s in enumerate(sqls) if s.startswith("INSERT INTO region "))
+    i_unit = next(i for i, s in enumerate(sqls) if s.startswith("INSERT INTO jp_unit"))
+    assert i_unit < i_del < i_reg < i_ins
+    region_rows = conn.log[i_reg][1]
+    assert ("kobe", "kobe", "28100", "new", 1, 5.2) in region_rows and ("osaka", "osaka", "27100", "bundle", 0, None) in region_rows
+    assert ("osaka", "27140", "a", 30, "timetable", True) in conn.log[i_ins][1]
+
+
+def test_backfill_uses_geom_and_gallery_join_not_cache():
+    lr = load("load_regions")
+    sql = " ".join(lr.BACKFILL_GALLERY_SQL.split())
+    assert "mymaps_row" in sql and "place_geo_cache" not in sql
+    assert "place_geo_cache" not in " ".join(lr.GEOM_PLACES_SQL.split())
+
+    class _Index:
+        def unit_at(self, lat, lng):
+            return "27100" if lat < 35 else None
+    conn = _RecConn(rows={"hub_city <> p.city": [("osaka", 2)], "ST_Y": [("pl_a", 34.7, 135.5), ("pl_sea", 40.0, 140.0)],
+                          "count(*)": [(5,)]})
+    out = lr.backfill_places(conn, _Index())
+    assert out["geom_assigned"] == 1 and out["geom_unassigned"] == ["pl_sea"] and out["still_null"] == 5
+    assert out["city_differs"] == {"osaka": 2}
+    upd = next(p for s, p, _ in conn.log if s.startswith("UPDATE place SET unit_code = %s WHERE id = %s"))
+    assert upd == [("27100", "pl_a")]
+
+
+fp_cols = ("active", "theme", "is_community_pick", "lesser_known", "in_wikivoyage", "google_place_id", "geom",
+           "coord_source", "origin", "merged_into", "name_ja", "name_en", "name_ko", "area", "price_band",
+           "stay_min", "closed_days", "enrich_basis", "embedding", "place_text")
+
+
+def test_fingerprint_sql_covers_served_columns_only():
+    fp = load("osaka_fingerprint")
+    s = fp.FINGERPRINT_SQL
+    assert "city = 'osaka'" in s and "unit_code" not in s and "updated_at" not in s
+    for col in fp_cols:
+        assert col in s
+    c = fp.CACHE_FINGERPRINT_SQL
+    assert "place_geo_cache" in c and "fetched_at" not in c
+    assert tuple(fp.COLS) == fp_cols
+
+
+def _snap(fp, **places):
+    """places: id → (덮어쓸 열 값 dict, is_community_pick_value). 기본 해시는 열 이름."""
+    out = {"__city__": {"city": "c0"}}
+    for pid, (over, pick) in places.items():
+        row = {c: f"{pid}-{c}" for c in fp.COLS}
+        row.update(over)
+        row.update({"cache": f"{pid}-cache", "is_community_pick_value": pick})
+        out[pid] = row
+    return out
+
+
+def test_compare_allows_community_mark_only():
+    fp = load("osaka_fingerprint")
+    base = _snap(fp, p1=({}, "false"), p2=({}, "false"))
+    marked = {c: "x" for c in ("is_community_pick", "geom", "coord_source", "lesser_known", "google_place_id", "name_ja")}
+    now = _snap(fp, p1=(marked, "true"), p2=({}, "false"))
+    r = fp.compare(base, base, now)
+    assert (r["same"], len(r["allowed"]), r["unexpected"], r["gone"]) == (1, 1, [], [])
+    assert r["allowed"][0][0] == "p1" and set(r["allowed"][0][1]) == set(marked)
+
+
+def test_compare_flags_unexpected_changes(tmp_path, monkeypatch, capsys):
+    fp = load("osaka_fingerprint")
+    base = _snap(fp, p1=({}, "false"), p2=({}, "false"), p3=({}, "false"), p4=({}, "false"))
+    now = _snap(fp, p1=({"theme": "x"}, "false"), p2=({"geom": "x"}, "false"), p3=({"embedding": "x"}, "false"))
+    r = fp.compare(base, base, now)
+    assert (len(r["unexpected"]), r["gone"]) == (3, ["p4"])
+    fp.write_file(tmp_path / "base.csv", base)
+    monkeypatch.setattr(fp, "snapshot", lambda: now)
+    assert fp.main(["--compare", str(tmp_path / "base.csv"), "--base", str(tmp_path / "base.csv")]) == 1
+    out = capsys.readouterr().out
+    assert "unexpected=3" in out and "gone=1" in out and "p1 theme" in out
+
+
+def test_compare_allows_reembed_after_mark():
+    fp = load("osaka_fingerprint")
+    base = _snap(fp, p1=({}, "false"))
+    before = _snap(fp, p1=({"is_community_pick": "t", "geom": "g"}, "true"))
+    now = _snap(fp, p1=({"is_community_pick": "t", "geom": "g", "embedding": "e2"}, "true"))
+    r = fp.compare(base, before, now)
+    assert [a[0] for a in r["allowed"]] == ["p1"] and r["allowed"][0][1] == ["embedding"] and r["unexpected"] == []
+
+
+def test_compare_counts_new_places_separately(tmp_path, monkeypatch, capsys):
+    fp = load("osaka_fingerprint")
+    base = _snap(fp, p1=({}, "false"))
+    before = _snap(fp, p1=({}, "false"), n1=({}, "false"))
+    now = _snap(fp, p1=({}, "false"), n1=({"theme": "x"}, "false"), n2=({}, "false"))
+    r = fp.compare(base, before, now)
+    assert (r["same"], r["new"], r["new_changed"], r["unexpected"]) == (1, ["n1", "n2"], ["n1", "n2"], [])
+    fp.write_file(tmp_path / "b.csv", base)
+    fp.write_file(tmp_path / "a.csv", before)
+    monkeypatch.setattr(fp, "snapshot", lambda: now)
+    assert fp.main(["--compare", str(tmp_path / "a.csv"), "--base", str(tmp_path / "b.csv")]) == 0
+    assert "new=2 new_changed=2" in capsys.readouterr().out
+
+
+def test_saved_file_holds_hashes_only(tmp_path, monkeypatch, capsys):
+    fp = load("osaka_fingerprint")
+    import hashlib
+    h = hashlib.md5(b"x").hexdigest()
+    snap = {"__city__": {"city": h}, "pl_1": {**{c: h for c in fp.COLS}, "cache": h, "is_community_pick_value": "true"},
+            "pl_2": {**{c: h for c in fp.COLS}, "cache": "", "is_community_pick_value": "false"}}
+    monkeypatch.setattr(fp, "snapshot", lambda: snap)
+    assert fp.main(["--save", str(tmp_path / "s.csv")]) == 0
+    assert f"osaka places=2 city={h} cache=1" in capsys.readouterr().out
+    rows = list(_csv.DictReader(open(tmp_path / "s.csv", encoding="utf-8", newline="")))
+    assert list(rows[0]) == ["id", *fp.COLS, "cache", "is_community_pick_value", "city"]
+    for r in rows:
+        for k, v in r.items():
+            if k == "id":
+                continue
+            assert v in ("", "true", "false") or (len(v) == 32 and all(ch in "0123456789abcdef" for ch in v)), (k, v)
+    assert fp.read_file(tmp_path / "s.csv") == snap
