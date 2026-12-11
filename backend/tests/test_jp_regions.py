@@ -107,6 +107,22 @@ def test_has_station_with_line_stations():
     assert not jp_geo.has_station(c, tree)
 
 
+def test_s12_passengers_drops_abolished_stations(tmp_path):
+    import shapefile
+    p = tmp_path / "s12.shp"
+    w = shapefile.Writer(str(p), shapeType=shapefile.POLYLINE, encoding="utf-8")
+    w.field("S12_001", "C", 40)
+    for n in range(6, 14):   # 두 해: (006 중복, 007 데이터 유무, 008 비고, 009 승하차), (010~013)
+        w.field(f"S12_{n:03d}", "C" if n % 4 == 0 else "N", 11)
+    for name, rec in (("살아 있는 역", (1, 1, "", 50, 1, 1, "", 70)),
+                      ("자료 없는 해", (1, 1, "", 50, 1, 2, "", 0)),    # 마지막 해 미공표 → 앞 해 값
+                      ("폐지 역", (1, 1, "", 40, 3, 4, "廃止", 0))):    # 마지막 해 유무 4 → 0
+        w.line([[(135.0, 35.0), (135.01, 35.0)]])
+        w.record(name, *rec)
+    w.close()
+    assert jp_geo.s12_passengers(p) == [70, 50, 0]
+
+
 # ---------- 작업 4: 보고서 판정 ----------
 
 notes = load("parse_region_notes")
@@ -312,6 +328,17 @@ def test_fit_samples_drop_far_pairs():
     judg = [{"hub_city": "s0", "unit": u, "ring": "b", "min_lo": "40", "min_hi": "50", "bus": "false"} for u in ("N", "F")]
     got = br.fit_samples(judg, seeds, units)
     assert len(got) == 1 and got[0][0] == pytest.approx(30, abs=0.01) and got[0][2] == 45   # 90분 안만 판정된 먼 쌍은 잘림 편향
+
+
+def test_hub_point_skips_zero_passenger_s12_station():
+    br = load("build_regions")
+    hp = br.HubPoints.__new__(br.HubPoints)
+    sq = box(135.0, 35.0, 135.1, 35.1)
+    line = LineString([(135.04, 35.05), (135.05, 35.05)])
+    hp.shapes, hp.units = {"U": sq}, {"U": {"rep_lat": "35.05", "rep_lng": "135.05", "name_ja": "U町"}}
+    hp.s12, hp.s12_pax, hp.s12_tree = [("폐지", line.representative_point(), line)], [0], STRtree([line])
+    hp.n02, hp.n02_tree = [], STRtree([])
+    assert (hp("U").point_name, hp("U").point_source) == ("U町役場", "office")
 
 
 def test_region_code_slug():

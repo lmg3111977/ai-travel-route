@@ -264,7 +264,7 @@ def station_points(path: Path) -> list[tuple[str, Point, BaseGeometry]]:
 
 
 def s12_passengers(path: Path) -> list[int]:
-    """S12 역마다 가장 최근 해의 승하차 수(0이면 그 앞 해들 중 최근 값). station_points와 같은 순서."""
+    """S12 역마다 가장 최근 해의 승하차 수(0이면 그 앞 해들 중 최근 값, 마지막 해에 폐지된 역은 0). station_points와 같은 순서."""
     r = _reader(Path(path))
     names = [f[0] for f in r.fields[1:]]
     # S12는 해마다 4필드 묶음(S12_006부터: 존재·중복·備考·승하차) → 승하차 = S12_009, 013, …, 061
@@ -272,9 +272,15 @@ def s12_passengers(path: Path) -> list[int]:
                 and int(f[0][4:]) >= 9 and (int(f[0][4:]) - 9) % 4 == 0]
     if not num_cols:
         raise SystemExit(f"{path}: S12 승하차 필드를 못 찾음 — 있는 필드 {names}")
+    # 마지막 해 '데이터 유무' 코드(승하차 앞 2칸, S12_007 자리)가 4면 그 해에 역이 없음(폐지·노선 이관) → 0
+    names_idx = {n: i for i, n in enumerate(names)}
+    last_presence = names_idx.get(f"S12_{int(names[num_cols[-1]][4:]) - 2:03d}")
     out = []
     for rec in r.iterRecords():
         val = 0
+        if last_presence is not None and rec[last_presence] == 4:
+            out.append(0)
+            continue
         for i in reversed(num_cols):
             v = rec[i] or 0
             if v:

@@ -90,8 +90,8 @@ class HubPoints:
 
     def __call__(self, code: str) -> rm.Hub:
         u, geom = self.units[code], self.shapes[code]
-        hit = self.s12_tree.query(geom, predicate="intersects")
-        if len(hit):
+        hit = [k for k in self.s12_tree.query(geom, predicate="intersects") if self.s12_pax[k] > 0]   # 0 = 폐지·자료 없음
+        if hit:
             i = max(hit, key=lambda k: (self.s12_pax[k], -k))
             name, pt, _ = self.s12[i]
             return rm.Hub("", code, round(pt.y, 6), round(pt.x, 6), name + "駅", "s12")
