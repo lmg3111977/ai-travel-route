@@ -32,10 +32,14 @@ def pin_expiry_targets(mymaps_rows, now):
 
 
 def reimport_keeps_nulls() -> bool:
-    """재적재(import_mymaps_kml)가 이미 있는 행을 건드리지 않는지 — NULL로 지운 핀이 되살아나지 않는다."""
+    """재적재(import_mymaps_kml)가 이미 있는 행의 좌표를 건드리지 않는지 — NULL로 지운 핀이 되살아나지 않는다.
+    D-087부터 기존 행은 비어 있는 unit_code만 채운다."""
     from import_mymaps_kml import UPSERT_SQL
 
-    return "ON CONFLICT (map_id, layer, name_norm) DO NOTHING" in " ".join(UPSERT_SQL.split())
+    sql = " ".join(UPSERT_SQL.split())
+    conflict = sql.split("ON CONFLICT (map_id, layer, name_norm)", 1)
+    return len(conflict) == 2 and conflict[1].strip() == (
+        "DO UPDATE SET unit_code = EXCLUDED.unit_code WHERE mymaps_row.unit_code IS NULL")
 
 
 def end_checks(s):
@@ -49,7 +53,7 @@ def end_checks(s):
         line(s["cache_over_30d"] == 0, f"30일 넘은 구글 위치 캐시 없음 (남은 {s['cache_over_30d']})"),
         line(s["google_cache_without_cache"] == 0,
              f"coord_source=google_cache인데 캐시가 없는 서비스 중 도시의 활성 장소 없음 ({s['google_cache_without_cache']})"),
-        line(reimport_keeps_nulls(), "재적재가 지운 핀을 되살리지 않음(import_mymaps_kml ON CONFLICT DO NOTHING)"),
+        line(reimport_keeps_nulls(), "재적재가 지운 핀을 되살리지 않음(import_mymaps_kml 기존 행은 빈 unit_code만 채움)"),
     ]
 
 

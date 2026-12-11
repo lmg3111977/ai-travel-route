@@ -36,7 +36,7 @@ def test_end_checks_pass_and_fail():
     ok = ec.end_checks({"searched_with_pin": 0, "expired_pins": 0, "gallery_with_geom": 0,
                         "cache_over_30d": 0, "google_cache_without_cache": 0})
     assert all(line.startswith("PASS") for line in ok)
-    assert any("재적재" in line for line in ok)   # 재적재가 핀을 되살리지 않는지(ON CONFLICT DO NOTHING) 정적 검사
+    assert any("재적재" in line for line in ok)   # 재적재가 핀을 되살리지 않는지(기존 행은 빈 unit_code만 채움) 정적 검사
     bad = ec.end_checks({"searched_with_pin": 2, "expired_pins": 0, "gallery_with_geom": 1,
                          "cache_over_30d": 0, "google_cache_without_cache": 0})
     assert sum(line.startswith("FAIL") for line in bad) == 2
