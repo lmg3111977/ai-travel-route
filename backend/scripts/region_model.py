@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 
 LIMIT = 90          # 권역 경계(편도 분)
 RING_A = 45
+BOUNDARY = (75, 105)   # 시간표 확인 대상 모델 분 [조정] 설계 10.3 — 섬(연결 경유)도 105분 넘으면 대상 아님
 MAIN_LANDMASSES = ("honshu", "hokkaido", "kyushu", "shikoku", "okinawa")
 EARTH_KM = 6371.0
 V_RANGE = (0.4, 2.0)
@@ -165,9 +166,10 @@ def build(units: dict[str, Unit], seeds: Sequence[Hub], m: TimeModel, links: Seq
           hub_point_of: Callable[[str], Hub], name_en_of: Callable[[str], tuple[str, str]],
           overrides: dict[str, str] | None = None, checks: dict[tuple[str, str], int] | None = None,
           report: dict[tuple[str, str], str] | None = None, frozen: dict[str, tuple] | None = None,
-          reserved: set[str] | None = None) -> BuildResult:
+          reserved: set[str] | None = None, fixed_codes: dict[str, str] | None = None) -> BuildResult:
     """권역 만들기(설계 11절). frozen = 단위 → (region, ring, minutes, basis)(11.7 고정 모드).
-    reserved = 새 권역 코드로 쓰면 안 되는 이름(기존 city·출발 지점 코드)."""
+    reserved = 새 권역 코드로 쓰면 안 되는 이름(기존 city·출발 지점 코드).
+    fixed_codes = 단위 → 권역 코드(고정 모드에서 앞 거점의 코드를 그대로 씀)."""
     overrides, checks, report, frozen = overrides or {}, checks or {}, report or {}, frozen or {}
     warnings: list[str] = []
     taken = set(reserved or ()) | {s.city for s in seeds}
@@ -199,8 +201,11 @@ def build(units: dict[str, Unit], seeds: Sequence[Hub], m: TimeModel, links: Seq
             covered.add(code)
 
     def new_hub(code: str, rnd: int):
-        name_en, pref_en = name_en_of(code)
-        city = region_code(name_en, pref_en, taken)
+        if code in (fixed_codes or {}):
+            city = fixed_codes[code]
+        else:
+            name_en, pref_en = name_en_of(code)
+            city = region_code(name_en, pref_en, taken)
         taken.add(city)
         hub = replace(hub_point_of(code), city=city, unit=code)
         kind = "new" if units[code].landmass in MAIN_LANDMASSES else "island"
@@ -257,9 +262,9 @@ def build(units: dict[str, Unit], seeds: Sequence[Hub], m: TimeModel, links: Seq
         rep = report.get((city_of_hub[hu], code))
         if rep is not None and (rep in ("a", "b", "hub")) != (est <= LIMIT):
             reason = "disagree"
-        elif _via_link(Hub("", hu, 0, 0, "", ""), units[code], units) and est >= 60:
+        elif _via_link(Hub("", hu, 0, 0, "", ""), units[code], units) and 60 <= est <= BOUNDARY[1]:
             reason = "island"
-        elif 75 <= est <= 105:
+        elif BOUNDARY[0] <= est <= BOUNDARY[1]:
             reason = "boundary"
         if reason:
             todo.append({"hub_unit": hu, "unit": code, "est_min": _round_min(est), "reason": reason,

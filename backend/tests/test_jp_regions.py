@@ -1,5 +1,7 @@
 """전국 권역(D-087) 시험: 행정경계 단위·권역 모델·적재 스크립트를 DB·네트워크 없이 작은 세계로 본다."""
+import csv as _csv
 import importlib.util
+import json as _json
 import sys
 from pathlib import Path
 
@@ -297,6 +299,19 @@ def test_todo_reasons():
     assert todo[("H", "P")]["minutes"] == 70 and todo[("H", "P")]["est_min"] == 80
     assert todo[("H", "Q")]["reason"] == "disagree" and todo[("H", "Q")]["est_min"] == 100
     assert todo[("H", "I")]["reason"] == "island" and todo[("H", "I")]["est_min"] == 65
+    far = model.build(units, [seed], model.DEFAULT_MODEL, [model.Link("H", "I", "ferry", 200)], _hub_at(units), _name)
+    assert ("H", "I") not in {(t["hub_unit"], t["unit"]) for t in far.todo}   # 연결 너머라도 105분 넘으면 대상 아님
+
+
+def test_fit_samples_drop_far_pairs():
+    br = load("build_regions")
+    units = {"H": {"rep_lat": "35.0", "rep_lng": "135.0", "landmass": "honshu"},
+             "N": {"rep_lat": str(35.0 + 30 / KM_PER_DEG), "rep_lng": "135.0", "landmass": "honshu"},
+             "F": {"rep_lat": str(35.0 + 70 / KM_PER_DEG), "rep_lng": "135.0", "landmass": "honshu"}}
+    seeds = [model.Hub("s0", "H", 35.0, 135.0, "", "")]
+    judg = [{"hub_city": "s0", "unit": u, "ring": "b", "min_lo": "40", "min_hi": "50", "bus": "false"} for u in ("N", "F")]
+    got = br.fit_samples(judg, seeds, units)
+    assert len(got) == 1 and got[0][0] == pytest.approx(30, abs=0.01) and got[0][2] == 45   # 90분 안만 판정된 먼 쌍은 잘림 편향
 
 
 def test_region_code_slug():
@@ -315,3 +330,124 @@ def test_frozen_units_keep_primary():
     assert "U1" not in [r["hub_unit"] for r in res.regions]
     assert any(w.startswith("frozen-over90 U1: s0 95") for w in res.warnings)
     assert any(w.startswith("frozen U1: s0 → ") for w in res.warnings)
+
+
+# ---------- 작업 7: 권역 만들기 CLI ----------
+
+
+TOY_BOXES = {   # 코드 → (현 이름, 시정촌 이름, 영어, 인구, bbox(lng0, lat0, lng1, lat1), landmass)
+    "27100": ("大阪府", "大阪市", "Osaka", 2_750_000, (135.45, 34.65, 135.55, 34.75), "honshu"),
+    "27140": ("大阪府", "堺市", "Sakai", 820_000, (135.45, 34.55, 135.55, 34.65), "honshu"),
+    "13100": ("東京都", "特別区部", "", 9_700_000, (139.70, 35.60, 139.85, 35.75), "honshu"),
+    "20202": ("長野県", "松本市", "Matsumoto", 240_000, (137.90, 36.20, 138.00, 36.30), "honshu"),
+    "47214": ("沖縄県", "宮古島市", "Miyakojima", 53_000, (125.25, 24.75, 125.35, 24.85), "L47214"),
+}
+
+
+def _toy_inputs(tmp_path):
+    import shapefile
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    n03 = tmp_path / "n03.shp"
+    w = shapefile.Writer(str(n03), shapeType=shapefile.POLYGON, encoding="utf-8")
+    for f in ("N03_001", "N03_002", "N03_003", "N03_004", "N03_005", "N03_007"):
+        w.field(f, "C", 40)
+    for code, (pref, name, _, _, (x0, y0, x1, y1), _) in TOY_BOXES.items():
+        w.poly([[(x0, y0), (x0, y1), (x1, y1), (x1, y0), (x0, y0)]])
+        w.record(pref, "", "", name, "", code)
+    w.close()
+    n02 = tmp_path / "n02.shp"
+    w = shapefile.Writer(str(n02), shapeType=shapefile.POLYLINE, encoding="utf-8")
+    w.field("N02_005", "C", 40)
+    for name, (x, y) in {"松本": (137.97, 36.23), "北松本": (137.95, 36.25)}.items():
+        w.line([[(x, y), (x + 0.002, y)]])
+        w.record(name)
+    w.close()
+    s12 = tmp_path / "s12.shp"
+    w = shapefile.Writer(str(s12), shapeType=shapefile.POLYLINE, encoding="utf-8")
+    w.field("S12_001", "C", 40)
+    w.field("S12_009", "N", 11)
+    for name, (x, y), pax in (("松本", (137.97, 36.23), 20000), ("北松本", (137.95, 36.25), 900)):
+        w.line([[(x, y), (x + 0.002, y)]])
+        w.record(name, pax)
+    w.close()
+    with open(seed / "jp_units.csv", "w", encoding="utf-8", newline="") as f:
+        wr = _csv.writer(f, lineterminator="\n")
+        wr.writerow(["code", "pref_code", "name_ja", "name_en", "gun_ja", "kind", "population", "size_band",
+                     "rep_lat", "rep_lng", "rep_source", "has_station", "landmass"])
+        for code, (_, name, en, pop, (x0, y0, x1, y1), lm) in TOY_BOXES.items():
+            wr.writerow([code, int(code[:2]), name, en, "", "city", pop, "large", (y0 + y1) / 2, (x0 + x1) / 2,
+                         "wikidata", "true", lm])
+    (seed / "jp_unit_pins.csv").write_text("unit,pins\n27140,3\n20202,1\n", encoding="utf-8")
+    (seed / "jp_report_judgments.csv").write_text("unit,hub_city,ring,min_lo,min_hi,bus,source\n", encoding="utf-8")
+    (seed / "jp_links.csv").write_text("unit_a,unit_b,mode,minutes,source_url,checked_on,note\n", encoding="utf-8")
+    (seed / "jp_hub_overrides.csv").write_text("unit,action,reason\n", encoding="utf-8")
+    cities = {"cities": {
+        "osaka": {"name_ko": "오사카", "start_points": {"namba": {"lat": 34.6664, "lng": 135.501},
+                                                       "umeda": {"lat": 34.7025, "lng": 135.4959}}},
+        "tokyo": {"name_ko": "도쿄", "start_points": {"shinjuku": {"lat": 35.6896, "lng": 139.7006},
+                                                     "tokyo": {"lat": 35.6812, "lng": 139.7671}}}}}
+    (seed / "cities.json").write_text(_json.dumps(cities, ensure_ascii=False), encoding="utf-8")
+    return ["--seed-dir", str(seed), "--n03", str(n03), "--n02", str(n02), "--s12", str(s12),
+            "--map-out", str(tmp_path / "map.html")], seed
+
+
+def _read(path):
+    with open(path, encoding="utf-8", newline="") as f:
+        return list(_csv.DictReader(f))
+
+
+def test_build_regions_cli_on_toy_inputs(tmp_path, capsys):
+    br = load("build_regions")
+    argv, seed = _toy_inputs(tmp_path)
+    assert br.main(argv) == 0
+    regions = {r["code"]: r for r in _read(seed / "jp_regions.csv")}
+    members = _read(seed / "jp_region_units.csv")
+    assert (seed / "jp_time_checks.csv").exists() and (seed / "jp_time_model.json").exists()
+    assert (tmp_path / "map.html").read_text(encoding="utf-8").startswith("<!doctype html>")
+    prim = [m["unit"] for m in members if m["is_primary"] == "true"]
+    assert sorted(prim) == sorted(TOY_BOXES)
+    assert (float(regions["osaka"]["hub_lat"]), float(regions["osaka"]["hub_lng"])) == (34.7025, 135.4959)
+    assert (float(regions["tokyo"]["hub_lat"]), float(regions["tokyo"]["hub_lng"])) == (35.6812, 139.7671)
+    assert regions["osaka"]["hub_unit"] == "27100" and regions["tokyo"]["hub_unit"] == "13100"
+    assert regions["miyakojima"]["hub_point_name_ja"] == "宮古島市役所" and regions["miyakojima"]["kind"] == "bundle"
+    mats = regions["matsumoto"]
+    assert (mats["kind"], mats["round"], mats["hub_point_source"], mats["hub_point_name_ja"]) == ("new", "1", "s12", "松本駅")
+    out = capsys.readouterr().out
+    assert "regions=4" in out and "units_without_primary=0" in out and "fit rail" in out
+
+
+def test_existing_checks_survive_rewrite(tmp_path):
+    br = load("build_regions")
+    argv, seed = _toy_inputs(tmp_path)
+    (seed / "jp_time_checks.csv").write_text(
+        "hub_unit,unit,est_min,reason,has_pins,minutes,mode,source_url,checked_on\n"
+        "27100,20202,999,boundary,true,300,rail,https://example.jp/t,2026-12-11\n", encoding="utf-8")
+    assert br.main(argv) == 0
+    rows = {(r["hub_unit"], r["unit"]): r for r in _read(seed / "jp_time_checks.csv")}
+    r = rows[("27100", "20202")]
+    assert (r["minutes"], r["mode"], r["source_url"], r["checked_on"]) == ("300", "rail", "https://example.jp/t", "2026-12-11")
+
+
+def test_freeze_pinned_keeps_all_hubs(tmp_path, capsys):
+    br = load("build_regions")
+    argv, seed = _toy_inputs(tmp_path)
+    assert br.main(argv) == 0
+    before = {r["code"] for r in _read(seed / "jp_regions.csv")}
+    old = [m for m in _read(seed / "jp_region_units.csv") if m["unit"] == "27140" and m["is_primary"] == "true"][0]
+    assert old["region"] == "osaka"
+    rows = _read(seed / "jp_time_checks.csv")
+    rows.append({"hub_unit": "27100", "unit": "27140", "est_min": "", "reason": "boundary", "has_pins": "true",
+                 "minutes": "95", "mode": "rail", "source_url": "https://example.jp/x", "checked_on": "2026-12-11"})
+    with open(seed / "jp_time_checks.csv", "w", encoding="utf-8", newline="") as f:
+        w = _csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    capsys.readouterr()
+    assert br.main(argv + ["--freeze-pinned"]) == 0
+    after = _read(seed / "jp_regions.csv")
+    assert before <= {r["code"] for r in after}                      # 앞 거점 전부 남음
+    assert "27140" not in {r["hub_unit"] for r in after}             # 고정 단위는 새 거점이 안 됨
+    new = [m for m in _read(seed / "jp_region_units.csv") if m["unit"] == "27140" and m["is_primary"] == "true"][0]
+    assert {k: new[k] for k in ("region", "ring", "minutes", "basis")} == {k: old[k] for k in ("region", "ring", "minutes", "basis")}
+    assert "frozen-over90 27140: osaka 95" in capsys.readouterr().out
