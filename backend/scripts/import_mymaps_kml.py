@@ -21,7 +21,6 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-import jp_geo
 from ingest_common import BACKEND, name_norm, print_stats, run_db
 
 K = "{http://www.opengis.net/kml/2.2}"
@@ -52,6 +51,8 @@ def read_overrides(path: Path) -> dict[tuple[str, str], str]:
 
 
 def parse_kml(path: Path, map_id: str, index: "jp_geo.UnitIndex", overrides: dict[tuple[str, str], str]):
+    import jp_geo  # 늦게 불러옴: expire_cache가 UPSERT_SQL만 읽을 때 shapely·pyshp가 없어도 되게
+
     doc = ET.parse(path).getroot().find(K + "Document")
     retrieved_at = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
     source_url = f"https://www.google.com/maps/d/viewer?mid={map_id}"
@@ -99,6 +100,8 @@ def parse_kml(path: Path, map_id: str, index: "jp_geo.UnitIndex", overrides: dic
 
 
 def build_index(n03_paths: list[Path], class_csv: Path = DEFAULT_CLASS) -> "jp_geo.UnitIndex":
+    import jp_geo
+
     designated = {}
     if class_csv.exists():
         with open(class_csv, encoding="utf-8", newline="") as f:

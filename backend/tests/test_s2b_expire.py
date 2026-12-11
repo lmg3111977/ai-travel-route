@@ -162,3 +162,14 @@ def test_apply_checks_reported_places_like_daily_job():
 def test_apply_without_checker_is_failure():
     assert ec.failed({"stopped": None, "overdue_dropped": 0, "missing_left": 0, "status_stopped": "no_checker"})
     assert not ec.failed({"stopped": None, "overdue_dropped": 0, "missing_left": 0, "status_stopped": None})
+
+
+def test_reimport_check_works_without_shapely():
+    # requirements-dev를 다시 깔지 않은 venv(shapely·pyshp 없음)에서도 expire_cache 끝 기준 검사가 돌아야 한다
+    import subprocess
+
+    code = ("import sys; sys.modules['shapely'] = None; sys.modules['shapefile'] = None; "
+            f"sys.path.insert(0, {str(BACKEND / 'scripts')!r}); "
+            "import expire_cache as ec; assert ec.reimport_keeps_nulls()")
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=BACKEND)
+    assert r.returncode == 0, r.stderr[-500:]
