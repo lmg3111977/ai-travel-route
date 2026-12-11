@@ -6,6 +6,7 @@
 - migrations/0008의 도쿄 bbox·출발 지점 = scripts/ingest_common.CITIES["tokyo"], 0008 전 DB에서 도시 읽기 폴백.
 가짜 LLM·가짜 구글·fixture. 네트워크·DB 없음."""
 import contextlib
+import csv
 import hashlib
 import itertools
 import json
@@ -470,7 +471,9 @@ def test_nationwide_note_reads_station_name_as_start():
 
 
 def test_nationwide_cities_are_consistent():
-    assert len(NEW_CITIES) == 46  # 묶음 49 − 오사카·도쿄 − 보류 미야코지마(대표 지점 없음). 보류 도시를 더하면 이 수도 고친다
+    # D-087: 새 도시 = 전국 권역 거점 전부(오사카·도쿄 제외). 거점이 늘어 숫자 고정 대신 권역 표와 대조
+    with open(BACKEND / "seed" / "jp_regions.csv", encoding="utf-8", newline="") as f:
+        assert set(NEW_CITIES) == {r["code"] for r in csv.DictReader(f)} - {"osaka", "tokyo"}
     start_codes = [s for c in COMMON.CITIES.values() for s in c.start_points]
     assert len(start_codes) == len(set(start_codes))  # 출발 지점 코드는 도시 사이에 겹치지 않는다(hints.start가 코드만 받음)
     area_codes = {a for areas in note_parser.CITY_AREAS.values() for a in areas}

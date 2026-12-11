@@ -72,41 +72,100 @@ def test_place_id_stable_and_prefixed():
 
 # ---------- 내 지도 KML ----------
 
-KML_SAMPLE = """<?xml version="1.0" encoding="UTF-8"?>
-<kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>지도</name>
-<Folder><name>간사이</name>
-  <Placemark><name>오사카성</name><description>설명은 버림</description>
-    <Point><coordinates>135.5262,34.6873,0</coordinates></Point></Placemark>
-  <Placemark><name>오사카성 </name>
-    <Point><coordinates>135.5263,34.6874,0</coordinates></Point></Placemark>
-  <Placemark><name>기요미즈데라</name>
-    <Point><coordinates>135.7850,34.9949,0</coordinates></Point></Placemark>
-</Folder>
-<Folder><name>간토</name>
-  <Placemark><name>오사카성</name>
-    <Point><coordinates>135.5262,34.6873,0</coordinates></Point></Placemark>
-  <Placemark><name>센소지</name>
-    <Point><coordinates>139.7967,35.7148,0</coordinates></Point></Placemark>
-</Folder></Document></kml>"""
+
+def _write_n03(path, units):
+    """작은 N03 shapefile: units = [(code, pref_name, city, (x0, y0, x1, y1)), ...]."""
+    import shapefile
+    w = shapefile.Writer(str(path), shapeType=shapefile.POLYGON, encoding="utf-8")
+    for f in ("N03_001", "N03_002", "N03_003", "N03_004", "N03_005", "N03_007"):
+        w.field(f, "C", 40)
+    for code, pref, city, (x0, y0, x1, y1) in units:
+        w.poly([[(x0, y0), (x0, y1), (x1, y1), (x1, y0), (x0, y0)]])
+        w.record(pref, "", "", city, "", code)
+    w.close()
+    return path
 
 
-def test_kml_parse_filters_bbox_and_dedupes(tmp_path):
+TOY_UNITS = [("27207", "大阪府", "高槻市", (135.0, 35.0, 135.1, 35.1)),
+             ("27321", "大阪府", "豊能町", (135.1, 35.0, 135.2, 35.1))]
+
+
+def _kml(folders):
+    body = "".join(
+        f"<Folder><name>{layer}</name>" + "".join(
+            f"<Placemark><name>{n}</name><description>버림</description>"
+            f"<Point><coordinates>{lng},{lat},0</coordinates></Point></Placemark>" for n, lat, lng in pins)
+        + "</Folder>" for layer, pins in folders)
+    return ('<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2">'
+            f"<Document><name>지도</name>{body}</Document></kml>")
+
+
+@pytest.fixture
+def toy_index():
+    import jp_geo   # scripts 경로는 위 load가 sys.path에 넣음(같은 모듈을 적재 스크립트도 import)
+    from shapely.geometry import box
+    return jp_geo.UnitIndex({code: box(*b) for code, _, _, b in TOY_UNITS})
+
+
+def test_kml_parse_assigns_units_and_skips_memo_layer(tmp_path, toy_index):
     f = tmp_path / "m.kml"
-    f.write_text(KML_SAMPLE, encoding="utf-8")
-    rows, stats = kml.parse_kml(f, map_id="MID")
-    keys = [(r["layer"], r["name_norm"]) for r in rows]
-    assert keys == [("간사이", "오사카성"), ("간토", "오사카성")]
-    assert stats == {"total": 5, "in_bbox": 3, "duplicates": 1, "rows": 2}
+    f.write_text(_kml([("간사이", [("다카쓰키", 35.05, 135.05), ("다카쓰키 ", 35.05, 135.05),
+                                  ("도요노", 35.05, 135.15), ("경계 밖", 35.1 + 0.004, 135.15)]),
+                       ("참고사항", [("메모", 35.05, 135.05)])]), encoding="utf-8")
+    rows, stats = kml.parse_kml(f, "MID", toy_index, {})
+    assert {(r["name_norm"], r["unit_code"]) for r in rows} == {
+        ("다카쓰키", "27207"), ("도요노", "27321"), ("경계 밖", "27321")}
+    assert stats == {"total": 5, "skipped_layer": 1, "duplicates": 1, "far_duplicates": 0, "snapped": 1,
+                     "overridden": 0, "unassigned": 0, "rows": 3}
     r = rows[0]
-    assert r["map_id"] == "MID" and r["lat"] == 34.6873 and r["lng"] == 135.5262
-    assert r["source_url"] == "https://www.google.com/maps/d/viewer?mid=MID"
+    assert r["map_id"] == "MID" and r["source_url"] == "https://www.google.com/maps/d/viewer?mid=MID"
     assert "description" not in r
 
 
-def test_kml_upsert_never_revives_coords():
+def test_unassigned_pin_fails_with_list(tmp_path, capsys):
+    shp = _write_n03(tmp_path / "n03.shp", TOY_UNITS)
+    f = tmp_path / "m.kml"
+    f.write_text(_kml([("간사이", [("다카쓰키", 35.05, 135.05), ("바다 위 핀", 34.95, 135.05)])]), encoding="utf-8")
+    code = kml.main(["--kml", str(f), "--n03", str(shp), "--dry-run",
+                     "--overrides", str(tmp_path / "none.csv")])
+    out = capsys.readouterr().out
+    assert code == 1 and "바다 위 핀" in out and "unassigned=1" in out
+
+
+def test_override_assigns_unit(tmp_path, toy_index):
+    f = tmp_path / "m.kml"
+    f.write_text(_kml([("간사이", [("바다 위 핀", 34.95, 135.05)])]), encoding="utf-8")
+    rows, stats = kml.parse_kml(f, "MID", toy_index, {("간사이", "바다 위 핀"): "27207"})
+    assert rows[0]["unit_code"] == "27207" and stats["overridden"] == 1 and stats["unassigned"] == 0
+
+
+def test_same_name_far_apart_is_warned(tmp_path, toy_index, capsys):
+    f = tmp_path / "m.kml"
+    d184 = 184 / 111_320
+    f.write_text(_kml([("시코쿠", [("레오마", 35.05, 135.05), ("레오마", 35.05 + d184, 135.05)])]), encoding="utf-8")
+    rows, stats = kml.parse_kml(f, "MID", toy_index, {})
+    out = capsys.readouterr().out
+    assert stats["duplicates"] == 1 and stats["far_duplicates"] == 1 and len(rows) == 1
+    assert "레오마" in out and "184" in out
+
+
+def test_upsert_only_fills_missing_unit_code():
     sql = " ".join(kml.UPSERT_SQL.split())
-    assert "ON CONFLICT (map_id, layer, name_norm) DO NOTHING" in sql
+    assert "DO UPDATE SET unit_code = EXCLUDED.unit_code WHERE mymaps_row.unit_code IS NULL" in sql
+    assert "lat = EXCLUDED" not in sql and "lng = EXCLUDED" not in sql
     assert "'pending'" in sql
+
+
+def test_pins_out_counts_per_unit(tmp_path):
+    shp = _write_n03(tmp_path / "n03.shp", TOY_UNITS)
+    f = tmp_path / "m.kml"
+    f.write_text(_kml([("간사이", [("가", 35.05, 135.05), ("나", 35.06, 135.05), ("다", 35.05, 135.15)])]),
+                 encoding="utf-8")
+    out = tmp_path / "pins.csv"
+    code = kml.main(["--kml", str(f), "--n03", str(shp), "--dry-run", "--pins-out", str(out),
+                     "--overrides", str(tmp_path / "none.csv")])
+    assert code == 0
+    assert out.read_text(encoding="utf-8").splitlines() == ["unit,pins", "27207,2", "27321,1"]
 
 
 # ---------- 위키보이지 ----------
@@ -503,32 +562,18 @@ def test_tokyo_bbox_has_sensoji_not_osaka_castle():
 def test_unknown_city_is_rejected():
     with pytest.raises(ValueError, match="seoul"):
         common.get_city("seoul")
-    tokyo_kml = ["--kml", "a.kml", "--map-id", "m1"]  # 내 지도는 오사카 말고는 KML·map_id 필수
-    for mod, extra in ((kml, tokyo_kml), (wv, []), (ov, [])):
+    for mod in (wv, ov):   # 내 지도 적재는 전국이라 --city가 없음(D-087)
         assert mod.parse_args([]).city == "osaka"
-        assert mod.parse_args(["--city", "tokyo", *extra]).city == "tokyo"
+        assert mod.parse_args(["--city", "tokyo"]).city == "tokyo"
         with pytest.raises(SystemExit):
             mod.parse_args(["--city", "seoul"])
 
 
-def test_kml_defaults_only_for_osaka():
-    for argv in ([], ["--city", "osaka"]):
-        a = kml.parse_args(argv)
-        assert a.kml == kml.DEFAULT_KML and a.map_id == kml.DEFAULT_MAP_ID
-    for argv in (["--city", "tokyo"], ["--city", "tokyo", "--kml", "a.kml"], ["--city", "tokyo", "--map-id", "m1"],
-                 ["--city", "tokyo", "--kml", "a.kml", "--map-id", ""]):  # 빈 map_id도 거절(3차 T1-2)
-        with pytest.raises(SystemExit):
-            kml.parse_args(argv)
-    a = kml.parse_args(["--city", "tokyo", "--kml", "a.kml", "--map-id", "m1"])
-    assert (a.city, a.kml, a.map_id) == ("tokyo", Path("a.kml"), "m1")
-
-
-def test_kml_parse_tokyo_keeps_only_tokyo_pins(tmp_path):
-    f = tmp_path / "m.kml"
-    f.write_text(KML_SAMPLE, encoding="utf-8")
-    rows, stats = kml.parse_kml(f, map_id="MID", city="tokyo")
-    assert [(r["layer"], r["name_norm"]) for r in rows] == [("간토", "센소지")]
-    assert stats == {"total": 5, "in_bbox": 1, "duplicates": 0, "rows": 1}
+def test_kml_defaults():
+    a = kml.parse_args([])
+    assert a.kml == kml.DEFAULT_KML and a.map_id == kml.DEFAULT_MAP_ID
+    with pytest.raises(SystemExit):
+        kml.parse_args(["--city", "tokyo"])     # 전국 적재(D-087)라 도시 고르기 없음
 
 
 def test_wv_tokyo_rows_use_tokyo_city_and_bbox():
