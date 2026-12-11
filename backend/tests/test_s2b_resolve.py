@@ -653,7 +653,7 @@ def test_main_gallery_dry_run_passes_city_to_gallery_sql(monkeypatch, tmp_path, 
     assert seen[rg.GALLERY_SQL] == {"city": city}
     assert "갤러리=2" in out                                   # listed + expired
     assert "이름표에 없는 pending 핀 1건" in out                # not_listed
-    assert "단위 없는 pending 핀 4건" in out                    # 검색하지 않음
+    assert "주 권역 없는 대기·수동 핀(전국 기준 — 도시를 모름) 4건" in out              # 검색·반영하지 않음
 
 
 def test_main_others_dry_run_shows_pro_calls_and_skips_recorded(monkeypatch, tmp_path, capsys):
@@ -1000,8 +1000,10 @@ def test_usage_recorded_as_all(monkeypatch, tmp_path):
 
 
 def test_pins_without_unit_are_counted_not_searched():
+    # 단위가 없거나(적재 전) 단위에 주 권역이 없으면(load_regions 전) 조인에서 빠지므로, 대기·수동 행 모두 센다
     sql = " ".join(rg.NO_UNIT_SQL.split())
-    assert "unit_code IS NULL" in sql and "match_status = 'pending'" in sql
+    assert "match_status IN ('pending', 'manual')" in sql
+    assert "NOT EXISTS" in sql and "ru.unit = m.unit_code AND ru.is_primary" in sql
     assert "JOIN region_unit" in rg.GALLERY_SQL   # 단위 없는 핀은 갤러리 목록에 안 들어감(검색 0)
 
 

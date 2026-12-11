@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import re
 import sys
 from pathlib import Path
@@ -113,8 +112,7 @@ def pref_of_heading(heading: str) -> int | None:
 
 
 def hubs_ko() -> dict[str, str]:
-    cities = json.loads((SEED / "cities.json").read_text(encoding="utf-8"))["cities"]
-    out = {v["name_ko"]: code for code, v in cities.items()}
+    out = {v["name_ko"]: code for code, v in jp_geo.seed_cities(SEED).items()}
     out.update(HUB_ALIASES)
     return out
 

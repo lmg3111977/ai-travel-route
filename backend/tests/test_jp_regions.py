@@ -753,3 +753,16 @@ def test_saved_file_holds_hashes_only(tmp_path, monkeypatch, capsys):
                 continue
             assert v in ("", "true", "false") or (len(v) == 32 and all(ch in "0123456789abcdef" for ch in v)), (k, v)
     assert fp.read_file(tmp_path / "s.csv") == snap
+
+
+def test_seed_cities_exclude_d087_hub_cities():
+    # 작업 9로 cities.json에 새 거점 122곳이 들어가도, 권역 생성 씨앗·노트 거점 이름은 원래 48곳(오사카·도쿄 + 46)만
+    seeds = jp_geo.seed_cities(SEED)
+    assert len(seeds) == 48 and {"osaka", "tokyo", "hakone"} <= set(seeds) and "miyakojima" not in seeds
+    notes = load("parse_region_notes")
+    assert "ama" not in notes.hubs_ko().values() and "osaka" in notes.hubs_ko().values()
+
+
+def test_seed_cities_without_hub_names_is_all_cities(tmp_path):
+    (tmp_path / "cities.json").write_text(_json.dumps({"cities": {"osaka": {}, "x": {}}}), encoding="utf-8")
+    assert set(jp_geo.seed_cities(tmp_path)) == {"osaka", "x"}

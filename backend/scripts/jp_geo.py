@@ -6,6 +6,7 @@ DB·네트워크를 쓰지 않는다. 받은 자료(`data/jp_open/`)는 경로 �
 from __future__ import annotations
 
 import csv
+import json
 import math
 import zipfile
 from collections.abc import Iterable, Iterator
@@ -297,3 +298,15 @@ def has_station(unit_geom: BaseGeometry, stations: STRtree) -> bool:
 def load_units_csv(path: Path) -> dict[str, dict]:
     with open(path, encoding="utf-8", newline="") as f:
         return {r["code"]: r for r in csv.DictReader(f)}
+
+
+def seed_cities(seed: Path) -> dict[str, dict]:
+    """권역 생성 씨앗 도시 = cities.json 중 D-087 새 거점(jp_hub_names.csv)이 아닌 것. 새 거점은 생성 결과라
+    다시 계산할 때 씨앗으로 넣으면 새·섬 권역이 모두 묶음(bundle)으로 바뀐다."""
+    cities = json.loads((seed / "cities.json").read_text(encoding="utf-8"))["cities"]
+    names = seed / "jp_hub_names.csv"
+    if not names.exists():
+        return cities
+    with names.open(encoding="utf-8", newline="") as f:
+        new = {r["code"] for r in csv.DictReader(f)}
+    return {k: v for k, v in cities.items() if k not in new}

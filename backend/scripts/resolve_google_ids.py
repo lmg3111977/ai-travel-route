@@ -8,7 +8,7 @@
   python -X utf8 scripts/resolve_google_ids.py --city all --phase gallery --dry-run     → 전국 갤러리(기본 --city osaka)
 
 도시(--city, D-087): 갤러리 핀의 도시는 DB에서 정한다 — mymaps_row.unit_code → region_unit 주 권역 → region.hub_city.
-  --city all(갤러리 단계만)은 모든 도시, --city <c>는 그 도시 핀만. 단위 없는 핀은 검색하지 않고 수만 출력한다.
+  --city all(갤러리 단계만)은 모든 도시, --city <c>는 그 도시 핀만. 주 권역 없는 대기·수동 핀은 건너뛰고 수만 출력한다.
   이름표(seed/mymaps_names.csv)·수동 확인 CSV(seed/mymaps_manual.csv)는 전국 한 파일이다. 이름표에 없는 핀은 건너뛴다.
   새 갤러리 장소의 active: 서비스 중인 도시(city.active)의 링 b(근교 B) 단위면 false, 그 밖은 true(설계 14.4).
   theme은 넣지 않는다 — 보강(enrich_places) 전에는 추천 질의(p.theme IS NOT NULL)에 안 나온다.
@@ -461,7 +461,7 @@ def clear_unresolved(path, pid):
 
 # ---------- DB ----------
 
-# 대기 핀 + 그 핀의 도시(단위의 주 권역 거점)·서비스 여부·링(D-087). 단위 없는 핀은 조인에서 빠진다(NO_UNIT_SQL로 셈).
+# 대기 핀 + 그 핀의 도시(단위의 주 권역 거점)·서비스 여부·링(D-087). 주 권역이 없는 핀은 조인에서 빠진다(NO_UNIT_SQL로 셈).
 GALLERY_SQL = """
 SELECT m.map_id, m.layer, m.name_norm, m.name, m.lat, m.lng, m.unit_code, r.hub_city AS city, ci.active AS live, ru.ring
 FROM mymaps_row m
@@ -471,7 +471,12 @@ JOIN city ci ON ci.code = r.hub_city
 WHERE m.match_status = 'pending' AND (%(city)s = 'all' OR r.hub_city = %(city)s)
 ORDER BY r.round, r.code, m.layer, m.name_norm
 """
-NO_UNIT_SQL = "SELECT count(*) FROM mymaps_row WHERE match_status = 'pending' AND unit_code IS NULL"
+# 단위가 없거나(KML 단위 배정 전) 단위에 주 권역이 없는(load_regions 전) 대기·수동 핀 — GALLERY_SQL·MANUAL_ROWS_SQL에서 빠진다
+NO_UNIT_SQL = """
+SELECT count(*) FROM mymaps_row m
+WHERE m.match_status IN ('pending', 'manual')
+  AND NOT EXISTS (SELECT 1 FROM region_unit ru WHERE ru.unit = m.unit_code AND ru.is_primary)
+"""
 
 
 OTHERS_SQL = """
@@ -814,7 +819,8 @@ def main(argv=None):
         if no_name:
             print(f"[resolve] 경고: 이름표에 없는 pending 핀 {no_name}건은 검색하지 않음({NAMES_CSV.name}에 더한 뒤 다시).")
         if no_unit:
-            print(f"[resolve] 경고: 단위 없는 pending 핀 {no_unit}건은 검색하지 않음(import_mymaps_kml 단위 배정 확인).")
+            print(f"[resolve] 경고: 주 권역 없는 대기·수동 핀(전국 기준 — 도시를 모름) {no_unit}건은 검색·반영하지 않음"
+                  "(import_mymaps_kml 단위 배정·load_regions 적재 확인).")
         ready = min(args.details_limit, sum(_key(c) in waiting and decision_place_id(c) not in (None, "reject")
                                             for c in load_manual(args.manual_csv))) if args.phase == "gallery" else 0
         print_plan(p, args.phase, ready, skipped)

@@ -3,7 +3,7 @@
     .venv\\Scripts\\python -X utf8 scripts\\build_regions.py --n02 <N02 Station.shp> --s12 <S12 shp> [--n03 <N03>] [--freeze-pinned]
 
 읽는 것(seed/): jp_units.csv · jp_unit_pins.csv · jp_report_judgments.csv · jp_links.csv · jp_hub_overrides.csv ·
-cities.json · (있으면) jp_time_checks.csv의 확인 값 · jp_unit_name_en.csv(code,name_en — Wikidata 영어 이름 덮어쓰기).
+cities.json(씨앗 = jp_hub_names.csv의 새 거점을 뺀 48곳, jp_geo.seed_cities) · (있으면) jp_time_checks.csv의 확인 값 · jp_unit_name_en.csv(code,name_en — Wikidata 영어 이름 덮어쓰기).
 쓰는 것: jp_regions.csv · jp_region_units.csv · jp_time_checks.csv(확인 값 보존) · jp_time_model.json ·
 검토 지도 `data/jp_open/regions_map.html`(git 제외).
 --freeze-pinned(설계 11.7): 지금 jp_regions.csv의 거점을 모두 강제 거점으로 두고, 핀 있는 단위의 주 권역 행을 고정한다.
@@ -193,7 +193,7 @@ def main(argv=None) -> int:
     if missing:
         raise SystemExit(f"N03에 없는 단위 {missing[:10]}…({len(missing)})")
     index = jp_geo.UnitIndex(shapes)
-    cities = json.loads((seed / "cities.json").read_text(encoding="utf-8"))["cities"]
+    cities = jp_geo.seed_cities(seed)   # 새 거점(작업 9)은 생성 결과라 씨앗·예약 이름에서 뺀다
     seeds, names_ko = seed_hubs(cities, index, units)
 
     model_units = {c: rm.Unit(c, float(u["rep_lat"]), float(u["rep_lng"]), u["landmass"], u["has_station"] == "true",
