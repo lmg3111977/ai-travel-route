@@ -1,0 +1,88 @@
+unit_a,unit_b,mode,minutes,source_url,checked_on,note
+01367,01361,ferry,130,https://heartlandferry.jp/timetable/time3/,2026-12-11,奥尻-江差 ハートランドフェリー(4~11月 130分·12月 140분)
+01517,01214,ferry,115,https://heartlandferry.jp/timetable/time1/,2026-12-11,稚内-香深(礼文) ハートランドフェリー 06:35→08:30
+01519,01214,ferry,100,https://heartlandferry.jp/timetable/,2026-12-11,稚内-鴛泊(利尻) ハートランドフェリー
+13361,22205,ferry,45,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,熱海-大島 高速ジェット船 9:10→9:55
+13361,13100,ferry,105,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,竹芝-大島 高速ジェット船 8:35→10:20
+13362,13100,ferry,144,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,竹芝-利島 高速船 8:35→10:59
+13363,13100,ferry,170,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,竹芝-新島 8:35→11:25(利島 경유)
+13364,22205,ferry,95,https://www.tokaikisen.co.jp/boarding/searoute/,2026-12-11,熱海-神津島 高速ジェット船 95分(航路 안내 기재·현행 시간표 편 공식 미확인)
+13364,13100,ferry,220,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,竹芝-神津島 8:35→12:15
+13381,13100,ferry,390,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,竹芝-三宅島 大型客船 22:30→5:00(夜行)
+13382,13100,ferry,450,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,竹芝-御蔵島 大型客船 22:30→6:00(夜行)
+13401,13100,ferry,625,https://www.tokaikisen.co.jp/boarding/timetable/,2026-12-11,竹芝-八丈島 大型客船 22:30→8:55(夜行)
+13402,13401,ferry,180,https://www.islandaccess.metro.tokyo.lg.jp/faq/121/,2026-12-11,八丈島-青ヶ島 くろしお丸 약 3시간(공식 미확인)
+13421,13100,ferry,1440,https://www.ogasawarakaiun.co.jp/service/index.html,2026-12-11,竹芝-父島 おがさわら丸 11:00→翌11:00
+15224,15100,ferry,67,https://www.sadokisen.co.jp/timetable/wp-content/uploads/sites/15/2026/01/timetable_2026.pdf,2026-12-11,新潟-両津 ジェットフォイル 67分(카페리 150分)
+15224,15222,ferry,160,https://www.sadokisen.co.jp/timetable/wp-content/uploads/sites/15/2026/01/timetable_2026.pdf,2026-12-11,直江津-小木 こがね丸(운항일 한정)
+15586,15212,ferry,60,https://awashimakisen.co.jp/,2026-12-11,岩船-粟島 高速船きらら 8:00→9:00(2025년판 PDF·공식 미확인·겨울은 보통선 95분일 수 있음)
+01202,02423,ferry,90,https://www.tsugarukaikyo.co.jp/service/timetable/hakodate-oma/,2026-12-11,函館-大間 津軽海峡フェリー(2便/日)
+01202,02201,ferry,220,https://www.tsugarukaikyo.co.jp/service/timetable/hakodate-aomori/,2026-12-11,函館-青森 津軽海峡フェリー(홋카이도↔혼슈 일반 열차 없음 — 세이칸 터널은 신칸센만)
+37203,33202,rail,14,https://timetable.jr-odekake.net/train-timetable/75391?date=20261117,2026-12-11,快速マリンライナー 児島05:57→坂出06:11
+36202,28100,road,46,https://www.jr-shikokubus.co.jp/businfo/awa_ex/timetable_kobe.pdf,2026-12-11,阿波エクスプレス神戸号 高速舞子8:10→鳴門公園口8:56
+28226,28203,ferry,13,https://www.jenova-line.co.jp/jikoku.php,2026-12-11,淡路ジェノバライン 岩屋↔明石 約13分
+28224,36202,road,13,https://www.awaji-kotsu.co.jp/_assets/d762e18f435947a5af53e214e409edf2/2010ff933887412ebc4b1dc34395fff3/l_2060_current.pdf,2026-12-11,淡路交通 淡路・徳島線 西淡志知7:18→鳴門公園口7:31
+28205,36202,road,36,https://www.awaji-kotsu.co.jp/_assets/d762e18f435947a5af53e214e409edf2/2010ff933887412ebc4b1dc34395fff3/l_2060_current.pdf,2026-12-11,淡路交通 洲本BC6:55→鳴門公園口7:31
+28205,28100,road,86,https://www.awaji-kotsu.co.jp/express/,2026-12-11,淡路交通 三ノ宮・洲本線 최단 1時間26分(노선 안내 표기)
+28224,28100,road,74,https://www.awaji-kotsu.co.jp/express/,2026-12-11,淡路交通 舞子・福良線 최단 1時間14分(노선 안내 표기)
+32528,32201,ferry,145,https://www.oki-kisen.co.jp/files/original/202612110838047081f1119db.pdf,2026-12-11,フェリーおき 西郷↔七類 145分(통년)
+32528,32201,ferry,69,https://www.oki-kisen.co.jp/files/original/202612110838047081f1119db.pdf,2026-12-11,高速船レインボージェット 西郷→七類(4~10월·12/1~2/29 休航)
+32525,32201,ferry,109,https://www.oki-kisen.co.jp/files/original/202612110838047081f1119db.pdf,2026-12-11,レインボージェット 菱浦→七類(4~10월)
+32525,31204,ferry,210,https://www.oki-kisen.co.jp/files/original/202612110838047081f1119db.pdf,2026-12-11,フェリーしらしま 菱浦→境港(통년)
+32526,32201,ferry,123,https://www.oki-kisen.co.jp/files/original/202612110838047081f1119db.pdf,2026-12-11,レインボージェット 別府→七類(4~10월)
+32526,31204,ferry,180,https://www.oki-kisen.co.jp/files/original/202612110838047081f1119db.pdf,2026-12-11,フェリーしらしま 別府→境港(통년)
+32527,31204,ferry,145,https://www.oki-kisen.co.jp/files/original/202612110838047081f1119db.pdf,2026-12-11,フェリーしらしま 来居→境港(통년)
+34215,34202,ferry,11,https://setonaikaikisen.co.jp/kouro/highspeedship3/,2026-12-11,呉⇔小用 高速船 呉7:23→小用7:34(2022-12 기준 표기·현행 공식 미확인)
+34215,34100,ferry,21,http://setonaikaikisen.co.jp/kouro/highspeedship2/,2026-12-11,広島(宇品)→小用 高速船 21~22分(2022-12 기준 표기·현행 공식 미확인)
+34431,34203,ferry,20,https://www.city.kure.lg.jp/uploaded/life/172317_457585_misc.pdf,2026-12-11,竹原→垂水 6:05→6:25(呉市 배포 항로표 2026-01)
+34431,34212,ferry,35,https://www.city.kure.lg.jp/uploaded/life/172317_457585_misc.pdf,2026-12-11,安芸津フェリー 大西→安芸津(呉市 배포 항로표)
+35305,35212,road,10,https://www.city-yanai.jp/uploaded/attachment/43362.pdf,2026-12-11,大島大橋 경유 防長交通 大畠駅~周防大島(노선 존재만 확인·분은 추정·공식 미확인)
+37364,33204,ferry,15,https://shikokukisen.com/uno-miyanoura/,2026-12-11,四国汽船 宇野13:30→宮浦13:45 旅客船
+37364,37201,ferry,30,https://shikokukisen.com/takamatsu-miyanoura/,2026-12-11,四国汽船 高松7:20→宮浦7:50 高速旅客船
+37322,37201,ferry,35,https://www.shikokuferry.com/route4,2026-12-11,小豆島フェリー 高松7:40→土庄8:15 高速艇
+37322,33204,ferry,60,https://www.shodoshima-ferry.co.jp/timetable/,2026-12-11,小豆島豊島フェリー 土庄7:35→宇野8:35 旅客船
+37324,28201,ferry,100,https://www.shikokuferry.com/route1/,2026-12-11,小豆島フェリー 姫路7:50→福田9:30
+38356,34205,ferry,7,https://www.navitime.co.jp/diagram/timetable?node=00035429&lineId=00003430,2026-12-11,家老渡フェリー 上弓削⇔家老渡(因島) 5~7分(공식 페이지 접속 실패·공식 미확인)
+40100,35201,rail,7,https://timetable.jr-odekake.net/line-timetable/2241,2026-12-11,JR山陽本線 下関05:52→門司05:59 普通
+42207,42208,road,45,https://mb.jorudan.co.jp/os/bus/4201/stop/151137.html,2026-12-11,西肥バス 松浦駅前~平戸桟橋(노선 존재만 확인·분은 추정·공식 미확인)
+42207,42202,road,95,https://mb.jorudan.co.jp/os/bus/4201/line/31845.html,2026-12-11,西肥バス 佐世保駅前~平戸桟橋 半急(분은 추정·공식 미확인)
+42209,40130,ferry,140,https://wwwtb.mlit.go.jp/kyushu/content/000234964.pdf,2026-12-11,九州郵船 ジェットフォイル 博多~厳原 2:20(国交省 2020 자료·현행 공식 미확인)
+42210,40130,ferry,70,https://wwwtb.mlit.go.jp/kyushu/content/000234964.pdf,2026-12-11,九州郵船 ジェットフォイル 博多~郷ノ浦 1:10(国交省 2020 자료·현행 공식 미확인)
+42210,41202,ferry,105,https://www.pa.qsr.mlit.go.jp/karatsu/minato/files/2026karatsu-port_pamphlet.pdf,2026-12-11,九州郵船 唐津東港~印通寺 フェリー 約1時間45分
+42211,42201,ferry,85,https://wwwtb.mlit.go.jp/kyushu/content/000234964.pdf,2026-12-11,九州商船 ジェットフォイル 長崎~福江 1:25(国交省 2020 자료·현행 공식 미확인)
+42383,42202,ferry,130,https://kyusho.co.jp/img/schedule/令和6年度全線時刻表.pdf,2026-12-11,九州商船 高速船 佐世保~小値賀 2時間10分(예약 사이트 값·공식 미확인)
+42411,42202,ferry,85,https://kyusho.co.jp/img/schedule/令和6年度全線時刻表.pdf,2026-12-11,九州商船 高速船 佐世保~有川 1時間25分(예약 사이트 값·공식 미확인)
+42411,42201,ferry,103,https://kyusho.co.jp/img/schedule/令和6年度全線時刻表.pdf,2026-12-11,九州商船 長崎7:50→有川9:33 高速船(2024년도 PDF)
+43212,43213,road,25,https://transfer.navitime.biz/sankobus/pc/diagram/BusCourseSearch?busstopId=00271223,2026-12-11,九州産交バス 松島~三角(분은 추정·공식 미확인)
+43212,43100,road,90,https://mb.jorudan.co.jp/os/bexp/line/0103/,2026-12-11,快速あまくさ号 松島~熊本桜町(분은 추정·공식 미확인)
+43215,43213,road,85,https://mb.jorudan.co.jp/os/bexp/line/0103/,2026-12-11,快速あまくさ号 本渡BC~三角(분은 추정·공식 미확인)
+43215,43100,road,125,https://mb.jorudan.co.jp/os/bexp/line/0103/,2026-12-11,快速あまくさ号 本渡BC~熊本桜町(분은 추정·공식 미확인)
+44322,44214,ferry,20,https://tabi-mag.jp/ot0796/,2026-12-11,姫島村営フェリー 伊美港~姫島港 約20分(관광 사이트·공식 미확인)
+46213,46201,ferry,95,https://www.pref.kagoshima.jp/ap01/chiiki/kumage/chiiki/documents/119997_20250314135720-1.pdf,2026-12-11,トッピー&ロケット 鹿児島→西之表 1:35(鹿児島県 자료)
+46213,46210,ferry,65,https://www.pref.kagoshima.jp/ap01/chiiki/kumage/chiiki/documents/119997_20250314135720-1.pdf,2026-12-11,高速船 西之表→指宿 1:05(鹿児島県 자료)
+46222,46201,ferry,660,https://travel.willer.co.jp/ferry/carrier/89.html,2026-12-11,マルエー/マリックス 鹿児島~名瀬 約11時間(공식 미확인)
+46303,46201,ferry,180,https://mishimamura.com/system/wp-content/uploads/2025/09/202511ferry-00.pdf,2026-12-11,フェリーみしま 鹿児島9:30→竹島12:30
+46304,46201,ferry,420,https://www.ne.jp/asahi/aruzou/news/tokara/toshima_jikoku.htm,2026-12-11,フェリーとしま2 鹿児島~口之島 約7時間(분은 추정·공식 미확인)
+46404,43215,ferry,30,https://www.pref.kagoshima.jp/ac08/pr/gaiyou/kotu/ship.html,2026-12-11,蔵之元~牛深 フェリー 約30分(운항·시각 공식 미확인·추정)
+46505,46210,ferry,75,https://www.pref.kagoshima.jp/ap01/chiiki/kumage/chiiki/documents/119997_20250314135720-1.pdf,2026-12-11,高速船 宮之浦→指宿 1:15(鹿児島県 자료)
+46505,46201,ferry,110,https://www.pref.kagoshima.jp/ap01/chiiki/kumage/chiiki/documents/119997_20250314135720-1.pdf,2026-12-11,高速船 宮之浦→鹿児島 1:50(鹿児島県 자료)
+46529,46222,ferry,180,https://www.aline-ferry.com/cms/wp-content/uploads/2019/03/9cffd0123c090c6e03948e6b080e97e8.pdf,2026-12-11,喜界(湾)~名瀬 約3時間(추정·공식 미확인)
+46530,46222,ferry,220,https://www.aline-ferry.com/cms/wp-content/uploads/2019/03/9cffd0123c090c6e03948e6b080e97e8.pdf,2026-12-11,名瀬~亀徳 約3時間40分(추정·공식 미확인)
+46533,46530,ferry,120,https://www.aline-ferry.com/cms/wp-content/uploads/2019/03/9cffd0123c090c6e03948e6b080e97e8.pdf,2026-12-11,和泊~亀徳 約2時間(추정·공식 미확인)
+46535,46533,ferry,85,https://www.aline-ferry.com/cms/wp-content/uploads/2019/03/9cffd0123c090c6e03948e6b080e97e8.pdf,2026-12-11,与論~和泊 約1時間25分(추정·공식 미확인)
+47201,46201,ferry,1500,https://travel.willer.co.jp/ferry/search/okinawa/naha/kagoshima/kagoshimashinko/20261105/,2026-12-11,マルエーフェリー 那覇-鹿児島 約25時間(공식 미확인)
+47315,47308,ferry,30,https://www.iejima.org/document/2015012100097/,2026-12-11,伊江村営カーフェリー 本部港-伊江港 所要時間30分
+47353,47201,ferry,40,https://www.vill.tokashiki.okinawa.jp/material/files/group/1/20261001.pdf,2026-12-11,高速船マリンライナーとかしき 泊9:00→渡嘉敷9:40
+47353,47201,ferry,70,https://www.vill.tokashiki.okinawa.jp/material/files/group/1/20261001.pdf,2026-12-11,フェリーとかしき 泊10:00→渡嘉敷11:10
+47354,47201,ferry,50,https://www.vill.zamami.okinawa.jp/ship/,2026-12-11,高速船クィーンざまみ 泊9:00→座間味9:50(直行)
+47354,47201,ferry,120,https://www.vill.zamami.okinawa.jp/ship/,2026-12-11,フェリーざまみ 泊10:00→座間味12:00
+47355,47201,ferry,120,https://www.vill.aguni.okinawa.jp/material/files/group/1/unkou_2026_12.pdf,2026-12-11,ニューフェリーあぐに 泊港-粟国港 約2時間
+47356,47201,ferry,115,http://www.vill.tonaki.okinawa.jp/sp/detail.jsp?id=57542&menuid=12311&funcid=1,2026-12-11,久米商船 泊9:00→渡名喜10:55
+47357,47201,ferry,840,https://www.vill.minamidaito.okinawa.jp/site/iju/713.html,2026-12-11,大東海運 泊港-南大東 約14時間(월 약 5회)
+47358,47201,ferry,900,https://vill.kitadaito.okinawa.jp/kankou/access.html,2026-12-11,大東海運 泊港-北大東(추정·공식 미확인)
+47359,47306,ferry,80,https://www.vill.iheya.okinawa.jp/soshiki/9/1144.html,2026-12-11,伊平屋村営フェリー 運天港-前泊港 約80分
+47360,47306,ferry,55,https://www.vill.izena.okinawa.jp/about/access/,2026-12-11,フェリーいぜな尚円 運天港-仲田港 約55分
+47361,47201,ferry,170,https://www.town.kumejima.okinawa.jp/sightsee/kumejima-trip2018/,2026-12-11,久米商船フェリー琉球 泊港-兼城港 直行 2時間50分
+47375,47214,ferry,120,http://www.taramakaiun.com/,2026-12-11,多良間海運 平良港-多良間港 約2時間(일요일 운휴)
+47381,47207,ferry,10,https://www.aneikankou.co.jp/files/manager/pdf/timetable/2026.10.1-2027.3.31.pdf,2026-12-11,安栄観光 石垣離島ターミナル-竹富港 10~15分
+47382,47207,ferry,240,https://www.town.yonaguni.okinawa.jp/docs/2018042500011/about.html,2026-12-11,フェリーよなくに 石垣-久部良港 約4時間(주 2왕복)
