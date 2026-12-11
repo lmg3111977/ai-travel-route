@@ -103,3 +103,48 @@ def test_has_station_with_line_stations():
     tree = STRtree(lines)
     assert jp_geo.has_station(a, tree) and jp_geo.has_station(b, tree)
     assert not jp_geo.has_station(c, tree)
+
+
+# ---------- 작업 4: 보고서 판정 ----------
+
+notes = load("parse_region_notes")
+
+
+def test_parse_minutes():
+    assert notes.parse_minutes("난바 10~15 `[추정]`") == (10, 15)
+    assert notes.parse_minutes("15 `[추정]`") == (15, 15)
+    assert notes.parse_minutes("능세 전철 환승, 60~85 `[추정]`") == (60, 85)
+    assert notes.parse_minutes("0") == (0, 0) and notes.parse_minutes("철도 없음") is None
+    assert notes.parse_minutes("산간·버스, 2시간+ [추정]") == (120, 120)
+    assert notes.parse_minutes("마쓰에 25분 (jprail)") == (25, 25)
+
+
+def test_parse_verdict():
+    hubs = {"오사카": "osaka", "교토": "kyoto"}
+    assert notes.parse_verdict("오사카 근교 A(커버만)", hubs) == ("osaka", "a")
+    assert notes.parse_verdict("오사카 근교 B(커버만, 일부)", hubs) == ("osaka", "b")
+    assert notes.parse_verdict("오사카 거점", hubs) == ("osaka", "hub")
+    assert notes.parse_verdict("묶음 밖", hubs) == (None, "out")
+    more = {"나고": "nago", "나고야": "nagoya", "마쓰에": "matsue", "돗토리": "tottori"}
+    assert notes.parse_verdict("나고야 묶음·근교 B", more) == ("nagoya", "b")       # 긴 이름 먼저
+    assert notes.parse_verdict("마쓰에 묶음 · 근교 A (돗토리 묶음 B 겹침)", more) == ("matsue", "a")
+
+
+def test_expand_units():
+    by = {(27, "豊能町"): "27321", (27, "能勢町"): "27322", (27, "大阪市"): "27100"}
+    assert notes.expand_units("豊能郡(豊能町·能勢町)", 27, by) == ["27321", "27322"]
+    assert notes.expand_units("大阪市", 27, by) == ["27100"]
+    assert notes.expand_units("豊能郡(豊能·能勢)", 27, by) == ["27321", "27322"]        # 町 글자 없는 목록
+    assert notes.expand_units("豊能郡", 27, by, {(27, "豊能郡"): ["27321", "27322"]}) == ["27321", "27322"]
+    assert notes.expand_units("東京23区", 13, {}) == ["13100"]
+
+
+def test_circled_hub_legend_and_pref_heading():
+    legend = notes.circled_legend("- 판정 표기: ①도쿄 ②요코하마 ③하코네. \"(커버만)\"은")
+    assert legend == {"①": "도쿄", "②": "요코하마", "③": "하코네"}
+    assert notes.pref_of_heading("### 東京都 (23区 1단위)") == 13
+    assert notes.pref_of_heading("### 京都府") == 26
+    assert notes.pref_of_heading("### 福岡") == 40
+    assert notes.pref_of_heading("### 오키나와현(沖縄県)") == 47
+    assert notes.pref_of_heading("### 효고현") == 28
+    assert notes.pref_of_heading("### 石狩振興局") == 1
