@@ -3,6 +3,7 @@
 좌표는 모두 지어낸 값이다(갤러리 핀 아님).
 """
 import csv
+import re
 import json
 import sys
 from pathlib import Path
@@ -67,13 +68,18 @@ def test_name_score_ignores_empty():
 
 # ---------- 이름 CSV ----------
 
-def test_seed_names_cover_48_rows_without_coordinates():
+def test_seed_names_cover_all_pins():
+    """D-087 핀 전량 적재: 전국 KML 핀 1,907개(오사카 48 + 새 1,859) 모두 이름 행, 좌표 열 없음."""
     with SEED.open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == 48
+    assert len(rows) == 1907
     assert set(rows[0]) == {"map_id", "layer", "name_norm", "name_ja", "name_en", "confidence"}
     assert {r["confidence"] for r in rows} <= {"high", "medium", "low"}
-    assert len({(r["map_id"], r["layer"], r["name_norm"]) for r in rows}) == 48
+    assert len({(r["map_id"], r["layer"], r["name_norm"]) for r in rows}) == 1907
+    ja = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
+    for r in rows:   # name_ja는 일본어 글자를 담는다(정식 이름이 로마자인 곳만 예외 — 그때는 영어 이름과 대소문자만 다름)
+        assert not r["name_ja"] or ja.search(r["name_ja"]) or r["name_ja"].casefold() == r["name_en"].casefold(), r
+        assert r["name_ja"] or not r["name_en"], r
     names = rg.load_names(SEED)
     assert names[(rows[0]["map_id"], rows[0]["layer"], rows[0]["name_norm"])]["name_ja"]
 
@@ -545,7 +551,7 @@ def test_tokyo_offline_gallery_needs_its_own_names_csv(capsys):
     with pytest.raises(SystemExit, match="tokyo_mymaps_names.csv"):
         rg.main(["--city", "tokyo", "--phase", "gallery", "--dry-run", "--offline"])
     rg.main(["--phase", "gallery", "--dry-run", "--offline"])  # 오사카는 그대로
-    assert "mymaps_names.csv 48곳" in capsys.readouterr().out
+    assert "mymaps_names.csv 1907곳" in capsys.readouterr().out
 
 
 def test_judge_other_uses_city_bbox():

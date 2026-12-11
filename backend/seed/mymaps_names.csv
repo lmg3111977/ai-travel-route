@@ -47,3 +47,1862 @@ map_id,layer,name_norm,name_ja,name_en,confidence
 1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이타미 스카이파크,伊丹スカイパーク,Itami Sky Park,high
 1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,덴덴타운 닛폰바시전기가,でんでんタウン 日本橋電気街,Den Den Town (Nipponbashi Electric Town),high
 1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,시바 료타로 기념관,司馬遼太郎記念館,Shiba Ryotaro Memorial Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,동유원지 (히가시유엔치),東遊園地,Higashi Yuenchi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,히메지 성,姫路城,Himeji Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,엔교지,圓教寺,Engyoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,코코엔,好古園,Koko-en Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,히메지 성 앵문교,姫路城 桜門橋,"Sakuramon Bridge, Himeji Castle",medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,himeji park,姫路公園,Himeji Park,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,히메지 센트럴 파크,姫路セントラルパーク,Himeji Central Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,takeda castle ruins,竹田城跡,Takeda Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,大蔵海岸bbq zazaza,大蔵海岸BBQ ZAZAZA,Okura Beach BBQ ZAZAZA,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,마이코 해상 프롬나드,舞子海上プロムナード,Maiko Marine Promenade,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아카시 대교,明石海峡大橋,Akashi Kaikyo Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 종합운동공원,神戸総合運動公園,Kobe Sports Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,스마카이힌 공원,須磨海浜公園,Suma Seaside Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 동물왕국,神戸どうぶつ王国,Kobe Animal Kingdom,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,minatogawa jinja,湊川神社,Minatogawa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 하버랜드,神戸ハーバーランド,Kobe Harborland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 호빵맨 어린이 박물관 & 쇼핑몰,神戸アンパンマンこどもミュージアム&モール,Kobe Anpanman Children's Museum & Mall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 포트 타워,神戸ポートタワー,Kobe Port Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 해양 박물관,神戸海洋博物館,Kobe Maritime Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,메리켄 공원,メリケンパーク,Meriken Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,난킨마치,南京町,Nankinmachi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이쿠타 신사,生田神社,Ikuta Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 모스크,神戸ムスリムモスク,Kobe Mosque,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,기타노이진칸,北野異人館街,Kitano Ijinkan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,타케나카 목수 박물관,竹中大工道具館,Takenaka Carpentry Tools Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,누노비키 폭포,布引の滝,Nunobiki Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,허브 뮤지엄,神戸布引ハーブ園,Kobe Nunobiki Herb Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아와지 하나사지키,あわじ花さじき,Awaji Hanasajiki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,godzilla museum,ゴジラミュージアム,Godzilla Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,드래곤 퀘스트 아일랜드,ドラゴンクエストアイランド,Dragon Quest Island,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,나루토 파크,NARUTO&BORUTO 忍里,Naruto & Boruto Shinobi-zato,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,hyogo prefectural awaji island park,兵庫県立淡路島公園,Hyogo Prefectural Awaji Island Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,국립 아카시해협공원,国営明石海峡公園,Akashi Kaikyo National Government Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,izanagi shrine,伊弉諾神宮,Izanagi Jingu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,awaji farm park england hill,淡路ファームパーク イングランドの丘,Awaji Farm Park England Hill,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,우즈노오카 오나루토교기념관,大鳴門橋記念館 うずの丘,Uzunooka Onaruto Bridge Memorial Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베시립 오지동물원,神戸市立王子動物園,Kobe Oji Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,마야산 기쿠세이다이,摩耶山 掬星台,Mayasan Kikuseidai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,롯코 가든 테라스,六甲ガーデンテラス,Rokko Garden Terrace,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,六甲山最高峰,六甲山最高峰,Mt. Rokko Highest Peak,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,east rokko observatory,東六甲展望台,East Rokko Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,니시노미야 신사,西宮神社,Nishinomiya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,하마데라 공원,浜寺公園,Hamadera Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,와카야마 성,和歌山城,Wakayama Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,와카야마 마리나시티,和歌山マリーナシティ,Wakayama Marina City,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,oishi kogen,大石高原,Oishi Kogen,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고야산 오지원,高野山 奥之院,Koyasan Okunoin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,금강봉사,金剛峯寺,Kongobuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고야산 영보관,高野山霊宝館,Koyasan Reihokan Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,단상가람,壇上伽藍,Danjo Garan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,금강봉사 대문,高野山 大門,Koyasan Daimon Gate,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,시라라하마 해변,白良浜,Shirarahama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,사키노유 온천,崎の湯,Saki-no-yu Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,센조지키,千畳敷,Senjojiki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,산단베키 절벽,三段壁,Sandanbeki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,하시구이이와,橋杭岩,Hashigui-iwa Rocks,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,다이지 정립 고래박물관,太地町立くじらの博物館,Taiji Whale Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,나치 폭포,那智の滝,Nachi Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,쿠마노 나치 타이샤,熊野那智大社,Kumano Nachi Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,쿠마노 하야타마 타이샤(대신사),熊野速玉大社,Kumano Hayatama Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,카미쿠라 신사,神倉神社,Kamikura Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,쿠마노 혼구 타이샤,熊野本宮大社,Kumano Hongu Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,tamaki shrine,玉置神社,Tamaki Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,tanize(tanise) suspension bridge,谷瀬の吊り橋,Tanize Suspension Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,national natural monument onigajō cliff.,鬼ヶ城,Onigajo Cliff,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,요코야마 전망대,横山展望台,Yokoyama Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,시마 스페인무라,志摩スペイン村,Shima Spain Village,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,observation deck,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도바 수족관,鳥羽水族館,Toba Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이세 시 파라다이스,伊勢シーパラダイス,Ise Sea Paradise,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,후타미오키타마 신사,二見興玉神社,Futami Okitama Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,meoto iwa (wedded rocks),夫婦岩,Meoto Iwa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,야마토히메 궁,倭姫宮,Yamatohime-no-miya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이세신궁 외궁,伊勢神宮 外宮,Ise Jingu Geku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,쓰키요미 궁,月夜見宮,Tsukiyomi-no-miya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,사루타히코 신사,猿田彦神社,Sarutahiko Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,오카게 요코초,おかげ横丁,Okage Yokocho,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이세신궁(내궁),伊勢神宮 内宮,Ise Jingu Naiku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,니우카와카미 신사,丹生川上神社 中社,Niukawakami Shrine Nakasha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,긴푸센지,金峯山寺,Kinpusenji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,takakamo shrine,高鴨神社,Takakamo Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,katsuragi hitokotonushi jinja,葛城一言主神社,Katsuragi Hitokotonushi Jinja,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,기토라 고분,キトラ古墳,Kitora Tumulus,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,소니고원,曽爾高原,Soni Highland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,가시하라 신궁,橿原神宮,Kashihara Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,오미와신사 오도리이,大神神社 大鳥居,Omiwa Shrine Great Torii,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,오미와 신사,大神神社,Omiwa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,사이 신사,狭井神社,Sai Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,umami-kyuryo park,馬見丘陵公園,Umami Kyuryo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,tatsuta taisha,龍田大社,Tatsuta Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,조호손자사,朝護孫子寺,Chogosonshiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,호류지,法隆寺,Horyuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이소노카미 신궁,石上神宮,Isonokami Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,천리교 교회본부,天理教教会本部,Tenrikyo Church Headquarters,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,하나조노 중앙공원,花園中央公園,Hanazono Central Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이시키리 츠루기야 신사,石切劔箭神社,Ishikiri Tsurugiya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이코마산조 유원지,生駒山上遊園地,Ikomasanjo Amusement Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,보산사,宝山寺,Hozanji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,야쿠시지,薬師寺,Yakushiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도쇼다이지,唐招提寺,Toshodaiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,헤이조 궁터 역사 공원,平城宮跡歴史公園,Heijo Palace Site Historical Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,신야쿠시지,新薬師寺,Shin-Yakushiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,카스가타이샤,春日大社,Kasuga Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,나라국립박물관,奈良国立博物館,Nara National Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고후쿠지,興福寺,Kofukuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고후쿠지 국보관,興福寺 国宝館,Kofukuji National Treasure Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,의수원·영락미술관,依水園・寧楽美術館,Isuien Garden & Neiraku Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,와카쿠사야마,若草山,Mt. Wakakusa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도다이지 니가츠도,東大寺 二月堂,Todaiji Nigatsudo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도다이지,東大寺,Todaiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도다이지 남대문,東大寺 南大門,Todaiji Nandaimon Gate,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,나라 공원,奈良公園,Nara Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,반파쿠기넨코엔 (엑스포’70 기념공원),万博記念公園,Expo '70 Commemorative Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고시기이와 신사,越木岩神社,Koshikiiwa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,나카야마데라,中山寺,Nakayamadera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,컵라면 박물관 오사카,カップヌードルミュージアム 大阪池田,Cupnoodles Museum Osaka Ikeda,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,미노오 폭포,箕面大滝,Minoo Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,미노오 공원,箕面公園,Minoo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,카츠오지,勝尾寺,Katsuoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,히라카타 파크,ひらかたパーク,Hirakata Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,별의 다리,星のつり橋,Hoshi no Tsuribashi,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,카네후쿠 멘타이파크 고베 산다,カネ福めんたいパーク 神戸三田,Kanefuku Mentai Park Kobe Sanda,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,kinosaki marine world,城崎マリンワールド,Kinosaki Marine World,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아마노하시다테 카사마츠 공원,天橋立笠松公園,Amanohashidate Kasamatsu Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아마노하시다테,天橋立,Amanohashidate,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아마노하시다테 뷰랜드,天橋立ビューランド,Amanohashidate View Land,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이네노후나야,伊根の舟屋,Ine no Funaya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,ine bay sightseeing boat,伊根湾めぐり遊覧船,Ine Bay Sightseeing Boat,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,마이즈루 붉은 벽돌 파크,舞鶴赤れんがパーク,Maizuru Red Brick Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,가야부키노사토,美山かやぶきの里,Miyama Kayabuki no Sato,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,yamazaki whisky museum,サントリー山崎蒸溜所,Suntory Yamazaki Distillery,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,asahi beer ōyamazaki villa museum of art,アサヒビール大山崎山荘美術館,Asahi Beer Oyamazaki Villa Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,세와리테이,背割堤,Sewaritei,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이와시미즈 하치만궁,石清水八幡宮,Iwashimizu Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,우지가미 신사,宇治上神社,Ujigami Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,뵤도인,平等院,Byodoin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,만복사,万福寺,Manpukuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,월계관 사케 박물관,月桂冠大倉記念館,Gekkeikan Okura Sake Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,니시야마 요시미네데라,善峯寺,Yoshiminedera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,조난구,城南宮,Jonangu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,다이고지,醍醐寺,Daigoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,후시미 이나리 신사,伏見稲荷大社,Fushimi Inari Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,광명원(코묘인),光明院,Komyoin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도후쿠지,東福寺,Tofukuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,치샤쿠인,智積院,Chishakuin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,렌게오인(산주산겐도),蓮華王院 三十三間堂,Sanjusangendo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토 국립박물관,京都国立博物館,Kyoto National Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,호코지,方広寺,Hokoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,가와이 간지로 기념관,河井寬次郎記念館,Kawai Kanjiro's House,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,우메유 사우나,梅湯,Umeyu,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,히가시혼간지,東本願寺,Higashi Honganji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토 타워,京都タワー,Kyoto Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도지(교왕호국사),東寺,Toji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토수족관,京都水族館,Kyoto Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,우메코지 공원,梅小路公園,Umekoji Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토철도박물관,京都鉄道博物館,Kyoto Railway Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,카츠라리큐,桂離宮,Katsura Imperial Villa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,기요미즈데라,清水寺,Kiyomizu-dera,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,로쿠하라미츠지,六波羅蜜寺,Rokuharamitsuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,산넨자카,産寧坂,Sannenzaka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,니넨자카,二寧坂,Ninenzaka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,겐닌지,建仁寺,Kenninji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,야스이곤피라 궁,安井金比羅宮,Yasui Konpiragu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고다이지,高台寺,Kodaiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,야사카 신사,八坂神社,Yasaka Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,마루야마 공원 (원산 공원),円山公園,Maruyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,지온인,知恩院,Chion-in Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,쇼렌인,青蓮院門跡,Shorenin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,케아게 인클라인,蹴上インクライン,Keage Incline,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,텐쥬안,天授庵,Tenjuan Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,난젠지(남선사),南禅寺,Nanzenji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,무린암,無鄰菴,Murin-an,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,젠린지(에이칸도),禅林寺 永観堂,Zenrinji Eikando,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토시교세라미술관,京都市京セラ美術館,Kyoto City KYOCERA Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토시 동물원,京都市動物園,Kyoto City Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,롬 시어터 교토,ロームシアター京都,Rohm Theatre Kyoto,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,헤이안 신궁,平安神宮,Heian Jingu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,니시키텐만구,錦天満宮,Nishiki Tenmangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,니시키 시장,錦市場,Nishiki Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토 문화박물관,京都文化博物館,The Museum of Kyoto,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,신뇨도,真如堂,Shinnyodo Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,호넨인,法然院,Honen-in Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,지쇼지,慈照寺,Jishoji Temple (Ginkakuji),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,철학의 길,哲学の道,Philosopher's Path,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,matsui sake brewery,松井酒造,Matsui Shuzo,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,카모가와 델타,鴨川デルタ,Kamogawa Delta,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토교엔,京都御苑,Kyoto Gyoen National Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,세이메이 신사,晴明神社,Seimei Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,니조 성,二条城,Nijo Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,미카네 신사,御金神社,Mikane Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토국제 만화 박물관,京都国際マンガミュージアム,Kyoto International Manga Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,다다스노모리,糺の森,Tadasu no Mori,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,가모미오야 신사 (시모가모 신사),賀茂御祖神社,Shimogamo Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,교토부립식물원,京都府立植物園,Kyoto Botanical Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,엔코지,円光寺,Enkoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,시센도,詩仙堂,Shisendo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,다누키다니산 후도인,狸谷山不動院,Tanukidani Fudoin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,슈가쿠인 리큐,修学院離宮,Shugakuin Imperial Villa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,루리코인,瑠璃光院,Rurikoin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,rengeji temple,蓮華寺,Rengeji Temple,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,기후네 신사,貴船神社,Kifune Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,쿠라마데라,鞍馬寺,Kuramadera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,가미가모 신사,上賀茂神社,Kamigamo Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,겐코안,源光庵,Genkoan Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,기타노텐만구,北野天満宮,Kitano Tenmangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,금각사,金閣寺,Kinkakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,료안지,龍安寺,Ryoanji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,하라다니원,原谷苑,Haradani-en,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,닌나지,仁和寺,Ninnaji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,묘신지,妙心寺,Myoshinji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,다이조인,退蔵院,Taizoin Temple,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,도에이 우즈마사영화촌,東映太秦映画村,Toei Kyoto Studio Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,다이카쿠지,大覚寺,Daikakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,otagi nenbutsuji temple,愛宕念仏寺,Otagi Nenbutsuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,기오지,祇王寺,Giōji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,조잣코지,常寂光寺,Jojakkoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,천광사,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아라시야마 치쿠린,竹林の小径,Arashiyama Bamboo Grove,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,오코치산소 정원,大河内山荘庭園,Okochi Sanso Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아라시야마 공원 카메야마 지구 정상 전망대,嵐山公園 亀山地区 展望台,Arashiyama Park Kameyama Area Observation Deck,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아라시야마공원 가메야마지구,嵐山公園 亀山地区,Arashiyama Park Kameyama Area,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,텐류지,天龍寺,Tenryuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,호곤인,宝厳院,Hogonin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,iwatayama summit rest area,嵐山モンキーパークいわたやま,Arashiyama Monkey Park Iwatayama,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,몽키파크,嵐山モンキーパークいわたやま,Arashiyama Monkey Park Iwatayama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,아라시야마 공원,嵐山公園,Arashiyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,마쓰오 대사,松尾大社,Matsunoo Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,스즈무시데라,鈴虫寺,Suzumushidera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,사이호지,西芳寺,Saihoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,진고지,神護寺,Jingoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,호즈강 유람선,保津川下り,Hozugawa River Boat Ride,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이즈모 대신궁,出雲大神宮,Izumo Daijingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,산젠인,三千院,Sanzenin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,shirahige shrine,白鬚神社,Shirahige Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,takashima city agricultural park makino pick land,高島市農業公園マキノピックランド,Takashima City Agricultural Park Makino Pick Land,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,보엄사,宝厳寺,Hogonji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,kurokabe square,黒壁スクエア,Kurokabe Square,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,히코네 성,彦根城,Hikone Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,토요사토 초등학교 구 교사,豊郷小学校旧校舎群,Toyosato Elementary School Old Building,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,taga taisha,多賀大社,Taga Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,엔랴쿠지,延暦寺,Enryakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,옛 치쿠린인,旧竹林院,Kyu Chikurin-in,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,오미 신궁,近江神宮,Omi Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,온조지(미이데라),三井寺,Miidera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,이시야마데라,石山寺,Ishiyamadera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,tachiki-kannon an’yō-ji,立木観音 安養寺,Tachiki Kannon Anyoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,미호 박물관,ミホミュージアム,Miho Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,lake biwa museum,滋賀県立琵琶湖博物館,Lake Biwa Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,suzuka circuit motopia,鈴鹿サーキット モートピア,Suzuka Circuit Motopia,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,쓰바키 대신사,椿大神社,Tsubaki Grand Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,nabana no sato the corridor of light,なばなの里,Nabana no Sato,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,nagashima resort,ナガシマリゾート,Nagashima Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,고베 누노비키 허브엔/로프웨이,神戸布引ハーブ園/ロープウェイ,Kobe Nunobiki Herb Gardens / Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,우키미도,浮見堂,Ukimido,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,hyogo prefectural kuniminomori park,兵庫県立国見の森公園,Hyogo Prefectural Kuniminomori Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,saruo falls,猿尾滝,Saruo Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,tajima plateau botanical gardens,但馬高原植物園,Tajima Plateau Botanical Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,겐부도(현무동),玄武洞,Genbudo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,toryu-nada,登龍灘,Toryu-nada,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간사이,노지마 단층,野島断層保存館,Nojima Fault Preservation Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,지바 포트 파크,千葉ポートパーク,Chiba Port Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,치바 포트 타워,千葉ポートタワー,Chiba Port Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,21_21 디자인 사이트,21_21 DESIGN SIGHT,21_21 DESIGN SIGHT,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아다치 구 생물원,足立区生物園,Adachi Park of Living Things,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아지노모토 스타디움,味の素スタジアム,Ajinomoto Stadium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,지바시 동물 공원,千葉市動物公園,Chiba Zoological Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,"ikaho toy, doll and car museum",伊香保おもちゃと人形自動車博物館,"Ikaho Toy, Doll and Car Museum",high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국립신미술관,国立新美術館,"The National Art Center, Tokyo",high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,후나바시 안데르센 공원,ふなばしアンデルセン公園,Funabashi Andersen Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이나게 해변 공원,稲毛海浜公園,Inage Seaside Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이누보사키토다이(등대),犬吠埼灯台,Inubosaki Lighthouse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가모가와 시월드,鴨川シーワールド,Kamogawa Sea World,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가토리 신궁,香取神宮,Katori Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,지바현립 마쿠하리 해변공원,千葉県立幕張海浜公園,Chiba Prefectural Makuhari Seaside Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,michinoeki shonan road station,道の駅 しょうなん,Michi-no-Eki Shonan,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,마더 목장,マザー牧場,Mother Farm,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,항공과학박물관,航空科学博物館,Museum of Aeronautical Sciences,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,나리타산 공원,成田山公園,Naritasan Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,나리타산신쇼지,成田山新勝寺,Naritasan Shinshoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,nōmizo falls and kameiwa cave,濃溝の滝・亀岩の洞窟,Nomizo Falls and Kameiwa Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,sakura hometown square,佐倉ふるさん広場,Sakura Furusato Hiroba,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,sakuranoyama park,さくらの山公園,Sakura no Yama Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 디즈니랜드,東京ディズニーランド,Tokyo Disneyland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 디즈니씨,東京ディズニーシー,Tokyo DisneySea,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄도이치무라,東京ドイツ村,Tokyo German Village,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄만 아쿠아라인 우미호타루,東京湾アクアライン 海ほたるPA,Umihotaru Parking Area,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,吹割瀑,吹割の滝,Fukiwari Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,gunma safari park,ぐんまサファリパーク,Gunma Safari Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ikaho onsen stone steps,伊香保温泉 石段街,Ikaho Onsen Ishidangai Stone Steps,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,konnyaku park,こんにゃくパーク,Konnyaku Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,marunuma kogen ski resort,丸沼高原スキー場,Marunuma Kogen Ski Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,megane bridge (shin-etsu main line no. 3 bridge),めがね橋,Megane-bashi Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,수택사,水沢寺,Mizusawadera Temple,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오니오시다시 공원,鬼押出し園,Onioshidashi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,사이노카와라온천,西の河原温泉,Sainokawara Onsen,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,사이노카와라 공원,西の河原公園,Sainokawara Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도미오카 제사장,富岡製糸場,Tomioka Silk Mill,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,쿠사츠 온천 유바타케,草津温泉 湯畑,Kusatsu Onsen Yubatake,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아마비키 관음,天引観音,Amabiki Kannon,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아쿠아월드 이바라키 오아라이 수족관,アクアワールド茨城県大洗水族館,Aqua World Ibaraki Oarai Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,후쿠로다 폭포,袋田の滝,Fukuroda Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국영 히타치 해변 공원,国営ひたち海浜公園,Hitachi Seaside Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ibaraki nature museum park,茨城県自然博物館,Ibaraki Nature Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가이라쿠엔,偕楽園,Kairakuen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가사마이나리 신사,笠間稲荷神社,Kasama Inari Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가시마 신궁,鹿島神宮,Kashima Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,makuraganosato koga rest area,道の駅 まくらがの里こが,Michi-no-Eki Makuraga no Sato Koga,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,mentai park oarai,めんたいパーク大洗,Mentai Park Oarai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,miharashi no oka,見晴らしの丘,Miharashi no Oka,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오아라이정 이소사키신사,大洗磯前神社,Oarai Isosaki Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,oiwa shrine,大岩神社,Oiwa Shrine,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,road station hitachiota,道の駅 ひたちおおた,Michi-no-Eki Hitachiota,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,road station shimotsuma,道の駅 しもつま,Michi-no-Eki Shimotsuma,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,roadside station hitachi osakana center,道の駅 日立おさかなセンター,Michi-no-Eki Hitachi Osakana Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ryujin big suspension bridge,竜神大吊橋,Ryujin Suspension Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tsuchiura city kasumigaura comprehensive park,霞ヶ浦総合公園,Kasumigaura Sogo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,쓰쿠바 산신사,筑波山神社,Tsukubasan Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,우시쿠 대불,牛久大仏,Ushiku Daibutsu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,컵 누들 박물관 요코하마,カップヌードルミュージアム 横浜,Cup Noodles Museum Yokohama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,엔가쿠지,円覚寺,Engakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신에노시마 수족관,新江の島水族館,Enoshima Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,에노시마 시 캔들,江の島シーキャンドル,Enoshima Sea Candle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,에노시마 신사,江島神社,Enoshima Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,enoshima shrine okutsumiya,江島神社 奥津宮,Enoshima Shrine Okutsumiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,후지코 f 후지오 박물관,藤子・F・不二雄ミュージアム,Fujiko F. Fujio Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하세데라,長谷寺,Hasedera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,호코쿠지,報国寺,Hokokuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,쇼난 해안공원,湘南海岸公園,Shonan Kaigan Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가나가와현립 간논자키공원,神奈川県立観音崎公園,Kanagawa Prefectural Kannonzaki Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가와사키 다이시,川崎大師,Kawasaki Daishi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,겐초지(건장사),建長寺,Kenchoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,고마산공원(고려산공원),高麗山公園,Komayama Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,고토쿠인,高徳院,Kotokuin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,메이게츠인,明月院,Meigetsuin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,미카사,記念艦三笠,Memorial Ship Mikasa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,미카사 공원,三笠公園,Mikasa Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,miyagase lakeside park,宮ヶ瀬湖畔園地,Miyagase Lakeside Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,nagai uminote park soleil hill,長井海の手公園 ソレイユの丘,Nagai Uminote Park Soleil no Oka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,닛산 글로벌 본사 갤러리,日産グローバル本社ギャラリー,Nissan Global Headquarters Gallery,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,노게야마 동물원,野毛山動物園,Nogeyama Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오다와라성,小田原城,Odawara Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,odawara castle park,小田原城址公園,Odawara Castle Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,oyama afuri shrine,大山阿夫利神社,Oyama Afuri Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,린코파크,臨港パーク,Rinko Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,사무카와 신사,寒川神社,Samukawa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,산케이엔,三渓園,Sankeien Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신요코하마 공원,新横浜公園,Shin-Yokohama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신요코하마 라멘 박물관,新横浜ラーメン博物館,Shin-Yokohama Raumen Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,suzuhiro kamaboko museum,鈴廣かまぼこ博物館,Suzuhiro Kamaboko Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,suzuhiro kamaboko-no-sato,鈴廣かまぼこの里,Suzuhiro Kamaboko no Sato,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,토도로키 녹지,等々力緑地,Todoroki Ryokuchi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,쓰루가오카하치만궁,鶴岡八幡宮,Tsurugaoka Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,베르니 공원,ヴェルニー公園,Verny Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,야마시타 공원,山下公園,Yamashita Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 앙팡맨 어린이 박물관(호빵맨 박물관),横浜アンパンマンこどもミュージアム＆モール,Yokohama Anpanman Children's Museum & Mall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 차이나타운,横浜中華街,Yokohama Chinatown,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 코스모월드,よこはまコスモワールド,Yokohama Cosmo World,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 핫케이지마 시 파라다이스,横浜・八景島シーパラダイス,Yokohama Hakkeijima Sea Paradise,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 미나토미라이 만요 클럽,横浜みなと温泉 万葉倶楽部,Minatomirai Manyo Club,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 마린타워,横浜マリンタワー,Yokohama Marine Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 공원,横浜公園,Yokohama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 아카렌가소코 1호관,横浜赤レンガ倉庫,Yokohama Red Brick Warehouse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,zeniarai benten shrine,銭洗弁財天宇賀福神社,Zeniarai Benten Ugafuku Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요코하마 동물원 주라시아,横浜動物園ズーラシア,Yokohama Zoological Gardens Zoorasia,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,조노하나 파크,象の鼻パーク,Zou-no-Hana Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kodomonokuni,こどもの国,Kodomo no Kuni,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,sagamiko mori mori,さがみ湖 MORI MORI,Sagamiko MORI MORI,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네 관소,箱根関所,Hakone Checkpoint,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네 고라공원,箱根強羅公園,Hakone Gora Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네 코와키엔 유넷상,箱根小涌園ユネッサン,Hakone Kowakien Yunessun,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네 관광해적선 도겐다이항,箱根海賊船 桃源台港,Hakone Pirate Ship Togendai Port,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네신사,箱根神社,Hakone Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네 해적선 하코네마치항,箱根海賊船 箱根町港,Hakone Pirate Ship Hakonemachi Port,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네 유리의 숲 미술관,箱根ガラスの森美術館,Hakone Glass Forest Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네원,恩賜箱根公園,Onshi Hakone Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오와쿠다니 인포메이션 센터,大涌谷インフォメーションセンター,Owakudani Information Center,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,폴라 미술관,ポーラ美術館,Pola Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,조각의 숲 미술관,彫刻の森美術館,The Hakone Open-Air Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,chichibu muse park,秩父ミューズパーク,Chichibu Muse Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,지치부신사,秩父神社,Chichibu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,gongendo tsutsumi,権現堂堤,Gongendo Tsutsumi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hodosan shrine,宝登山神社,Hodosan Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,카도카와 무사시노 박물관,ところざわサクラタウン 角川武蔵野ミュージアム,Kadokawa Culture Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가시야요코초,川越 菓子屋横丁,Kashiya Yokocho,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,카와고에 히카와신사,川越氷川神社,Kawagoe Hikawa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kita-in,喜多院,Kita-in Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가와고에 구마노신사,川越熊野神社,Kawagoe Kumano Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kinchakuda,巾着田,Kinchakuda,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kodai hasu no sato (ancient lotus park),古代蓮の里,Kodai Hasu no Sato,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,고마 신사 (고려신사),高麗神社,Koma Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,moomin valley park,ムーミンバレーパーク,Moomin Valley Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,히카와 신사,氷川神社,Omiya Hikawa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,나가토로 이와다타니,長瀞岩畳,Nagatoro Iwadatami,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오미야 공원,大宮公園,Omiya Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,road station okabe,道の駅 おかべ,Michi-no-Eki Okabe,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,saitama children's zoo,埼玉県こども動物自然公園,Saitama Children's Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,사이타마 스타디움 2002,埼玉スタジアム2002,Saitama Stadium 2002,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시치후쿠노유,七福の湯,Shichifuku no Yu,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tamagawa onsen - showa style retro onsen,玉川温泉,Tamagawa Onsen,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tobu zoo,東武動物公園,Tobu Zoo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,토키노카네,時の鐘,Toki no Kane,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도코로자와 항공기념공원,所沢航空記念公園,Tokorozawa Aviation Memorial Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아케보노 어린이 숲 공원,あけぼの子どもの森公園,Akebono Kodomo no Mori Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,베르나돔 (세이부돔),ベルーナドーム,Belluna Dome,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,세이부엔 유원지,西武園ゆうえんち,Seibuen Amusement Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아시카가 플라워 파크,あしかがフラワーパーク,Ashikaga Flower Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,candy castle nasu heartland,キャンディキャッスル那須ハートランド,Candy Castle Nasu Heartland,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,edo wonderland nikko edomura,日光江戸村,Edo Wonderland Nikko Edomura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,furumine jinja,古峯神社,Furumine Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,iwashita new ginger museum,岩下の新生姜ミュージアム,Iwashita no Shinshoga Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kegon waterfall paid observation deck,華厳滝 有料観瀑台,Kegon Falls Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,모빌리티 리조트 모테기,モビリティリゾートもてぎ,Mobility Resort Motegi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,nakagawa aquatic park,栃木県なかがわ水遊園,Nakagawa Suiyuen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,nasu animal kingdom,那須どうぶつ王国,Nasu Animal Kingdom,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,나스 가덴 아울렛,那須ガーデンアウトレット,Nasu Garden Outlet,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,nasu kogen service area(down),那須高原サービスエリア(下り),Nasu Kogen Service Area (Outbound),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,닛코 후타라산 신사,日光二荒山神社,Nikko Futarasan Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,닛코 동조궁,日光東照宮,Nikko Toshogu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,oya history museum - historic quarry mine,大谷資料館,Oya History Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,road station mibu,道の駅 みぶ,Michi-no-Eki Mibu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ryuzu cascades,竜頭ノ滝,Ryuzu Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,senbonmatsu farm,千本松牧場,Senbonmatsu Farm,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신교,神橋,Shinkyo Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도부 월드스퀘어,東武ワールドスクウェア,Tobu World Square,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,yudaki cascades,湯滝,Yudaki Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,구 후루카와 정원,旧古河庭園,Kyu-Furukawa Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아카기 신사,赤城神社,Akagi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아키하바라 전자 거리,秋葉原電気街,Akihabara Electric Town,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ameyoko center building,アメ横センタービル,Ameyoko Center Building,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하나야시키,浅草花やしき,Asakusa Hanayashiki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아사쿠사 신사,浅草神社,Asakusa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아스카야마 공원,飛鳥山公園,Asukayama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,에도도쿄건축정원,江戸東京たてもの園,Edo-Tokyo Open Air Architectural Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,후카가와 후도당,深川不動堂,Fukagawa Fudodo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,미타카의 숲 지브리 미술관,三鷹の森ジブリ美術館,"Ghibli Museum, Mitaka",high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,고토쿠지,豪徳寺,Gotokuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하치코 동상,忠犬ハチ公像,Hachiko Statue,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하마리큐 은사정원,浜離宮恩賜庭園,Hama-rikyu Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하나조노 신사,花園神社,Hanazono Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,핫포엔,八芳園,Happo-en,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,harajuku kawaii land kyun kyun animal petting,原宿 Kawaii Land きゅんきゅんアニマルふれあい,Harajuku Kawaii Land Kyun Kyun,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,히비야 공원,日比谷公園,Hibiya Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,히카리가오카공원,光が丘公園,Hikarigaoka Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이케부쿠로 니시구치 공원,池袋西口公園,Ikebukuro Nishiguchi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이마도 신사,今戸神社,Imado Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,고쿄 히가시 교엔,皇居東御苑,Imperial Palace East Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이노카시라 공원,井の頭恩賜公園,Inokashira Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이노카시라 자연문화원,井の頭自然文化園,Inokashira Park Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 국립경기장,国立競技場,Japan National Stadium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,진다이식물공원,神代植物公園,Jindai Botanical Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,진다이지,深大寺,Jindaiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,조난지마해변공원,城南島海浜公園,Jonanjima Seaside Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가부키자,歌舞伎座,Kabukiza Theatre,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,카메이도텐 신사,亀戸天神社,Kameido Tenjin Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가미나리몬,雷門,Kaminarimon,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,간다 신사 (간다 묘진),神田神社,Kanda Myojin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,캇파바시 주방도구거리,かっぱ橋道具街,Kappabashi Kitchen Town,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가사이 임해공원,葛西臨海公園,Kasai Rinkai Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,기바 공원,木場公園,Kiba Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,키자니아 도쿄,キッザニア東京,KidZania Tokyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,긴시공원,錦糸公園,Kinshi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,기요스미 정원,清澄庭園,Kiyosumi Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄도립 고가네이 공원,小金井公園,Koganei Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,황거 외원,皇居外苑,Kokyo Gaien,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,고마자와올림픽공원,駒沢オリンピック公園,Komazawa Olympic Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,레고랜드 디스커버리 센터 도쿄 점,レゴランド・ディスカバリー・センター東京,LEGOLAND Discovery Center Tokyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,마루노우치 빌딩,丸の内ビルディング,Marunouchi Building,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄역 마루노우치 광장,東京駅 丸の内駅前広場,Tokyo Station Marunouchi Plaza,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,마루젠 서점 마루노우치 본점,丸善 丸の内本店,Maruzen Marunouchi Main Store,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,맥셀 아쿠아 파크 시나가와,マクセル アクアパーク品川,Maxell Aqua Park Shinagawa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,메이지 신궁,明治神宮,Meiji Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,메이지 신궁 외원,明治神宮外苑,Meiji Jingu Gaien,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,메이지기념관 (헌법기념관),明治記念館,Meiji Kinenkan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,미나미이케부쿠로 공원,南池袋公園,Minami Ikebukuro Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,미즈모토 공원,水元公園,Mizumoto Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,모리 미술관,森美術館,Mori Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,나카미세도리,中見世通り,Nakamise-dori,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국립과학박물관,国立科学博物館,National Museum of Nature and Science,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,네즈미술관,根津美術館,Nezu Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,nishiarai daishi,西新井大師,Nishiarai Daishi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,노기 신사,乃木神社,Nogi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오다이바 해변공원,お台場海浜公園,Odaiba Marine Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오모이데요코초,思い出横丁,Omoide Yokocho,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,리쿠기엔,六義園,Rikugien Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,롯폰기 힐스,六本木ヒルズ,Roppongi Hills,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,산리오 퓨로랜드,サンリオピューロランド,Sanrio Puroland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,센소지,浅草寺,Senso-ji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 도립 샤쿠지이 공원,都立石神井公園,Shakujii Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시바 공원,芝公園,Shiba Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시바마타 타이샤쿠텐,柴又帝釈天,Shibamata Taishakuten,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시부야 마크 시티,渋谷マークシティ,Shibuya Mark City,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,shibuya scramble crossing,渋谷スクランブル交差点,Shibuya Scramble Crossing,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시부야 스카이,SHIBUYA SKY,SHIBUYA SKY,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시부야 츠타야,SHIBUYA TSUTAYA,SHIBUYA TSUTAYA,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신마루노우치 빌딩,新丸の内ビルディング,Shin-Marunouchi Building,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시나가와 수족관,しながわ水族館,Shinagawa Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,shinjuku chuo park,新宿中央公園,Shinjuku Chuo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신주쿠 골든가이,新宿ゴールデン街,Shinjuku Golden Gai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신주쿠 교엔,新宿御苑,Shinjuku Gyoen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,시노바즈노이케,不忍池,Shinobazu Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국영 쇼와 기념공원,国営昭和記念公園,Showa Kinen Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,small worlds 미니어처 뮤지엄,スモールワールズTOKYO,SMALL WORLDS TOKYO,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,스누피 뮤지엄,スヌーピーミュージアム,Snoopy Museum Tokyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,street kart tokyo,STREET KART Tokyo,STREET KART Tokyo,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,스이텐구,水天宮,Suitengu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,스미다 수족관,すみだ水族館,Sumida Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,선샤인 수족관,サンシャイン水族館,Sunshine Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,takahata fudoson,高幡不動尊,Takahata Fudoson,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,타카오산 야쿠오인,高尾山薬王院,Takaosan Yakuoin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,타마 동물공원,多摩動物公園,Tama Zoological Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,타나시 신사,田無神社,Tanashi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,teamlab borderless: mori building digital art museum,チームラボボーダレス,teamLab Borderless,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,팀랩 플래닛 도쿄,チームラボプラネッツ TOKYO DMM,teamLab Planets TOKYO DMM,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,건담베이스 도쿄,ガンダムベース東京,Gundam Base Tokyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,워너 브라더스 스튜디오 투어 도쿄 - 메이킹 오브 해리 포터,ワーナー ブラザース スタジオツアー東京 メイキング・オブ・ハリー・ポッター,Warner Bros. Studio Tour Tokyo - The Making of Harry Potter,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,일본 과학 미래관,日本科学未来館,Miraikan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄국립근대미술관,東京国立近代美術館,"National Museum of Modern Art, Tokyo",high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국립서양미술관,国立西洋美術館,The National Museum of Western Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,스미다 호쿠사이 미술관,すみだ北斎美術館,Sumida Hokusai Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,토도로키 계곡 공원,等々力渓谷公園,Todoroki Valley Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 돔,東京ドーム,Tokyo Dome,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 돔 시티,東京ドームシティ,Tokyo Dome City,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 가든 테라스 기오이초,東京ガーデンテラス紀尾井町,Tokyo Garden Terrace Kioicho,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 조이 폴리스,東京ジョイポリス,Tokyo Joypolis,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄도 미술관,東京都美術館,Tokyo Metropolitan Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 도청사,東京都庁舎,Tokyo Metropolitan Government Building,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tokyo metropolitan teien art museum,東京都庭園美術館,Tokyo Metropolitan Teien Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 국립박물관,東京国立博物館,Tokyo National Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄국립박물관 평성관,東京国立博物館 平成館,Tokyo National Museum Heiseikan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄오페라시티,東京オペラシティ,Tokyo Opera City,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,samurai ninja museum samurai museum,SAMURAI NINJA MUSEUM,Samurai Ninja Museum,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가사이 임해 수족원,葛西臨海水族園,Kasai Rinkai Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 스카이트리,東京スカイツリー,Tokyo Skytree,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 대신궁,東京大神宮,Tokyo Daijingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도미오카하치만궁,富岡八幡宮,Tomioka Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,토네리 공원,舎人公園,Toneri Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도요카와이나리 도쿄별원,豊川稲荷東京別院,Toyokawa Inari Tokyo Betsuin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아메요코 상점가,アメヤ横丁,Ameya Yokocho,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,우에노 공원,上野恩賜公園,Ueno Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,우에노 동조궁,上野東照宮,Ueno Toshogu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,우에노 동물원,上野動物園,Ueno Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,와카스 해변 공원,若洲海浜公園,Wakasu Seaside Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,야나카긴자,谷中銀座商店街,Yanaka Ginza,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,야스쿠니 신사,靖國神社,Yasukuni Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,에비스 브루어리 도쿄,YEBISU BREWERY TOKYO,Yebisu Brewery Tokyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요미우리랜드,よみうりランド,Yomiuri Land,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요요기 공원,代々木公園,Yoyogi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,조죠지,増上寺,Zojoji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,street kart akihabara 1st,ストリートカート秋葉原,STREET KART Akihabara,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kimono tea ceremony maikoya tokyo,舞古家 着物茶道体験,KIMONO TEA CEREMONY MAIKOYA TOKYO,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,street kart shibuya,ストリートカート渋谷,STREET KART Shibuya,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,monkey kart shibuya,モンキーカート渋谷,Monkey Kart SHIBUYA,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ninja experience cafe asakusa in tokyo,忍者体験カフェ 浅草,Ninja Experience Cafe Asakusa,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,뮤직 패션 바 run,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,street kart shinagawa,ストリートカート品川,STREET KART Shinagawa,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,bub resort chosei village,BUB RESORT 長生ヴィレッジ,BUB Resort Chosei Village,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,owlpark ikebukuro,アウルパーク池袋,Owlpark Ikebukuro,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 자미,東京ジャーミイ,Tokyo Camii,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hado arena お台場店,HADO ARENA お台場店,HADO ARENA Odaiba,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,혼다 컬렉션 홀,ホンダコレクションホール,Honda Collection Hall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,동조궁 양명문,日光東照宮 陽明門,Nikko Toshogu Yomeimon,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,스가 신사 오토코자카,須賀神社,Suga Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아티존 미술관,アーティゾン美術館,Artizon Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오제 국립공원,尾瀬国立公園,Oze National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,intermediatheque,インターメディアテク,INTERMEDIATHEQUE,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,사쿠라교,桜橋,Sakurabashi Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,에노우라 측후소,江ノ浦測候所,Enoura Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,세이코 뮤지엄 긴자,セイコーミュージアム 銀座,Seiko Museum Ginza,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,shunkaen bonsai museum,薫風園 盆栽美術館,Shunkaen Bonsai Museum,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,asagaya shinmeigū,阿佐ヶ谷神明宮,Asagaya Shinmeigu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,가미이소노 토리이,上磯の鳥居,Kamiiso Torii,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,센소지 호조몬,浅草寺 宝蔵門,Senso-ji Hozomon,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,메이지 진구 카구라덴,明治神宮 神楽殿,Meiji Jingu Kaguraden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,taira no masakado's grave,平将門の首塚,Taira no Masakado's Tomb,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,야스쿠니 신사 유취관,靖國神社 遊就館,Yasukuni Shrine Yushukan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄국립박물관 동양관,東京国立博物館 東洋館,Tokyo National Museum Toyokan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,후지시로 세이지 미술관,藤城清治美術館,Fujishiro Seiji Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오카모토 타로 기념관,岡本太郎記念館,Taro Okamoto Memorial Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아카사카이궁 영빈관,迎賓館赤坂離宮,Akasaka Palace,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,one hundred steps staircase,百段階段,Hyakudan Kaidan,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이스즈 플라자,いすゞプラザ,Isuzu Plaza,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,highest point of japan’s national routes,国道最高地点,Highest Point of Japan's National Routes,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tokyo station building,東京駅丸の内駅舎,Tokyo Station Marunouchi Building,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,miharashi-no-yu hot spring,みはらしの湯,Miharashi no Yu,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아사쿠라 조각박물관,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,니콘박물관,朝倉彫塑館,Asakura Museum of Sculpture,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,squirrel house zoo,ニコンミュージアム,Nikon Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kanmangafuchi abyss,リスの家 動物園,Squirrel House Zoo,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,로페 클럽(골프장),憾満ヶ淵,Kanmangafuchi Abyss,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hapipi land 横浜アソビル店,ロペクラブ,Rope Club,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,bunkyo civic center observation lounge,ハッピーランド 横浜アソビル店,Hapipi Land Yokohama Asobuild,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,i-link town observation deck 展望施設,文京シビックセンター 展望ラウンジ,Bunkyo Civic Center Observation Lounge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hotel new otani japanese garden,アイリンクタウン展望施設,I-Link Town Observation Facility,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,mt. takao omiharashidai,ホテルニューオータニ 日本庭園,Hotel New Otani Japanese Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,대유원,高尾山 御鷹台,Mt. Takao Omiharashidai,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,치고가후치 비경,大猷院,Taiyuin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국학원대학 박물관,稚児ヶ淵,Chigogafuchi,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,지도리가후치 공원,國學院大學博物館,Kokugakuin University Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ninomiya azumayama park,千鳥ケ淵公園,Chidorigafuchi Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이나무라가사키 곶,二宮吾妻山公園,Ninomiya Azumayama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,해상보안자료관 요코하마관,稲村ヶ崎,Inamuragasaki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,ken shimura's tree and statue,海上保安資料館横浜館,Japan Coast Guard Museum Yokohama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,닛산 크로싱,志村けんの木と銅像,Ken Shimura Tree and Statue,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,메구로강 벚꽃길,日産クロッシング,Nissan Crossing,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,네기시 삼림 공원,目黒川の桜並木,Meguro River Cherry Blossoms,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,honda welcome plaza aoyama,根岸森林公園,Negishi Forest Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,코토부키유 목욕탕,ホンダウエルカムプラザ青山,Honda Welcome Plaza Aoyama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄도 현대미술관 - mot,寿湯,Kotobuki-yu,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kamine zoo,東京都現代美術館,Museum of Contemporary Art Tokyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 시티뷰 & 스카이덱,かみね動物園,Kamine Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,코스모 클락 21,東京シティビュー,Tokyo City View,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아와 신사,コスモクロック21,Cosmo Clock 21,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,다테이시공원,安房神社,Awa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아사쿠사문화관광센터,立石公園,Tateishi Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국립역사민속박물관,浅草文化観光センター,Asakusa Culture Tourist Information Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,스가 신사,国立歴史民俗博物館,National Museum of Japanese History,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,요요기 하치만구,須賀神社,Suga Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,musashi mitake shrine,代々木八幡宮,Yoyogi Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,신데렐라 페리 테일 홀,武蔵御嶽神社,Musashi Mitake Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,군마 현립 자연사박물관,シンデレラフェアリーテイルホール,Cinderella Fairy Tale Hall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,묘우기 신사,群馬県立自然史博物館,Gunma Museum of Natural History,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,메구로기생충관,妙義神社,Myogi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,에도가와구 자연동물원,目黒寄生虫館,Meguro Parasitological Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kasamori-ji,江戸川区自然動物園,Edogawa City Natural Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,군마 어린이 나라,笠森寺,Kasamoriji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,미나토 구립 미나토 과학관,ぐんまこどもの国,Gunma Children's Land,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,닛코타모자와어용저,港区立みなと科学館,Minato Science Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,dic가와무라 기념미술관,日光田母沢御用邸記念公園,Nikko Tamozawa Imperial Villa Memorial Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kuhonbutsu joshin-ji temple,DIC川村記念美術館,DIC Kawamura Memorial Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,sasuke inari shrine,九品仏浄真寺,Kuhonbutsu Joshinji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,일본 우선 히카와마루,佐助稲荷神社,Sasuke Inari Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,오오타구로 공원,氷川丸,Hikawa Maru,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,소니 뮤직 롯폰기 뮤지엄,大田黒公園,Ohta Kuro Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,치치부이마미야 신사,ソニー・ミュージック六本木ミュージアム,Sony Music Roppongi Museum,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,senjōgahara marshland,秩父今宮神社,Chichibu Imamiya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,홋사와 폭포,戦場ヶ原,Senjogahara Marshland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국립과학박물관 쓰쿠바실험식물원,払沢の滝,Hossawa Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,본룡원 (마쓰치야마 성천),国立科学博物館 筑波実験植物園,Tsukuba Botanical Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,국가지정특별역사유적 에도 성 유적,本龍院,Honryuin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,쿠즈류 신사 본궁,江戸城跡,Edo Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hashirimizu shrine,九頭龍神社本宮,Kuzuryu Shrine Honmiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,후지하코네이즈 국립공원,富士箱根伊豆国立公園,Fuji-Hakone-Izu National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,사쿠라 신궁,桜神宮,Sakura Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,아시노 호,芦ノ湖,Lake Ashi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,shishido hills country club,宍戸ヒルズカントリークラブ,Shishido Hills Country Club,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,funasei,舟生,Funasei,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tokyo skytree observation deck,東京スカイツリー 展望台,Tokyo Skytree Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,주젠지호,中禅寺湖,Lake Chuzenji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,일본 국회도서관,国立国会図書館,National Diet Library,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,mabashi inari shrine,馬橋稲荷神社,Mabashi Inari Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,구사쓰 온센 보운,草津温泉 望雲,Kusatsu Onsen Boun,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,하코네 모토츠미야,箱根元宮,Hakone Motomiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,harunajinja zuishinmon,榛名神社 随神門,Haruna Shrine Zuishinmon,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이타바시 구립 열대환경식물관,板橋区立熱帯環境植物館,Itabashi Tropical Botanical Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hoki museum,ホキ美術館,Hoki Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,이나무라가사키 공원,稲村ヶ崎公園,Inamuragasaki Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,taro okamoto museum of art,川崎市岡本太郎美術館,Taro Okamoto Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,nihon minka-en (japan open-air folk museum),日本民家園,Japan Open-Air Folk House Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tokyo american club,東京アメリカンクラブ,Tokyo American Club,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,jiyū gakuen myōnichikan,自由学園明日館,Jiyu Gakuen Myonichikan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,코스기유,小杉湯,Kosugi-yu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,yokohama air cabin unga park station,YOKOHAMA AIR CABIN 運河パーク駅,YOKOHAMA AIR CABIN Unga Park Station,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,도쿄 국립 박물관 표경관,東京国立博物館 表慶館,Tokyo National Museum Hyokeikan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,구 아사쿠라가 주택,旧朝倉家住宅,Former Asakura Family Residence,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hakone ropeway owakudani station,箱根ロープウェイ 大涌谷駅,Hakone Ropeway Owakudani Station,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,기샤미치,汽車道,Kishamichi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kinomata valley & kinomata enchi park trail,木股渓谷,Kinomata Valley,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,toshima city tokiwaso manga museum,豊島区立トキワ荘マンガミュージアム,Toshima City Tokiwaso Manga Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,치히로 미술관 도쿄,ちひろ美術館・東京,Chihiro Art Museum Tokyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,morito coast,森戸海岸,Morito Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hinata yakushi,日向薬師,Hinata Yakushi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,닛타 신사(오타구야구치),新田神社,Nitta Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tokyo national museum - the gallery of horyuji treasures,東京国立博物館 法隆寺宝物館,Tokyo National Museum Horyuji Homotsukan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,일광산 윤왕사,日光山輪王寺,Nikkozan Rinnoji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,hokokuji bamboo forest,報国寺 竹林,Hokokuji Temple Bamboo Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,kitte garden,KITTE GARDEN,KITTE Garden,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,닛코 국립공원,日光国立公園,Nikko National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,british embassy villa memorial park,英国大使館別荘記念公園,British Embassy Villa Memorial Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,taya caves,田谷の洞窟,Taya Caves,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,우라야스시 향토 박물관,浦安市郷土博物館,Urayasu City Local History Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,쇼묘지 요코하마,称名寺,Shomyoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,tsurumaki onsen jinya,鶴巻温泉 陣屋,Tsurumaki Onsen Jinya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,간토,sakitori shrine,先鳥神社,Sakitori Shrine,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,오마곶,大間崎,Oma Cape,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,오소레잔보다이 절,恐山菩提寺,Osorezan Bodaiji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,호토케-가-우라 바위 지대,仏ヶ浦,Hotokegaura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,akita furusato-mura,秋田ふるさと村,Akita Furusato Mura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,solitary cherry tree at koiwai farm,小岩井農場 一本桜,Ipponzakura at Koiwai Farm,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,아사무시 수족관,浅虫水族館,Asamushi Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,네부타의 집 와랏세,ねぶたの家 ワ・ラッセ,Nebuta Museum Warasse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,아오모리 현립 미술관,青森県立美術館,Aomori Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,산나이마루야마 유적,三内丸山遺跡,Sannai Maruyama Site,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,tachineputa museum,立佞武多の館,Tachineputa no Yakata,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,타츠코 동상,たつこ像,Statue of Tatsuko,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,뉴토온천향 츠루노유 온천,鶴の湯温泉,Tsuru no Yu Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,쓰가루번 네푸타 무라,津軽藩ねぷた村,Tsugaru-han Neputa Mura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,히로사키 성,弘前城,Hirosaki Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,히로사키 공원,弘前公園,Hirosaki Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,abukuma caves,あぶくま洞,Abukuma-do Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,fukushima aquamarine,アクアマリンふくしま,Aquamarine Fukushima,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,miharu takizakura,三春滝桜,Miharu Takizakura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,오오우치주쿠,大内宿,Ouchi-juku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,sazae temple,会津さざえ堂,Aizu Sazaedo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,도노헤쓰리,塔のへつり,Tonohetsuri,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,chuson-ji,中尊寺,Chusonji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,게이비케이 협곡,厳美渓,Geibikei Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,koiwai farm,小岩井農場,Koiwai Farm,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,모리오카 하치만구,盛岡八幡宮,Morioka Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,모리오카 성터 공원,盛岡城跡公園,Morioka Castle Ruins Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,motsuji temple,毛越寺,Motsuji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,카나헤비스이 신사,金蛇水神社,Kanahebisui Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,센다이 우미노모리 수족관,仙台うみの杜水族館,Sendai Umino-Mori Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,zaō fox village,宮城蔵王キツネ村,Miyagi Zao Fox Village,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,센다이 성 혼마루회관,仙台城本丸会館,Sendai Castle Honmaru Kaikan,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,이시노모리 만화관,石ノ森萬画館,Ishinomori Manga Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,고토다이 공원,勾当台公園,Kotodai Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,minami sanriku sun sun shopping village,南三陸さんさん商店街,Minamisanriku Sunsun Shopping Village,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,오사키하치만 궁,大崎八幡宮,Osaki Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,센다이 호빵맨 어린이 박물관 & 쇼핑몰,仙台アンパンマンこどもミュージアム&モール,Sendai Anpanman Children's Museum & Mall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,야기야마 동물공원,八木山動物公園,Yagiyama Zoological Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,즈이간지,瑞巌寺,Zuiganji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,kajo park,霞城公園,Kajo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,kamo aquarium,鶴岡市立加茂水族館,Tsuruoka Kamo Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,릿샤쿠지(야마데라),立石寺,Risshakuji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,산쿄 창고,山居倉庫,Sankyo Warehouses,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,shobutahama public beach,菖蒲田浜海水浴場,Shobutahama Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,mototaki waterfall,元滝伏流水,Mototaki Waterfall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,hitome senbonzakura,一目千本桜,Hitome Senbonzakura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,dewa sanzan historical museum,出羽三山歴史博物館,Dewa Sanzan History Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,데와 3산,出羽三山,Dewa Sanzan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,이와키 산 신사,岩木山神社,Iwakiyama Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,iwate tsunami memorial museum,いわて震災津波伝承館,Iwate Tsunami Memorial Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,고시키누마코쇼군(오색호수와늪의지역),五色沼湖沼群,Goshikinuma Lakes,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,아오누마(고시키누마),青沼,Aonuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,벤텐누마(고시키누마),弁天沼,Bentennuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,루리누마(고시키누마),瑠璃沼,Rurinuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,야나기누마(고시키누마),柳沼,Yanaginuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,midoronuma pond(goshikinuma ponds),みどろ沼,Midoronuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,tatsunuma pond(goshikinuma ponds),竜沼,Tatsunuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,akanuma pond(goshikinuma ponds),赤沼,Akanuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,earthquake heritage arahama elementary school,震災遺構 仙台市立荒浜小学校,Former Arahama Elementary School (Earthquake Heritage),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,yokote masuda manga museum,横手市増田まんが美術館,Yokote Masuda Manga Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,kannonji river sakura,観音寺川の桜,Kannonji River Cherry Blossoms,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,zao onsen ski resort,蔵王温泉スキー場,Zao Onsen Ski Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,jizo sancho station,蔵王ロープウェイ 地蔵山頂駅,Zao Ropeway Jizo Sancho Station,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,蔵王の樹氷(山形県),蔵王の樹氷,Zao Snow Monsters,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,first tadami river bridge,第一只見川橋梁,First Tadami River Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,타마스다레 폭포,玉簾の滝,Tamasudare Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,kinkasan koganeyama shrine,黄金山神社,Koganeyama Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,kumano taisha shrine,熊野大社,Kumano Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,다마가와 온천,玉川温泉,Tamagawa Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,겡킷즈,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,tsuruga castle,鶴ヶ城,Tsuruga Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,gembikei gorge,厳美渓,Genbikei Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,류센도 석회동굴,龍泉洞,Ryusendo Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,akiu great falls,秋保大滝,Akiu Great Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,즈이호덴,瑞鳳殿,Zuihoden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,hagurosan gojunoto (five story pagoda),羽黒山五重塔,Haguro-san Five-Story Pagoda,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,우바유 온천 마스가타야,姥湯温泉 桝形屋,Ubayu Onsen Masugataya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,earthquake heritage site of nakahama elementary school of yamamoto municipality,震災遺構 山元町立中浜小学校,Former Nakahama Elementary School (Earthquake Heritage),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,attakayu public onsen,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,諸橋近代美術館,諸橋近代美術館,Morohashi Museum of Modern Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,아오모리현립 미사와 항공과학관,青森県立三沢航空科学館,Misawa Aviation & Science Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,jodogahama beach,浄土ヶ浜,Jodogahama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,hayato onsen tsuru no yu,早戸温泉 つるの湯,Hayato Onsen Tsuru no Yu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,kushihiki hachimangu shrine,櫛引八幡宮,Kushihiki Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,yamamoto fudoson,山本不動尊,Yamamoto Fudoson,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,hakkōda mountains rime on trees (snow monsters),八甲田山の樹氷,Hakkoda Snow Monsters,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,도와다 호수,十和田湖,Lake Towada,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,도호쿠,tatsusawa fudo waterfall,達沢不動滝,Tatsuzawa Fudo Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,가류산장,臥龍山荘,Garyu Sanso,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,시덴카이 전투기 전시관,紫電改展示館,Shidenkai Exhibition Hall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,시코쿠카르스트,四国カルスト,Shikoku Karst,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,텐구고원,天狗高原,Tengu Highland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,nakatsu gorge,中津渓谷,Nakatsu Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,마츠야마 성,松山城,Matsuyama Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,봇짱 카라쿠리 시계,坊っちゃんカラクリ時計,Botchan Karakuri Clock,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,이마바리 성,今治城,Imabari Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,기로산 전망 공원,亀老山展望公園,Kirosan Observation Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,오야마즈미 신사,大山祇神社,Oyamazumi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,타월 미술관,タオル美術館 ICHIHIRO,Towel Museum ICHIHIRO,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,ishizuchi jinja,石鎚神社,Ishizuchi Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,niko deep / nikobuchi,にこ淵,Niko Fuchi,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,고치성,高知城,Kochi Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,히로메 시장,ひろめ市場,Hirome Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,하리마야 바시,はりまや橋,Harimaya Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,고치 현립 마키노 식물원,高知県立牧野植物園,Makino Botanical Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,가츠라하마,桂浜,Katsurahama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,노이치 동물공원,高知県立のいち動物公園,Noichi Zoological Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,tairyūji temple,太龍寺,Tairyuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,아와오도리 회관,阿波おどり会館,Awa Odori Kaikan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,토쿠시마 성터,徳島城跡,Tokushima Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,오오사히코 신사,大麻比古神社,Oasahiko Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,나루토의 소용돌이,鳴門の渦潮,Naruto Whirlpools,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,오나루토바시 산책로 소용돌이길,渦の道,Uzu no Michi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,uzushio kisen,うずしお汽船,Uzushio Kisen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,오쓰카국제미술관,大塚国際美術館,Otsuka Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,시로토리 동물원,しろとり動物園,Shirotori Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,japan dolphin center,ジャパンドルフィンセンター,Japan Dolphin Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,리쓰린 공원,栗林公園,Ritsurin Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,sanuki kodomo no kuni,さぬき子どもの国,Sanuki Kodomo no Kuni,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,뉴 레오마월드,ニューレオマワールド,New LEOMA WORLD,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,마루가메 성,丸亀城,Marugame Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,시코쿠 수족관,四国水族館,Shikoku Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,고토히라궁,金刀比羅宮,Kotohiragu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,엔젤 로드,エンジェルロード,Angel Road,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,미치노에키 쇼도시마 올리브 공원,道の駅 小豆島オリーブ公園,Michi-no-Eki Shodoshima Olive Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,테시마 미술관,豊島美術館,Teshima Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,우미노에키 나오시마,海の駅なおしま,Umi no Eki Naoshima,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,치추 미술관,地中美術館,Chichu Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,치치부가하마,父母ヶ浜,Chichibugahama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,타카야 신사 본궁,高屋神社 本宮,Takaya Shrine Honmiya,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,tosa shrine,土佐神社,Tosa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,사카모토 료마 동상,坂本龍馬像,Sakamoto Ryoma Statue,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,kasaneiwa,重ね岩,Kasane Iwa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,宝生院のシンパク,宝生院のシンパク,Hoshoin no Shimpaku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,pumpkin - kusama yayoi,草間彌生 南瓜,Pumpkin by Yayoi Kusama,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,inujima seirensho art museum,犬島精錬所美術館,Inujima Seirensho Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,키쿠게츠테이,掬月亭,Kikugetsutei,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,공중목욕탕 아이러브유,直島銭湯 I♥湯,Naoshima Sento I Love Yu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,nishi-no-taki ryusui temple,西の滝 龍水寺,Nishi no Taki Ryusuiji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,쿠사마 야요이의 빨간 호박,草間彌生 赤かぼちゃ,Red Pumpkin by Yayoi Kusama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,이에프로젝트: 미나미데라,家プロジェクト 南寺,Art House Project Minamidera,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.66 unpen temple,雲辺寺,Unpenji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,todoroki kujūku falls,轟九十九滝,Todoroki Kujuku Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,徳島木のおもちゃ美術館,徳島木のおもちゃ美術館,Tokushima Wooden Toy Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,amagoi waterfalls,雨乞の滝,Amagoi Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,오보케 협곡 관광유람선,大歩危峡観光遊覧船,Oboke Gorge Sightseeing Boat,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,타마모 공원,玉藻公園,Tamamo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,비잔 공원,眉山公園,Bizan Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,만노 공원,国営讃岐まんのう公園,Sanuki Mannou Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,미치노에키 오보케,道の駅 大歩危,Michi-no-Eki Oboke,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,roadside station utazu rinkaikoen,道の駅 恋人の聖地 うたづ臨海公園,Michi-no-Eki Utazu Rinkai Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,오쿠보지,大窪寺,Okuboji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,asutamuland tokushima,アスタムランド,Astamuland Tokushima,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,우다츠거리,うだつの町並み,Udatsu Townscape,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,이야계곡의 오줌싸개 동상,祖谷渓 小便小僧,Iya Valley Peeing Boy Statue,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,road station shionoe,道の駅 しおのえ,Michi-no-Eki Shionoe,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no. 23 yakuōji temple,薬王寺,Yakuoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,야시마지,屋島寺,Yashimaji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,비잔 케이블카,眉山ロープウェイ,Bizan Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,시코쿠민가박물관 「시코쿠무라」,四国村,Shikoku Mura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,토쿠시마 중앙공원,徳島中央公園,Tokushima Central Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,토쿠시마 동물원,とくしま動物園,Tokushima Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,naruto sky line yobomi observation deck,四方見展望台,Yomomi Observation Deck,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,허수아비 마을 (텐쿠우노 무라 카카시노 사토),天空の村 かかしの里,Tenku no Mura Kakashi no Sato,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,야쿠리지 (팔률사),八栗寺,Yakuriji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,나루토 우치노해 종합공원,鳴門ウチノ海総合公園,Naruto Uchinoumi General Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,츠키미가오카 바닷가 공원,月見ヶ丘海浜公園,Tsukimigaoka Seaside Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,나카노 우동학교 다카마쓰점,中野うどん学校 高松校,Nakano Udon School Takamatsu,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,시도지,志度寺,Shidoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,타카마츠시 미술관,高松市美術館,Takamatsu Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,토쿠시마현 문화의 숲 종합공원,徳島県立文化の森総合公園,Tokushima Cultural Forest Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,닛쇼산 무료주원 고쿠라쿠사,極楽寺,Gokurakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,gōshōji temple,郷照寺,Goshoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,awa sand pillars,阿波の土柱,Awa no Dochu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,kagawakenkinbuchi forest park,香川県立公渕森林公園,Kimbuchi Forest Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,shiromine temple,白峯寺,Shiromineji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.82 negoro temple,根香寺,Negoroji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,나루토시 독일관,鳴門市ドイツ館,Naruto German House,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,hiwasa sea turtle museum caretta,うみがめ博物館カレッタ,Hiwasa Sea Turtle Museum Caretta,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,shimmachi river side park,新町川水際公園,Shinmachigawa Waterside Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,온센산 루리코원 안라쿠사,安楽寺,Anrakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,키코산 샤카원 콘센사,金泉寺,Konsenji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.19 tatsue temple,立江寺,Tatsueji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,카가와 현립 박물관,香川県立ミュージアム,Kagawa Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,세토시루베(다카마쓰항 타마모 방파제 등대),高松港玉藻防波堤灯台 せとしるべ,Seto Shirube Lighthouse,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,byōdōji temple,平等寺,Byodoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,후묘산 신코원 쿠마다니사,熊谷寺,Kumadaniji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,토쿠도산 칸죠원 키리하타사,切幡寺,Kirihataji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.83 ichinomiya temple,一宮寺,Ichinomiyaji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,doryuji temple,道隆寺,Doryuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,붓쇼잔 공원,仏生山公園,Bussho-zan Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,sanuki kokubun temple,讃岐国分寺,Sanuki Kokubunji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.17 idoji temple,井戸寺,Idoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,shusshaka temple,出釈迦寺,Shusshakaji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,오니가시마 대동굴,鬼ヶ島大洞窟,Onigashima Large Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,킨료 사케 뮤지엄 양조장,金陵の郷,Kinryo no Sato,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.12 shosan temple,焼山寺,Shozanji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.76 konzo temple,金倉寺,Konzoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.11 fujiidera temple,藤井寺,Fujiidera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.71 iyadani temple,弥谷寺,Iyadaniji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,marugame genichiro inokuma museum of contemporary art (mimoca),丸亀市猪熊弦一郎現代美術館,Marugame Genichiro Inokuma Museum of Contemporary Art (MIMOCA),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.5 jizoji temple,地蔵寺,Jizoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,아이바하마 공원,藍場浜公園,Aibahama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,ōmatsu daigongen,大松大権現,Omatsu Daigongen,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.20 kakurinji temple,鶴林寺,Kakurinji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.87 nagaoji temple,長尾寺,Nagaoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,sansyu-izutsuyashiki,三州井筒屋敷,Sanshu Izutsu Yashiki,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,onigashima island oni hall.,女木島 おにの館,Megijima Oni no Yakata,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,타키노미야 텐만구 신사,滝宮天満宮,Takinomiya Tenmangu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,코묘산 렌게원 쥬라쿠사,十楽寺,Jurakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,미네야마공원,峰山公園,Mineyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.72 mandaraji temple,曼荼羅寺,Mandaraji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,bannosu park,番の州公園,Bannosu Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,temma tenjin shrine,丸亀天満宮,Marugame Tenmangu Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,konpiraspa yumoto yachiyo,湯元八千代,Yumoto Yachiyo,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,야돈공원,ヤドン公園,Yadon Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.16 kannonji temple,観音寺,Kannonji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,아와 고쿠분지,阿波国分寺,Awa Kokubunji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,jōrakuji temple,常楽寺,Jorakuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,the great camphor tree of kamo,加茂の大クス,Great Camphor Tree of Kamo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,津田の松原(県立琴林公園),津田の松原,Tsuda no Matsubara,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,kagawayosui memorial park,香川用水記念公園,Kagawa Yosui Memorial Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,大串自然公園,大串自然公園,Okushi Nature Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,no.18 onzanji temple,恩山寺,Onzanji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,historical museum ainoyakata,藍住町歴史館 藍の館,Historical Museum Ai no Yakata,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,도쿠시마 현립 아와 주로베 저택,阿波十郎兵衛屋敷,Awa Jurobe Yashiki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,tsurugisan tozan lift,剣山観光登山リフト,Tsurugisan Tozan Lift,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,hinomine omiko regional park,日峯大神子広域公園,Hinomine Omiko Regional Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,oji shrine,王子神社,Oji Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,toramaru park,虎丸公園,Toramaru Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,저장사,箸蔵寺,Hashikuraji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,나루토 · 오츠카 스포츠 파크,鳴門・大塚スポーツパーク,Naruto Otsuka Sports Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,사자바위,獅子の霊巌,Shishi no Reigan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,レオマリゾート,レオマリゾート,Leoma Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,kamiyama shinrin park,神山森林公園,Kamiyama Forest Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,okazaki coast,岡崎海岸,Okazaki Coast,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,takayamakoku park,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,아지류오산공원,庵治竜王山公園,Aji Ryuozan Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,sanuki airport park,高松空港公園,Takamatsu Airport Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,야시마루,屋島,Yashima,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,dogo onsen,道後温泉本館,Dogo Onsen Honkan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,도베 동물원,とべ動物園,Tobe Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,류가도 동굴,龍河洞,Ryugado Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,시고쿠,우와지마 성,宇和島城,Uwajima Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,헤도미사키,辺戸岬,Cape Hedo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,다이세키린잔,大石林山,Daisekirinzan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,얀바루퀴나 전망대,ヤンバルクイナ展望台,Yanbaru Kuina Observation Deck,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,얀바루쿠이나 생태전시학습시설,ヤンバルクイナ生態展示学習施設,Yanbaru Kuina Ecological Exhibition and Learning Facility,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,세다카자키 등대,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,ta-taki waterfall parking,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,kouri bridge view point,古宇利大橋展望台,Kouri Bridge Viewpoint,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,코우리 오션타워,古宇利オーシャンタワー,Kouri Ocean Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,코우리해변,古宇利ビーチ,Kouri Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,나키진 성터,今帰仁城跡,Nakijin Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,kokuei okinawakinenkoen emerald beach,国営沖縄記念公園(海洋博公園) エメラルドビーチ,"Emerald Beach, Ocean Expo Park",high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,추라우미 수족관,沖縄美ら海水族館,Okinawa Churaumi Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,오키짱 극장,オキちゃん劇場,Okichan Theater,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,해양문화관・플라네타리움,海洋文化館・プラネタリウム,Oceanic Culture Museum and Planetarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,열대드림센터,熱帯ドリームセンター,Tropical Dream Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,민나비치,水納ビーチ,Minna Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,나고 파인애플 파크,ナゴパイナップルパーク,Nago Pineapple Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,busena marine park,ブセナ海中公園,Busena Marine Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,만자모,万座毛,Manzamo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,오키나와 푸른동굴,青の洞窟,Blue Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,류큐무라,琉球村,Ryukyu Mura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,잔파미사키 등대,残波岬灯台,Zanpa Cape Lighthouse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,해중도로,海中道路,Kaichu Doro,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,가쓰렌성터,勝連城跡,Katsuren Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,카후 반타,果報バンタ,Kafuu Banta,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,아라하 비치,アラハビーチ,Araha Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,futenma-gu (futenma shrine),普天満宮,Futenma-gu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,나카구스쿠 공원,中城公園,Nakagusuku Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,나카구스쿠 성 유적,中城城跡,Nakagusuku Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,세이파 우타키,斎場御嶽,Sefa Utaki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,치넨 곶 공원,知念岬公園,Chinen Misaki Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,오키나와월드,沖縄ワールド,Okinawa World,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,uwaga jungle,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,교쿠센도,玉泉洞,Gyokusendo Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,강가라 계곡,ガンガラーの谷,Gangala Valley,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,dmm 카리유시 수족관,DMMかりゆし水族館,DMM Kariyushi Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,farmers market itoman umanchu market,ファーマーズマーケットいとまん うまんちゅ市場,Farmers Market Itoman Umanchu Market,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,히메유리탑,ひめゆりの塔,Himeyuri Monument,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,okinawa peace hall,沖縄平和祈念堂,Okinawa Peace Memorial Hall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,오키나와 평화기념공원,沖縄平和祈念公園,Okinawa Peace Memorial Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,슈리성,首里城,Shuri Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,수리유염,首里琉染,Shuri Ryusen,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,오키나와현립박물관•미술관 (오키뮤),沖縄県立博物館・美術館,Okinawa Prefectural Museum & Art Museum (Okimu),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,고쿠사이 거리,国際通り,Kokusai-dori,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,street kart okinawa,ストリートカート沖縄,Street Kart Okinawa,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,나미노우에 궁,波上宮,Naminoue Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,류큐팔사 오키노궁,沖宮,Okinomiya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,오노야마 공원,奥武山公園,Onoyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,구 해군사령부호,旧海軍司令部壕,Former Japanese Navy Underground Headquarters,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,오키나와 어린이나라,沖縄こどもの国,Okinawa Zoo & Museum (Okinawa Children's Land),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,후루자마미 해변,古座間味ビーチ,Furuzamami Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,아하렌 비치,阿波連ビーチ,Aharen Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,게라마 제도 국립공원,慶良間諸島国立公園,Kerama Shoto National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,히가시헨나 곶,東平安名崎,Cape Higashihenna,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,히가시헨나자키 전망대,東平安名崎展望台,Cape Higashihenna Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,아라구스쿠 해안,新城海岸,Aragusuku Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,미야코 신사,宮古神社,Miyako Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,마에하마 비치,与那覇前浜ビーチ,Yonaha Maehama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,渡口の浜,渡口の浜,Toguchi no Hama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,히라쿠보 등대,平久保埼灯台,Hirakubosaki Lighthouse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,다마토리 곶 전망대,玉取崎展望台,Tamatorizaki Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,카비라 공원 전망대,川平公園展望台,Kabira Park Observation Deck,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,요네하라비치,米原ビーチ,Yonehara Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,곤도이 비치,コンドイビーチ,Kondoi Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,니시하마,ニシ浜,Nishihama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,monument of the westernmost point in japan,日本最西端の地の碑,Westernmost Point of Japan Monument,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,ガジュマルンチャー 糸満店,ガジュマルンチャー 糸満店,Gajumarunchaa Itoman,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,류구조 전망대,龍宮城展望台,Ryugujo Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,oceans 新原海底観光センター,OCEANS 新原海底観光センター,OCEANS Araha Undersea Sightseeing Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,southern gate bridge,サザンゲートブリッジ,Southern Gate Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,무스눈 비치,ムスヌン浜,Musunun Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,후사키 비치 부두,フサキビーチ,Fusaki Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,ikema bridge,池間大橋,Ikema Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,shiraho beach,白保海岸,Shiraho Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,이시가키지마 호시조라 팜,石垣島星空ファーム,Ishigakijima Hoshizora Farm,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,오키나와,yubu island water buffalo cart,由布島水牛車,Yubu Island Water Buffalo Cart,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,카이쿄칸,下関海響館,Kaikyokan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,하이! 카랏토요코쵸,はい!からっと横丁,Hai! Karatto Yokocho,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,가라토시장,唐戸市場,Karato Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,아카마신궁,赤間神宮,Akama Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,츠노시마 대교,角島大橋,Tsunoshima Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,츠노시마 전망대,角島展望台,Tsunoshima Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,모토노스미 이나리신사,元乃隅神社,Motonosumi Inari Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,akiyoshidai quasi-national park,秋吉台国定公園,Akiyoshidai Quasi-National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,아키요시동굴,秋芳洞,Akiyoshido Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,루리코지,瑠璃光寺,Rurikoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,킨타이 교,錦帯橋,Kintai Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,모미지다니 공원,紅葉谷公園,Momijidani Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,다이쇼인(대성원),大聖院,Daisho-in,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미센산 전망대,弥山展望台,Misen Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,시시이와 전망대,獅子岩展望台,Shishiiwa Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,이쓰쿠시마 신사,厳島神社,Itsukushima Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미야지마 수족관,宮島水族館 みやじマリン,Miyajima Public Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,도요쿠니 신사 (센조카쿠),豊国神社（千畳閣）,Toyokuni Shrine (Senjokaku),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,히로시마 성,広島城,Hiroshima Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,슛케이엔,縮景園,Shukkeien Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,원폭 돔,原爆ドーム,Atomic Bomb Dome,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,원폭의 아이의 동상,原爆の子の像,Children's Peace Monument,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,국립히로시마 원폭희생자 추도평화기념관,国立広島原爆死没者追悼平和祈念館,Hiroshima National Peace Memorial Hall for the Atomic Bomb Victims,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,히로시마 평화기념공원,平和記念公園,Hiroshima Peace Memorial Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,히로시마 평화기념자료관,広島平和記念資料館,Hiroshima Peace Memorial Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,마쯔다 뮤지엄,マツダミュージアム,Mazda Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,하이가미네 전망대,灰ヶ峰展望台,Haigamine Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,해상자위대 구레사료관,海上自衛隊呉史料館 てつのくじら館,Kure Maritime Self-Defense Force Museum (Tetsunokujira-kan),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,야마토 박물관,大和ミュージアム,Yamato Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,센코지,千光寺,Senkoji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,fukuyama auto & clock museum,福山自動車時計博物館,Fukuyama Auto & Clock Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,abuto kannon,阿伏兎観音,Abuto Kannon,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,토모노우라,鞆の浦,Tomonoura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,구라시키 미관지구,倉敷美観地区,Kurashiki Bikan Historical Quarter,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,오하라 미술관,大原美術館,Ohara Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,키비츠 신사,吉備津神社,Kibitsu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,오카야마 성,岡山城,Okayama Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,고라쿠엔,後楽園,Korakuen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,빗추마쓰야마성,備中松山城,Bitchu Matsuyama Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,daigo-sakura,醍醐桜,Daigo-zakura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,우마노세,鳥取砂丘 馬の背,"Umanose, Tottori Sand Dunes",medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,돗토리 사구,鳥取砂丘,Tottori Sand Dunes,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,돗토리 사구 모래 미술관,砂の美術館,Sand Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,나게이레 당,三徳山三佛寺 投入堂,"Nageiredo, Mitokusan Sanbutsuji",high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,아오야마 고쇼 향토관,青山剛昌ふるさと館,Gosho Aoyama Manga Factory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,hiruzen kogen center & joyful park,蒜山高原センター ジョイフルパーク,Hiruzen Kogen Center & Joyful Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,kagikake pass observation deck,鍵掛峠展望台,Kagikake Pass Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,shoji ueda museum of photography,植田正治写真美術館,Shoji Ueda Museum of Photography,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,아다치 미술관,足立美術館,Adachi Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,kumano grand shrine,熊野大社,Kumano Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,야에가키 신사,八重垣神社,Yaegaki Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,kamosu jinja,神魂神社,Kamosu Jinja,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,마쓰에 성,松江城,Matsue Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,matsue vogel park,松江フォーゲルパーク,Matsue Vogel Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미호 신사,美保神社,Mihonoseki Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미즈키 시게루 기념관,水木しげる記念館,Mizuki Shigeru Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미즈키 시게루 로드,水木しげるロード,Mizuki Shigeru Road,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,유시엔,由志園,Yushien Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,mankusen jinjya,万九千神社,Mankusen Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,고대 이즈모 역사박물관,島根県立古代出雲歴史博物館,Shimane Museum of Ancient Izumo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,이나사노하마,稲佐の浜,Inasa-no-hama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,이즈모타이샤,出雲大社,Izumo Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,izumo hinomisaki lighthouse,出雲日御碕灯台,Izumo Hinomisaki Lighthouse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,susa shrine,須佐神社,Susa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,shimane aquarium - aquas,しまね海洋館アクアス,Shimane Aquarium Aquas,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미타키 데라,三滝寺,Mitaki-dera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,townscape of mitarai,御手洗重要伝統的建造物群保存地区,Townscape of Mitarai,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,신지호 석양 스팟 토루파,宍道湖夕日スポットとるぱ,Lake Shinji Sunset Spot Torupa,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,타케하라 마치나미 보존지구,竹原町並み保存地区,Takehara Townscape Preservation District,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,gokei valley,豪渓,Gokei Valley,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,myōjin pond,明神池,Myojin Pond,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,카이쿄유메타워,海峡ゆめタワー,Kaikyo Yume Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,아키요시다이,秋吉台,Akiyoshidai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,다타라 대교,多々羅大橋,Tatara Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,kasane ishidzuchi-daigongen shrine,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,히노야마 공원,火の山公園,Hinoyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,옛 시모노세키 영국 영사관,旧下関英国領事館,Former British Consulate in Shimonoseki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,도노마치 거리,殿町通り,Tonomachi Street,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,tatamigaura rock-flats beach,畳ヶ浦,Tatamigaura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,tatamigafuchi,畳ヶ淵,Tatamigafuchi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,벳푸 벤텐 연못,別府弁天池,Beppu Benten Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,kuroiwakyo (waterfall),黒岩峡,Kuroiwakyo,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,santoka hometown museum,種田山頭火ふるさと館,Santoka Hometown Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,카게키요 동굴(카게키요도),景清洞,Kagekiyodo Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,underwater carp streamer viewing spot,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,ichinosaka river,一の坂川,Ichinosaka River,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,棚田の花段,棚田の花段,Tanada no Hanadan,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,oumijima kankō kisen,青海島観光汽船,Omijima Kanko Kisen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,사이코우테이(채향정),彩香亭,Saikotei,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,hagi castle town,萩城下町,Hagi Castle Town,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,모리 정원,毛利庭園,Mori Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,가사야마산 정상 전망대,笠山山頂展望台,Kasayama Summit Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,karaoto daffodil park,唐音水仙公園,Karaoto Daffodil Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,tougyouan,東行庵,Togyoan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,tokusa hachiman shrine,徳佐八幡宮,Tokusa Hachimangu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,town of white walls,柳井白壁の町並み,Yanai Town of White Walls,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미모스소 가와 공원,ミモスソ川公園,Mimosuso River Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,츠와노초 일본유산센터,津和野町日本遺産センター,Tsuwano Japan Heritage Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,一貫野の藤,一貫野の藤,Ikkanno no Fuji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,yamaguchi xavier memorial church,山口サビエル記念聖堂,Yamaguchi Xavier Memorial Church,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,hamada castle ruins,浜田城跡,Hamada Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,taikodani inari-jinja shrine,太鼓谷稲成神社,Taikodani Inari Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,ebisu shrine,恵美須神社,Ebisu Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,kudamatsu sports park,下松スポーツ公園,Kudamatsu Sports Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,fukiya furusato village,吹屋ふるさと村,Fukiya Furusato Village,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,oni-no-shitaburui gorge,鬼の舌震,Oni-no-Shitaburui Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,역사가 보이는 언덕,歴史の見える丘,Rekishi no Mieru Oka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,ryuzugataki (medaki),龍頭が滝,Ryuzugataki,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,오리즈루 타워,オリヅルタワー,Orizuru Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,hongu no izumi spring,本宮の泉,Hongu no Izumi Spring,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,cape hinomisaki,日御碕,Cape Hinomisaki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,yumigahama observatory,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,joyato stone lighthouse,常夜燈,Joyato Stone Lighthouse,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,taishaku gorge,帝釈峡,Taishakukyo Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,tachikue gorge,立久恵峡,Tachikue Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,夫婦岩 (中村台),夫婦岩（中村台）,Meoto Iwa (Nakamuradai),medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,minari playground,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,serakogen farm,世羅高原農場,Sera Kogen Farm,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,flower village 花夢の里,花夢の里ろまんちっく村,Hanamu no Sato Romantic Mura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,히로시마 게이트 파크,ヒロシマゲートパーク,Hiroshima Gate Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,sera fuji garden,せらふじ園,Sera Fuji Garden,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,hakuundo cave,白雲洞,Hakuundo Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,미야지마 오모테산도 상점가,宮島表参道商店街,Miyajima Omotesando Shopping Street,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,fukuyama castle park,福山城公園,Fukuyama Castle Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,黄泉比良坂,黄泉比良坂,Yomotsu Hirasaka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,후쿠젠지 다이초로,福禅寺 対潮楼,Fukuzenji Taichoro,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,香山ラベンダーの丘,香山ラベンダーの丘,Kayama Lavender Hill,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,shinshoji zen museum and gardens,神勝寺 禅と庭のミュージアム,Shinshoji Zen Museum and Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,mitsuki hachiman-gu shrine,御調八幡宮,Mitsugi Hachimangu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,hirakiyama park,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,사이클리스트의 성지 기념비,サイクリストの聖地碑,Cyclists' Sanctuary Monument,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,ujina pier park,宇品波止場公園,Ujina Wharf Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,japanese giant salamander center,日本オオサンショウウオセンター,Japanese Giant Salamander Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,tsuyama natural science history museum,津山自然のふしぎ館,Tsuyama Natural Science History Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,"nashikkokan, tottori nijisseiki pear museum",なしっこ館,Nashikkokan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,yanaharafureaikozan park,柵原ふれあい鉱山公園,Yanahara Fureai Kozan Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,우조 공원,烏城公園,Ujo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주고쿠,메구미노유 공원,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아쓰타 신궁,熱田神宮,Atsuta Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,중부전력 미라이 타워,中部電力 MIRAI TOWER,Chubu Electric Power MIRAI TOWER,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,denpark,デンパーク,DENPARK,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아이•치큐하쿠 기념공원 (모리코로파크),愛・地球博記念公園（モリコロパーク）,Aichi Expo Memorial Park (Morikoro Park),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,gamagori city takeshima aquarium,蒲郡市竹島水族館,Gamagori City Takeshima Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,히가시야마 동식물원,東山動植物園,Higashiyama Zoo and Botanical Gardens,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,히가시야마 스카이타워,東山スカイタワー,Higashiyama Sky Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,히사야오도리 공원,久屋大通公園,Hisaya-odori Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이누야마 성,犬山城,Inuyama Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,"iwagaike park, kariya highway oasis",岩ヶ池公園 刈谷ハイウェイオアシス,Iwagaike Park Kariya Highway Oasis,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,jr central towers,JRセントラルタワーズ,JR Central Towers,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,기소산센공원 138타워파크,木曽三川公園 138タワーパーク,Kiso Sansen Park 138 Tower Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,키요스 성,清洲城,Kiyosu Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,고란계곡,香嵐渓,Korankei,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kuragaike park,鞍ヶ池公園,Kuragaike Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,라구나텐보스,ラグーナテンボス,Laguna Ten Bosch,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,레고랜드 재팬,レゴランド・ジャパン,LEGOLAND Japan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,메이조 공원,名城公園,Meijo Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,minamichita beach land,南知多ビーチランド,Minamichita Beach Land,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,박물관 메이지무라 (명치촌),博物館明治村,Museum Meiji-mura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,나고야 성,名古屋城,Nagoya Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,나고야시 종합체육관,名古屋市総合体育館,Nagoya City General Gymnasium,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,"nonhoi park, toyohashi zoo and botanical park",のんほいパーク,Nonhoi Park Toyohashi Zoo and Botanical Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,노리타케의 숲,ノリタケの森,Noritake Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,okazakijo park,岡崎公園,Okazaki Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,오스칸논,大須観音,Osu Kannon,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,나고야항 수족관,名古屋港水族館,Port of Nagoya Public Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,리니어 철도관,リニア・鉄道館,SCMAGLEV and Railway Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시라카와 공원,白川公園,Shirakawa Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,나고야 시 과학관,名古屋市科学館,Nagoya City Science Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,도쿠가와 미술관,徳川美術館,Tokugawa Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,도쿠가와원,徳川園,Tokugawaen Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,토요타박물관,トヨタ博物館,Toyota Automobile Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,도요타 산업기술 기념관,トヨタ産業技術記念館,Toyota Commemorative Museum of Industry and Technology,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,츠루마이 공원,鶴舞公園,Tsuruma Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,마루오카 성,丸岡城,Maruoka Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,echizen matsushima aquarium,越前松島水族館,Echizen Matsushima Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,후쿠이현 공룡 박물관,福井県立恐竜博物館,Fukui Prefectural Dinosaur Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,katsuyama dinosaur forest nagaoyama park,かつやま恐竜の森 長尾山総合公園,Katsuyama Dinosaur Forest Nagaoyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,게히신궁,気比神宮,Kehi Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,도진보,東尋坊,Tojinbo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,목가적인 마을,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,chiyoho inari shrine,千代保稲荷神社,Chiyoho Inari Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,게로 갓쇼마을,下呂温泉合掌村,Gero Onsen Gassho Village,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,기후성,岐阜城,Gifu Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,gifu kakamigahara air and space museum,かかみがはら航空宇宙博物館,Kakamigahara Aerospace Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,기후 공원,岐阜公園,Gifu Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,gifu world rose garden,花フェスタ記念公園,Gifu World Rose Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,구조 하치만 성,郡上八幡城,Gujo Hachiman Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,히다 대종유동 관광 (주),飛騨大鍾乳洞,Hida Great Limestone Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,hida no sato open air museum,飛騨の里,Hida no Sato Open Air Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kiso sansen park center,木曽三川公園センター,Kiso Sansen Park Center,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,마고메주쿠(나카센도),馬籠宿,Magome-juku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,미야가와 아침시장,宮川朝市,Miyagawa Morning Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,모네의 연못,モネの池,Monet's Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,river environment paradise oasis park,河川環境楽園,River Environment Paradise Oasis Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시라카와고,白川郷,Shirakawa-go,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시라카와고 전망대,荻町城跡展望台,Ogimachi Castle Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,다카야마 진옥,高山陣屋,Takayama Jinya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,산마치 전통거리보존지구,三町伝統的建造物群保存地区,Sanmachi Suji Preservation District,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,세계담수어원수족관 아쿠아 • 토토 기후,アクア・トトぎふ,Aqua Totto Gifu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,히가시 차야 거리,ひがし茶屋街,Higashi Chaya District,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,카나자와성 공원,金沢城公園,Kanazawa Castle Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,겐로쿠엔,兼六園,Kenroku-en,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,묘립사 (닌자 사원),妙立寺,Myoryuji Temple (Ninja-dera),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,나가마치,長町武家屋敷跡,Nagamachi Samurai District,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shirayama hime jinja shrine,白山比咩神社,Shirayama Hime Jinja Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시로요네센마이다,白米千枚田,Shiroyone Senmaida,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,와지마 아침시장,輪島朝市,Wajima Morning Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kanazawa 21st century museum of contemporary art,金沢21世紀美術館,Kanazawa 21st Century Museum of Contemporary Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,大王わさび農場百年記念館,大王わさび農場,Daio Wasabi Farm,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,지고쿠다니 야생 원숭이 공원,地獄谷野猿公苑,Jigokudani Monkey Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,카파 다리,河童橋,Kappabashi Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,고모로성,小諸城址 懐古園,Komoro Castle Kaikoen,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,matsumoto castle park,松本城公園,Matsumoto Castle Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,마츠모토시 미술관,松本市美術館,Matsumoto City Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,마쓰모토 성,松本城,Matsumoto Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,nozawa onsen snow resort,野沢温泉スキー場,Nozawa Onsen Snow Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,가루이자와 긴자,軽井沢銀座,Karuizawa Ginza,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,스와시 호반공원,諏訪湖畔公園,Suwako Hanko Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,스와 대사 상사본궁,諏訪大社 上社本宮,Suwa Taisha Kamisha Honmiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,스와 대사 하사추궁,諏訪大社 下社秋宮,Suwa Taisha Shimosha Akimiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,다이쇼 연못,大正池,Taisho Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,takato joshi park,高遠城址公園,Takato Castle Ruins Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,togakushi-jinja,戸隠神社,Togakushi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,tsumago-juku honjin,妻籠宿本陣,Tsumago-juku Honjin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,우에다 성터 공원,上田城跡公園,Ueda Castle Ruins Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,우에다 성터,上田城跡,Ueda Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,젠코지,善光寺,Zenko-ji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,나라이주쿠,奈良井宿,Narai-juku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,호텔 닛코 니가타,ホテル日航新潟,Hotel Nikko Niigata,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,조에츠 수족관 우미가타리,上越市立水族博物館 うみがたり,Joetsu Aquarium Umigatari,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,키요츠협곡 터널 파노라마 스테이션,清津峡渓谷トンネル,Kiyotsukyo Gorge Tunnel,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,피아반다이 시장,ピア万代,Pia Bandai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,니이가타시수족관 마린피아 니혼카이,新潟市水族館 マリンピア日本海,Niigata City Aquarium Marinepia Nihonkai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,oyashirazu pier park - jade furusato gallery,親不知ピアパーク,Oyashirazu Pier Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,다카다성터공원,高田城址公園,Takada Castle Ruins Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,데라도마리 어시장 거리(사카나노 아메요코),寺泊魚の市場通り,Teradomari Uo no Ichiba Dori (Sakana no Ameyoko),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,도키멧세,朱鷺メッセ,Toki Messe,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,야히코 신사,彌彦神社,Yahiko Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,하쿠산 공원,白山公園,Hakusan Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,항공자위대 하마마츠 홍보관,航空自衛隊浜松広報館,JASDF Hamamatsu Air Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아타미성,熱海城,Atami Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,atami plum garden,熱海梅園,Atami Plum Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fuji safari park,富士サファリパーク,Fuji Safari Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,후지 스피드웨이,富士スピードウェイ,Fuji Speedway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,후지 산 본궁 센겐 대사,富士山本宮浅間大社,Fujisan Hongu Sengen Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,하마마쓰성,浜松城,Hamamatsu Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,하마마쓰성 공원,浜松城公園,Hamamatsu Castle Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,하마마쓰 플라워파크,はままつフラワーパーク,Hamamatsu Flower Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,hotel tokino-sumika,時之栖,Tokinosumika,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이즈 애니멀 킹덤,伊豆アニマルキングダム,Izu Animal Kingdom,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이즈 구란파르 공원,伊豆グランパル公園,Izu Granpal Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이즈・미토 시 파라다이스,伊豆・三津シーパラダイス,Izu Mito Sea Paradise,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이즈 파노라마 파크,伊豆パノラマパーク,Izu Panorama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이즈 샤보텐 동물공원,伊豆シャボテン動物公園,Izu Shaboten Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,조가사키 해안,城ヶ崎海岸,Jogasaki Coast,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,조렌 폭포,浄蓮の滝,Joren Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,가케가와 카초엔,掛川花鳥園,Kakegawa Kacho-en,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,기노미야 신사,來宮神社,Kinomiya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,쿠노잔 토쇼구,久能山東照宮,Kunozan Toshogu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,makaino farm resort,まかいの牧場,Makaino Farm Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,카네후쿠 멘타이 파크 이즈,かねふくめんたいパーク伊豆,Kanefuku Mentai Park Izu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,미호노 마츠바라,三保松原,Miho no Matsubara,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,미시마 스카이워크,三島スカイウォーク,Mishima Skywalk,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,미시마타이샤,三嶋大社,Mishima Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,moa미술관,MOA美術館,MOA Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,mount omuro climbing chairlifts,大室山リフト,Mount Omuro Chairlift,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시즈오카현 후지산 세계유산센터,静岡県富士山世界遺産センター,"Mt. Fuji World Heritage Centre, Shizuoka",high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,니혼다이라,日本平,Nihondaira,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시즈오카 시립 니혼다이라 동물원,静岡市立日本平動物園,Shizuoka Municipal Nihondaira Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,니라야마 반사로,韮山反射炉,Nirayama Reverberatory Furnace,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,누마즈항 심해수족관,沼津港深海水族館,Numazu Deep Sea Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,오쿠니 신사,小國神社,Okuni Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,ryugaiwa cave,竜ヶ岩洞,Ryugashido Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시모다 해중수족관,下田海中水族館,Shimoda Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시라이토 폭포,白糸の滝,Shiraito Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,슨푸 성 공원,駿府城公園,Sunpu Castle Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,toi gold mine,土肥金山,Toi Gold Mine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,카키타가와 공원,柿田川公園,Kakitagawa Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,카이오우마루 파크,海王丸パーク,Kaiwomaru Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,후간운가칸스이 공원,富岩運河環水公園,Fugan Unga Kansui Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,구로베 댐,黒部ダム,Kurobe Dam,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,도야마시 유리 미술관,富山ガラス美術館,Toyama Glass Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아라쿠라산센겐 신사,新倉山浅間神社,Arakurayama Sengen Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아라쿠라야마 센겐공원,新倉山浅間公園,Arakurayama Sengen Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아라쿠라 산 센겐 공원 츄레이토,新倉山浅間公園 忠霊塔,Chureito Pagoda,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fuefukigawa fruit park,笛吹川フルーツ公園,Fuefukigawa Fruit Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fugaku wind cave,富岳風穴,Fugaku Wind Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,후지큐 하이랜드,富士急ハイランド,Fuji-Q Highland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,홋타라카시 온천,ほったらかし温泉,Hottarakashi Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,코슈시 카츠누마 부도노오카,勝沼ぶどうの丘,Katsunuma Budo no Oka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,가와구치코 음악과 숲의 미술관,河口湖音楽と森の美術館,Kawaguchiko Music Forest Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,가와구치코 덴조야마 공원,天上山公園,Tenjoyama Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,기타구치 혼구 후지 센겐 신사,北口本宮冨士浅間神社,Kitaguchi Hongu Fuji Sengen Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,minobusan kuon-ji,身延山久遠寺,Minobusan Kuon-ji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,단풍회랑,もみじ回廊,Momiji Corridor,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,사이 호,西湖,Lake Saiko,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,moegi village,萌木の村,Moegi no Mura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,카와구치코 후지산 파노라마 로프웨이,河口湖富士山パノラマロープウェイ,Kawaguchiko Mt. Fuji Panoramic Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,나가이케 친수공원,長池親水公園,Nagaike Shinsui Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,narusawa ice cave,鳴沢氷穴,Narusawa Ice Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,오이시 공원,大石公園,Oishi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,오시노 핫카이,忍野八海,Oshino Hakkai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이야시노사토 고대 일본 마을,西湖いやしの里根場,Saiko Iyashi-no-Sato Nenba,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shingen-mochi factory theme park,桔梗信玄餅工場テーマパーク,Kikyo Shingen Mochi Factory Theme Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,takeda shrine,武田神社,Takeda Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,야마나카 호 하나노 미야코공원,山中湖 花の都公園,Yamanakako Hana no Miyako Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,yamanashi prefectural maglev exhibition center,山梨県立リニア見学センター,Yamanashi Prefectural Maglev Exhibition Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fujisan kengamine,富士山 剣ヶ峰,Mount Fuji Kengamine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,upper togakushi shrine,戸隠神社奥社,Togakushi Shrine Okusha,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,센조지키카르,千畳敷カール,Senjojiki Cirque,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아라야야마 신사,新屋山神社,Arayayama Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,yuki no ōtani,雪の大谷,Yuki no Otani,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,가와구치 호,河口湖,Lake Kawaguchi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,핫포이케,八方池,Happo Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,chirihama beach driveway,千里浜なぎさドライブウェイ,Chirihama Nagisa Driveway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,중부산악 국립공원,中部山岳国立公園,Chubu-Sangaku National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,치도리 누마즈항 유람 크루즈(치도리 관광기선),千鳥観光汽船 沼津港遊覧船,Chidori Kanko Kisen Numazu Port Cruise,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,asaino shrine,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,arayayama shrine okumiya,新屋山神社 奥宮,Arayayama Shrine Okumiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,쇼묘 폭포 전망대,称名滝展望台,Shomyo Falls Observation Deck,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,mikuriga-ike pond,みくりが池,Mikurigaike Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,utsukushigahara highland,美ヶ原高原,Utsukushigahara Highland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,히라노노하마,平野の浜,Hirano no Hama,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,ogimachi castle observation deck,荻町城跡展望台,Ogimachi Castle Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,류우진 폭포,竜神の滝,Ryujin Falls,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,tateyama kurobe alpine route - transportation division,立山黒部アルペンルート,Tateyama Kurobe Alpine Route,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,nishihotakaguchi station observation deck,西穂高口駅展望台,Nishihotakaguchi Station Observation Deck,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,naegi castle ruins,苗木城跡,Naegi Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,토가쿠시 신사 삼나무길,戸隠神社 杉並木,Togakushi Shrine Cedar Avenue,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,무로도다이라,室堂平,Murododaira,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,yamanakako panorama-dai,山中湖パノラマ台,Yamanakako Panorama-dai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shōmyō waterfall,称名滝,Shomyo Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,야마하 발동기 커뮤니케이션 플라자,ヤマハ発動機コミュニケーションプラザ,Yamaha Motor Communication Plaza,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kanazawa phonograph museum,金沢蓄音器館,Kanazawa Phonograph Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,고토노마마 하치만궁,事任八幡宮,Kotonomama Hachimangu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shinhotaka ropeway,新穂高ロープウェイ,Shinhotaka Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,heisenji hakusan shrine,平泉寺白山神社,Heisenji Hakusan Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,쿠로베협곡 토롯코 열차,黒部峡谷トロッコ電車,Kurobe Gorge Railway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,스즈키 다이세츠칸,鈴木大拙館,D.T. Suzuki Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shirahama beach,白浜大浜海水浴場,Shirahama Ohama Beach,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fuji subaru line 5th station,富士スバルライン五合目,Fuji Subaru Line 5th Station,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kōryujinja shrine,高龍神社,Koryu Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,구보타 이치쿠 미술관,久保田一竹美術館,Itchiku Kubota Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kurobe dam observatory and rest house,黒部ダム レストハウス,Kurobe Dam Rest House,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shirakawago three houses,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shiga kogen,志賀高原,Shiga Kogen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이마요 쓰카사 양조장,今代司酒造,Imayotsukasa Sake Brewery,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fukui prefectural varve museum,福井県年縞博物館,Fukui Prefectural Varve Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,마이사카초 벤텐지마,弁天島,Benten Island,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,irita beach,入田浜,Irita Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,atera valley,阿寺渓谷,Atera Valley,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,묘진 다리,明神橋,Myojin Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,모토스호,本栖湖,Lake Motosu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,야마나카 호,山中湖,Lake Yamanaka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,tatadohama beach,多々戸浜,Tatado Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,wakutamaike,湧玉池,Wakutamaike Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,mugonkan,無言館,Mugonkan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,산노우라 종합안내소,三の浦総合案内所,Sannoura Information Center,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,nishizawa gorge,西沢渓谷,Nishizawa Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,다테고 하마 해변,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kisami ohama beach,吉佐美大浜,Kisami Ohama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,미즈가키산 자연공원,瑞牆山自然公園,Mizugakiyama Nature Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,코나시다이라 캠프장,小梨平キャンプ場,Konashidaira Campground,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,스와 대사 하사춘궁,諏訪大社 下社春宮,Suwa Taisha Shimosha Harumiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,기후 세키가하라 고전장기념관,岐阜関ケ原古戦場記念館,Gifu Sekigahara Battlefield Memorial Hall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,스와 대사 상사전궁,諏訪大社 上社前宮,Suwa Taisha Kamisha Maemiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,hakuba goryu snow resort,白馬五竜スキー場,Hakuba Goryu Snow Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,카키타가와 용수군,柿田川湧水群,Kakitagawa Springs,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,이나바 신사,伊奈波神社,Inaba Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,tashiro pond,田代池,Tashiro Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,토요타 회관,トヨタ会館,Toyota Kaikan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,natadera temple,那谷寺,Natadera Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,五湖レインボーライン 美浜テラス,五湖レインボーライン 美浜テラス,Five Lakes Rainbow Line Mihama Terrace,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,츠즈미몬,鼓門,Tsuzumi-mon Gate,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,묘진 첫번째 연못,明神池 一の池,Myojin Pond Ichinoike,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,마쓰모토시 알프스 공원,松本市アルプス公園,Matsumoto Alps Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,daihonden,豊川稲荷 大本殿,Toyokawa Inari Daihonden,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kumanotearayu hot spring,熊の手洗湯,Kuma no Tearai-yu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fujiyama twin terrace,FUJIYAMAツインテラス,FUJIYAMA Twin Terrace,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,꿈의 현수교,夢の吊橋,Yume no Tsuribashi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,다카야마 쇼와관,高山昭和館,Takayama Showa-kan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,가리야시 아동교통유원,刈谷市交通児童遊園,Kariya City Children's Traffic Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,하쿠바 이와타케 마운틴 스키 리조트,白馬岩岳マウンテンリゾート,Hakuba Iwatake Mountain Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,angel land fukui,エンゼルランドふくい,Angel Land Fukui,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,cape irozaki,石廊崎,Cape Irozaki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,미나시 신사,水無神社,Minashi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,saifuku-ji temple,西福寺,Saifuku-ji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,교쿠센인마루 정원,玉泉院丸庭園,Gyokusen'inmaru Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,게야쿠로타쓰 신사,毛谷黒龍神社,Keya Kuroryu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,옥외전망대 스카이 프롬나드,スカイプロムナード,Sky Promenade,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,naena waterfall,苗名滝,Naena Waterfall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,yamataka jindai zakura,山高神代桜,Yamataka Jindai Zakura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,야오토미신사,八百富神社,Yaotomi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,myoko suginohara ski resort,妙高杉ノ原スキー場,Myoko Suginohara Ski Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,misogi shrine,身曽岐神社,Misogi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kinken-gu shrine,金剣宮,Kinken-gu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,시라카와고 갓쇼즈쿠리 민카엔,白川郷合掌造り民家園,Shirakawago Gasshozukuri Minkaen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,弓ヶ浜,弓ヶ浜,Yumigahama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,아오키가하라 수해,青木ヶ原樹海,Aokigahara Forest,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,모토스호 전망공원,本栖湖展望公園,Lake Motosu Observation Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,saito villa,旧齋藤家別邸,Former Saito Family Villa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,타카보치 코겐,高ボッチ高原,Takabocchi Kogen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,shirahama shrine,白浜神社,Shirahama Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,suntory hakushu distillery,サントリー白州蒸溜所,Suntory Hakushu Distillery,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kasugayama castle ruins,春日山城跡,Kasugayama Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,오부치 사사바,大渕笹場,Obuchi Sasaba,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,산마치스지,三町筋,Sanmachi Suji,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,sabae city nishiyama zoo,鯖江市西山動物園,Sabae City Nishiyama Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,sakura wanitsuka,わに塚のサクラ,Wanizuka no Sakura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,츠가이케 자연정원,栂池自然園,Tsugaike Nature Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,소토우라해수욕장,外浦海水浴場,Sotoura Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,kumoba pond,雲場池,Kumoba Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,ryusenji no yu,竜泉寺の湯 豊田柿本店,Ryusenji no Yu Toyota Kakimoto,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,saiko nenba-hama,西湖 根場浜,Saiko Nenba-hama,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,후나사카 양조장,舩坂酒造店,Funasaka Sake Brewery,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,nishina shinmeigu,仁科神明宮,Nishina Shinmeigu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,주부,fujisansimomiya omurosengen jinja,冨士山下宮 小室浅間神社,Fujisan Shimomiya Omuro Sengen Jinja,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,유미하리다케전망대,弓張岳展望台,Yumiharidake Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,이시다케 전망대,石岳展望台,Ishidake Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,쿠쥬쿠시마 펄 씨 리조트,九十九島パールシーリゾート,Kujukushima Pearl Sea Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,텐카이호,展海峰,Tenkaiho,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,카카미야마 전망대,鏡山展望台,Kagamiyama Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사쿠라이 후타미가우라 메오토이와,桜井二見ヶ浦 夫婦岩,Sakurai Futamigaura Meoto Iwa,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,시카우미 신사,志賀海神社,Shikaumi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,미라이노모리 (우미노나카미치카이힌공원),海の中道海浜公園,Uminonakamichi Seaside Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,하코자키 궁,筥崎宮,Hakozaki Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,후쿠오카타워,福岡タワー,Fukuoka Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,후쿠오카 시 박물관,福岡市博物館,Fukuoka City Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,시사이드 모모치 해변공원,シーサイドももち海浜公園,Seaside Momochi Beach Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,미즈호 paypay 돔 후쿠오카,みずほPayPayドーム福岡,Mizuho PayPay Dome Fukuoka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오호리 공원,大濠公園,Ohori Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오호리공원 일본정원,大濠公園日本庭園,Ohori Park Japanese Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,후쿠오카시 미술관,福岡市美術館,Fukuoka City Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,마이즈루 공원,舞鶴公園,Maizuru Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아크로스 후쿠오카,アクロス福岡,ACROS Fukuoka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,구시다 신사,櫛田神社,Kushida Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,토오카 에비스 신사,十日恵比須神社,Toka Ebisu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,라라포트 후쿠오카,ららぽーと福岡,LaLaport Fukuoka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,후쿠오카시 동식물원,福岡市動植物園,Fukuoka City Zoo and Botanical Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,스미요시 신사,住吉神社,Sumiyoshi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,난조인,南蔵院,Nanzoin Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,무나카타 대사,宗像大社,Munakata Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,기타큐슈시립 이노치노타비(생명의여행)박물관,北九州市立いのちのたび博物館,Kitakyushu Museum of Natural History and Human History,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사라쿠라산 전망대,皿倉山展望台,Sarakurayama Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,toto museum,TOTOミュージアム,TOTO Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,탄가시장,旦過市場,Tanga Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,고쿠라성,小倉城,Kokura Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,큐슈 철도 기념관,九州鉄道記念館,Kyushu Railway History Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,모지코 레트로,門司港レトロ,Mojiko Retro,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,모지코 레트로 전망대,門司港レトロ展望室,Mojiko Retro Observation Room,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,센부츠종유동굴,千仏鍾乳洞,Senbutsu Limestone Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,inotenshokodai shrine,猪野天照皇大神宮,Ino Tenshokodai Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,우미 하치만궁,宇美八幡宮,Umi Hachimangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,카마도 신사,竈門神社,Kamado Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,다자이후 천만궁,太宰府天満宮,Dazaifu Tenmangu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,규슈국립박물관,九州国立博物館,Kyushu National Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,tachiarai peace memorial museum,大刀洗平和記念館,Tachiarai Peace Memorial Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,hikosan jingu,英彦山神宮,Hikosan Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,高塚愛宕地蔵尊,高塚愛宕地蔵尊,Takatsuka Atago Jizoson,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,comico art museum yufuin,コミコ アートミュージアム湯布院,COMICO ART MUSEUM YUFUIN,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,킨린 호수,金鱗湖,Lake Kinrin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,유후인 플로랄빌리지,湯布院フローラルヴィレッジ,Yufuin Floral Village,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,키지마 고원 파크,城島高原パーク,Kijima Kogen Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,벳푸 지옥 순례,別府地獄めぐり,Beppu Hells Tour,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,흰연못지옥,白池地獄,Shiraike Jigoku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,가마도 지옥,かまど地獄,Kamado Jigoku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,기후네 성,貴船城,Kifune Castle,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,유케무리 전망대,湯けむり展望台,Yukemuri Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,효탄온천,ひょうたん温泉,Hyotan Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,chinoike jigoku,血の池地獄,Chinoike Jigoku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,시바세키온천,柴石温泉,Shibaseki Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아프리칸 사파리,アフリカンサファリ,African Safari,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,히가시 시아노 폭포,東椎屋の滝,Higashi Shiiya Falls,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,하모니랜드,ハーモニーランド,Harmonyland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,matama beach,真玉海岸,Matama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,우사 신궁,宇佐神宮,Usa Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,oka castle ruins,岡城跡,Oka Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,하라지리 폭포,原尻の滝,Harajiri Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,타데와라 습지,タデ原湿原,Tadewara Wetland,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,코코노에 꿈의 대현수교 (kokonoe 'yume' otsurihashi),"九重""夢""大吊橋",Kokonoe Yume Otsurihashi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kunugiyu,くぬぎ湯,Kunugiyu,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,세노모토 레스트하우스,瀬の本レストハウス,Senomoto Rest House,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,쿠로카와 온천 안내소,黒川温泉 観光案内所,Kurokawa Onsen Tourist Information Center,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나베가타키 폭포,鍋ヶ滝,Nabegataki Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,고라타이샤,高良大社,Koura Taisha,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,요시노가리 유적,吉野ヶ里歴史公園,Yoshinogari Historical Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kinryu park,金立公園,Kinryu Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,라이잔 센뇨지 다이히오인,雷山千如寺大悲王院,Raizan Sennyoji Daihioin,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,다케오신사,武雄神社,Takeo Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,미후네야마 라쿠엔,御船山楽園,Mifuneyama Rakuen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,스에야마 신사,陶山神社,Sueyama Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,하우스텐보스,ハウステンボス,Huis Ten Bosch,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,hario transmission station,針尾送信所跡,Hario Radio Transmitting Station,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나가사키 바이오 파크,長崎バイオパーク,Nagasaki Bio Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,유토쿠 이나리 신사,祐徳稲荷神社,Yutoku Inari Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,평화공원,平和公園,Nagasaki Peace Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,폭심지 공원,爆心地公園,Hypocenter Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나가사키 원폭 자료관,長崎原爆資料館,Nagasaki Atomic Bomb Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,국립 나가사키 원폭 사망자 추도 평화 기념관,国立長崎原爆死没者追悼平和祈念館,Nagasaki National Peace Memorial Hall for the Atomic Bomb Victims,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,이나사야마 전망대,稲佐山展望台,Mt. Inasa Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,스와 신사,諏訪神社,Suwa Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,메가네바시 (안경교),眼鏡橋,Meganebashi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나가사키 신치 중화가,長崎新地中華街,Nagasaki Shinchi Chinatown,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,글로버 가든,グラバー園,Glover Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나베칸무리야마 전망대,鍋冠山展望台,Nabekanmuriyama Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,운젠 지옥 공방,雲仙地獄工房,Unzen Jigoku Kobo,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,구마모토성,熊本城,Kumamoto Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사쿠라노바바 조사이엔,桜の馬場 城彩苑,Sakura-no-baba Johsaien,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,스이젠지 조주엔,水前寺成趣園,Suizenji Jojuen Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,몽키 d. 루피 동상,モンキー・D・ルフィ像,Monkey D. Luffy Statue,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,겐군 신사,健軍神社,Kengun Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,조로 동상,ロロノア・ゾロ像,Roronoa Zoro Statue,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아소 팜 랜드,阿蘇ファームランド,Aso Farm Land,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,구사센리(구사센리가하마),草千里ヶ浜,Kusasenrigahama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아소산 나카타케 화구,阿蘇山中岳火口,Aso Nakadake Crater,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,센스이쿄(협곡),仙酔峡,Sensuikyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아소 신사,阿蘇神社,Aso Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,기쿠치 계곡,菊池渓谷,Kikuchi Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,aso skyline observatory,阿蘇スカイライン展望所,Aso Skyline Observatory,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,다이칸보 전망대,大観峰,Daikanbo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,가미시키미 쿠마노이마스 신사,上色見熊野座神社,Kamishikimi Kumanoimasu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,시라카와 수원,白川水源,Shirakawa Suigen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,일본 제일(3333)의 돌계단,釈迦院御坂遊歩道,Shakain Misaka Promenade,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,헤이타테 신사,幣立神宮,Heitate Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,다카치호 신사,高千穂神社,Takachiho Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,takachiho gorge,高千穂峡,Takachiho Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아마테라스 철도주식회사,高千穂あまてらす鉄道,Takachiho Amaterasu Railway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,천안하원,天安河原,Amanoyasukawara,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아마노이와토 신사,天岩戸神社,Amano Iwato Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,우마가세,馬ヶ背,Umagase,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,소기폭포,曽木の滝,Sogi Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,ゆかいだ温泉 つれづれの湯,ゆかいだ温泉 つれづれの湯,Yukaida Onsen Tsurezure no Yu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,센간엔,仙巌園,Sengan-en,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,유노히라 전망대,湯之平展望所,Yunohira Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,가고시마 수족관,いおワールドかごしま水族館,Io World Kagoshima Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,시로야마공원 전망대,城山展望台,Shiroyama Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,가고시마 시 히라카와 동물원,平川動物公園,Hirakawa Zoological Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,bansei tokkō peace museum,万世特攻平和祈念館,Bansei Tokko Peace Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,bandobana nature park,番所鼻自然公園,Bandokorobana Nature Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나가사키바나,長崎鼻,Nagasakibana,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,tamatebako open-air onsen,玉手箱温泉,Tamatebako Onsen,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,키리시마 진구,霧島神宮,Kirishima Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,takachiho farm,高千穂牧場,Takachiho Farm,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,키리시마 히가시 신사,霧島東神社,Kirishima Higashi Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,토나리노토토로 버스정류장,となりのトトロ バス停,Tonari no Totoro Bus Stop,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,tsumagirishima shrine,東霧島神社,Tsumakirishima Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,tachibana observatory,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,미야자키 신궁,宮崎神宮,Miyazaki Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아오시마 신사,青島神社,Aoshima Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,도깨비 빨래판,鬼の洗濯板,Oni no Sentakuita,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,산멧세 니치난,サンメッセ日南,Sun Messe Nichinan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,우도신궁,鵜戸神宮,Udo Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,토이 곶,都井岬,Cape Toi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,historical museum of kanoya air base,鹿屋航空基地史料館,Kanoya Air Base Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,치란 특공 평화 회관,知覧特攻平和会館,Chiran Peace Museum for Kamikaze Pilots,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,치란 평화 공원,知覧平和公園,Chiran Peace Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,카모대녹나무,蒲生の大楠,Kamo Great Camphor Tree,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,다네가시마 우주 센터,種子島宇宙センター,Tanegashima Space Center,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,시라타니운스이쿄,白谷雲水峡,Shiratani Unsuikyo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,조몬 삼나무,縄文杉,Jomon Sugi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오코노타키 폭포,大川の滝,Okawa no Taki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,벳푸 로프웨이,別府ロープウェイ,Beppu Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,우미타마고 수족관,大分マリーンパレス水族館うみたまご,Oita Marine Palace Aquarium Umitamago,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,shinryuhachidairyuo shrine,神龍八大龍王神社,Shinryu Hachidai Ryuo Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,미조노쿠치 동굴 (mizonokuchi cave),溝ノ口洞穴,Mizonokuchi Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,야세오노타키,痩尾の滝,Yaseo no Taki,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kamikawaotaki park,神川大滝公園,Kamikawa Otaki Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,saigō takamori's birthplace,西郷隆盛生誕地,Saigo Takamori Birthplace,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사이고 동굴,西郷洞窟,Saigo Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,요간나기사 산책로,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,statue of okubo toshimichi,大久保利通像,Statue of Okubo Toshimichi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아마미노 사토 (아마미의 마을),奄美の郷,Amami no Sato,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나가노타키 (폭포),,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,세키노오 폭포,関之尾滝,Sekinoo Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,ryumon falls,龍門滝,Ryumon Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,ebino plateau,えびの高原,Ebino Plateau,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,마루오폭포,丸尾滝,Maruo Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,mt kirishima foothill spring water pond,霧島山麓丸池湧水,Kirishima Sanroku Maruike Spring,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사이고 다카모리 동상,西郷隆盛像,Statue of Saigo Takamori,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,takachiho-gawara,高千穂河原,Takachiho-gawara,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,이시바시 기념공원,石橋記念公園,Ishibashi Memorial Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kagoshima shrine,鹿児島神宮,Kagoshima Jingu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아리무라 용암 전망대,有村溶岩展望所,Arimura Lava Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사타미사키 공원 전망대,佐多岬展望公園,Cape Sata Observation Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,雄川の滝上流展望所,雄川の滝上流展望所,Okawa Falls Upstream Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,nagata gorge,長田峡,Nagata Gorge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,yakusugi land,ヤクスギランド,Yakusugi Land,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,카도쿠라 곶,門倉岬,Cape Kadokura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나가타이나카하마 해수욕장,永田いなか浜,Nagata Inakahama Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,야쿠스기 자연관,屋久杉自然館,Yakusugi Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,the north latitude 310 observatory square (kirishima-kinkōwan national park special protection zone),北緯31度展望広場,North Latitude 31 Degrees Observation Plaza,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,텟포칸 (총포관),種子島鉄砲館,Tanegashima Teppokan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,히라우치 카이츄 온천,平内海中温泉,Hirauchi Kaichu Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아오시마,青島,Aoshima,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,미스미 니시항,三角西港,Misumi West Port,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,mikorai beach observatory,御興来海岸,Mikorai Coast,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아오이 아소 신사,青井阿蘇神社,Aoi Aso Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,brook statue,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,nagabeta seabed road,長部田海床路,Nagabeta Kaishoro,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,eikokuji temple (yurei-dera),永国寺,Eikokuji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,히토요시 성터,人吉城跡,Hitoyoshi Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,misogi pond,みそぎ池,Misogi Pond,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사이토바루 고분군,西都原古墳群,Saitobaru Burial Mounds,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,horikiri pass,堀切峠,Horikiri Pass,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,데루하현수교,綾の照葉大吊橋,Aya Teruha Suspension Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,sano shrine,狭野神社,Sano Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,mochio park,母智丘公園,Mochio Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,aoidake natural park,青井岳自然公園,Aoidake Nature Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,atagoyama lookout,愛宕山展望所,Atagoyama Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kushifuru shrine,槵觸神社,Kushifuru Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,타카치호 신사 신악전,高千穂神社 神楽殿,Takachiho Shrine Kagura Hall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,야마나미 하이웨이,やまなみハイウェイ,Yamanami Highway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,시다카 호수,志高湖,Lake Shidaka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오이타 향수박물관,大分 香りの博物館,Oita Kaori no Hakubutsukan,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,hitome hakkei observation deck,一目八景,Hitome Hakkei,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,higotai park,ひごたい公園,Higotai Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,chojabaru,長者原,Chojabaru,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,야바케이,耶馬溪,Yabakei,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,sano botanical garden,佐野植物公園,Sano Botanical Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,이나사야마공원,稲佐山公園,Inasayama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,mukyudou(air raid shelter),無窮洞,Mukyudo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,평화 기념상,平和祈念像,Nagasaki Peace Statue,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오우라 천주당,大浦天主堂,Oura Church,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나베칸무리야마 공원,鍋冠山公園,Nabekanmuriyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kazagashira park,風頭公園,Kazagashira Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,운젠 로프웨이,雲仙ロープウェイ,Unzen Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나가사키 역사문화박물관,長崎歴史文化博物館,Nagasaki Museum of History and Culture,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,megane bridge of isahaya,諫早眼鏡橋,Isahaya Meganebashi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오우오진자노 카이츄우토리이,大魚神社の海中鳥居,Ouo Shrine Sea Torii,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,니타 제2전망대,仁田峠第2展望所,Nita Pass Second Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,천주교 사키츠 성당,崎津教会,Sakitsu Church,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,가마다스 돔 (운젠 재해 기념관),雲仙岳災害記念館 がまだすドーム,Unzen Disaster Memorial Hall Gamadas Dome,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,omura park,大村公園,Omura Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오무타시 동물원,大牟田市動物園,Omuta City Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,buried houses of mt. unzen eruption preservation park,土石流被災家屋保存公園,Mud Flow Damaged Houses Preservation Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오에 천주당 (oe catholic church),大江教会,Oe Church,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,maerchen village,メルヘン村,Maerchen Village,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,엔도슈사쿠 문학관,遠藤周作文学館,Shusaku Endo Literature Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,isahaya shrine,諫早神社,Isahaya Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,우레시노 차 교류관 '차오시루',嬉野茶交流館チャオシル,Ureshino Tea Exchange Hall Chaoshiru,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,토요타마 히메 신사 (메기신사),豊玉姫神社,Toyotamahime Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,glass sand beach,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,하카타 포트 타워,博多ポートタワー,Hakata Port Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사루이와 (원숭이 바위),猿岩,Saruiwa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,hado cape,波戸岬,Hado Cape,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아부라야마 카타에 전망대,油山片江展望台,Aburayama Katae Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,the great wisteria of nakayama,中山の大藤,Great Wisteria of Nakayama,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kōno park children amusement park,神野公園,Kono Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,다이코젠 절 (츠츠지 절),大興善寺,Daikozenji Temple,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,tabira catholic church,田平天主堂,Tabira Church,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,성 프란치스코 자비에르 기념교회,聖フランシスコ・ザビエル記念教会,Saint Francis Xavier Memorial Church,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,keya no ohto,芥屋の大門,Keya no Oto,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,higatayoka park,干潟よか公園,Higata Yoka Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,the westernmost point of mainland japan,神崎鼻公園,Kozakibana Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,houtou shrine,宝当神社,Hoto Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,suigo yanagawa kanko,水郷柳川観光開発,Suigo Yanagawa Kanko Kaihatsu,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,나구시야마 공원,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,무나카타 대사 중진궁,宗像大社中津宮,Munakata Taisha Nakatsumiya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,야나가와 뱃놀이 선착장,柳川川下り,Yanagawa River Cruise,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,akizuki castle ruins,秋月城跡,Akizuki Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,attack on titan oyama dam statue,進撃の巨人 大山ダム像,Attack on Titan Oyama Dam Statue,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,해상자위대 사세보 사료관,海上自衛隊佐世保史料館,JMSDF Sasebo Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kurume castle ruins,久留米城跡,Kurume Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오이타시 미술관,大分市美術館,Oita City Art Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kantan harbor park,かんたん港園,Kantan Port Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,오이타 현립 미술관 opam,大分県立美術館,Oita Prefectural Art Museum OPAM,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,라쿠텐치,楽天地,Rakutenchi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,글로벌 타워,別府グローバルタワー,Beppu Global Tower,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,스야노사카,酢屋の坂,Suya no Saka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,oniishi bozu jigoku,鬼石坊主地獄,Oniishi Bozu Jigoku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,nanasegawa nature park,七瀬川自然公園,Nanasegawa Nature Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,헤이와시민 공원,平和市民公園,Heiwa Shimin Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,하치만아사미 신사,八幡朝見神社,Hachiman Asami Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,다카사키야마 자연동물원,高崎山自然動物園,Takasakiyama Natural Zoological Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kannawa onsen,鉄輪温泉,Kannawa Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,oita prefecture gokoku shrine,大分県護国神社,Oita Prefecture Gokoku Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,青の洞門の明かり窓,青の洞門の明かり窓,Ao no Domon Light Window,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,usashi heiwashiryokan,宇佐市平和資料館,Usa City Peace Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,블루윙모지,ブルーウイングもじ,Blue Wing Moji,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,메카리 공원,和布刈公園,Mekari Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,가쓰야마공원,勝山公園,Katsuyama Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kitakyushu municipal museum of art,北九州市立美術館,Kitakyushu Municipal Museum of Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,이토즈노모리 공원,到津の森公園,Itozu no Mori Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,구 모지세관,旧門司税関,Old Moji Customs House,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kawachi fujien,河内藤園,Kawachi Wisteria Garden,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사가신사,佐嘉神社,Saga Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,amagi park,甘木公園,Amagi Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사가 성터,佐賀城跡,Saga Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사가 성,佐賀城,Saga Castle,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kiyomizu waterfall,清水の滝,Kiyomizu Waterfall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,morodomi steel bridge tenbo park,諸富橋展望公園,Morodomi Bridge Observation Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사가현립 사가 성 혼마루 역사관,佐賀城本丸歴史館,Saga Castle Honmaru History Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,쿠넨안,九年庵,Kunenan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,사가 벌룬 뮤지엄,佐賀バルーンミュージアム,Saga Balloon Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,chikugogawashokaikyotenbo park,筑後川昇開橋展望公園,Chikugogawa Shokaikyo Observation Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,saga prefectural shinrin park,佐賀県立森林公園,Saga Prefectural Forest Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,노퍽 광장,ノルフォーク広場,Norfolk Square,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,hiraodai,平尾台,Hirao-dai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,hesaki lighthouse,部埼灯台,Hesaki Lighthouse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,가이몬 산,開聞岳,Mt. Kaimon,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,attack on titan: captain levi statue,リヴァイ兵長像,Captain Levi Statue,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,吉野ヶ里歴史公園 遊びの原,吉野ヶ里歴史公園 遊びの原,Yoshinogari Historical Park Asobi no Hara,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,히타 간장,日田醤油,Hita Shoyu,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,tomori beach,土盛海岸,Tomori Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,미야코자키,宮古崎,Miyakozaki,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,2つの海が見える丘,２つの海が見える丘,Futatsu no Umi ga Mieru Oka,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,우타바루 해변,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,스미요 맹그로브숲,住用マングローブ原生林,Sumiyo Mangrove Forest,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,heart rock,ハートロック,Heart Rock,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,마테리야 폭포,マテリヤの滝,Materiya Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,yadori beach,ヤドリ浜,Yadori Beach,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,honohoshi coast,ホノホシ海岸,Honohoshi Coast,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,mushiroze,ムシロ瀬,Mushiroze,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아야마루곶 관광공원,あやまる岬観光公園,Ayamaru Cape Tourist Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,kochiyama observatory,高知山展望台,Kochiyama Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,카사리자키 등대,笠利崎灯台,Kasarizaki Lighthouse,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,쇼류도 종유동,昇竜洞,Shoryudo Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,tamina cape,田皆岬,Cape Tamina,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,아마미 해양 전시관,奄美海洋展示館,Amami Ocean Exhibition Hall,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,합등자(모다마) 서식지,モダマ自生地,Modama Habitat,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,観光複合施設 hassenba hitoyoshi kumagawa,観光複合施設 HASSENBA HITOYOSHI KUMAGAWA,HASSENBA HITOYOSHI KUMAGAWA,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,the sea cross,クルスの海,Kurusu no Umi,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,nobeokajō castle ruins,延岡城跡,Nobeoka Castle Ruins,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,큐슈,mi-ike crater lake,御池,Lake Miike,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,소야곶,宗谷岬,Cape Soya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,시레토코 국립 공원,知床国立公園,Shiretoko National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,박물관 아바시리 감옥,博物館網走監獄,Museum Abashiri Prison,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오호츠크 유빙관,オホーツク流氷館,Okhotsk Drift Ice Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,하늘로 이어진 길 전망대,天に続く道展望台,Road to the Sky Viewpoint,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,sakura falls,桜の滝,Sakura Falls,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,신의 아들 연못(카미노코이케),神の子池,Kaminoko Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,mt. io (atosa-nupuri),硫黄山(アトサヌプリ),Mt. Io (Atosanupuri),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,마슈호 제3전망대,摩周湖第三展望台,Lake Mashu Third Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,카이요다이 전망대(開陽台),開陽台,Kaiyodai Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,비호로 고개 전망대,美幌峠展望台,Bihoro Pass Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,cape kiritappu misaki,霧多布岬,Cape Kiritappu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,쿠시로습원 호소오카 전망대,細岡展望台,Hosooka Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,쿠시로습원 전망대,釧路市湿原展望台,Kushiro Marsh Observatory,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,obihiro shrine,帯広神社,Obihiro Shrine,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,타우슈베츠 대교,タウシュベツ川橋梁,Taushubetsu River Bridge,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,asahidake ropeway,旭岳ロープウェイ,Asahidake Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,아사히야마 동물원,旭山動物園,Asahiyama Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,북진기념관,北鎮記念館,Hokuchin Memorial Museum,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,kamui no mori park,カムイの杜公園,Kamui no Mori Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,shirogane blue pond (aoiike),青い池,Blue Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,tokachidake volcano sabo information center,十勝岳火山砂防情報センター,Tokachidake Volcano Sabo Information Center,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,사계채의 언덕(시키사이노오카),四季彩の丘,Shikisai no Oka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,팜 토미타,ファーム富田,Farm Tomita,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,닝구르테라스,ニングルテラス,Ningle Terrace,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오누마 국정공원,大沼国定公園,Onuma Quasi-National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,고료카쿠,五稜郭,Goryokaku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,고료카쿠 타워,五稜郭タワー,Goryokaku Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,하코다테 산 전망대,函館山展望台,Mt. Hakodate Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,지큐미사키(지구곶),地球岬,Cape Chikyu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,노보리베쓰 마린파크 닉스,登別マリンパークニクス,Noboribetsu Marine Park Nixe,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,登別ビーチパーク,登別ビーチパーク,Noboribetsu Beach Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오유누마 연못,大湯沼,Oyunuma Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,지옥계곡,地獄谷,Jigokudani (Hell Valley),high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,쇼와신잔 곰목장,昭和新山熊牧場,Showa-Shinzan Bear Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,우스산 토야호 전망대,有珠山ロープウェイ,Mt. Usu Ropeway,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,사이로 전망대,サイロ展望台,Silo Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,lake toya,洞爺湖,Lake Toya,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,니세코 안누푸리 국제 스키장,ニセコアンヌプリ国際スキー場,Niseko Annupuri International Ski Resort,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,니세코 그랜드 히라후,ニセコグラン・ヒラフ,Niseko Grand Hirafu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,후키다시공원,ふきだし公園,Fukidashi Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,카무이 곶,神威岬,Cape Kamui,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,가무이 곶(미사키) 전망대,神威岬,Cape Kamui,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,시마무이 해안,島武意海岸,Shimamui Coast,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,닛카 위스키 요이치 증류소,ニッカウヰスキー余市蒸溜所,Nikka Whisky Yoichi Distillery,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오타루 아쿠아리움,おたる水族館,Otaru Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,삼각시장,小樽三角市場,Otaru Sankaku Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,시로이코이비토 파크,白い恋人パーク,Shiroi Koibito Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,모에레누마공원,モエレ沼公園,Moerenuma Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,홋카이도대학 종합 박물관,北海道大学総合博物館,Hokkaido University Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,홋카이도대학 은행나무 가로수길,北海道大学イチョウ並木,Hokkaido University Ginkgo Avenue,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,삿포로 맥주 박물관,サッポロビール博物館,Sapporo Beer Museum,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,jr타워 전망대,JRタワー展望室T38,JR Tower Observation Deck T38,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,삿포로 시 시계탑,札幌市時計台,Sapporo Clock Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오도리 공원,大通公園,Odori Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,삿포로 tv 타워,さっぽろテレビ塔,Sapporo TV Tower,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,니조시장,二条市場,Nijo Market,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,홋카이도 신궁 돈궁,北海道神宮頓宮,Hokkaido Jingu Tongu,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,나카지마 공원,中島公園,Nakajima Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,모이와야마 전망대,藻岩山展望台,Mt. Moiwa Observation Deck,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,삿포로시 마루야마 동물원,札幌市円山動物園,Sapporo Maruyama Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,홋카이도 신궁,北海道神宮,Hokkaido Jingu Shrine,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,삿포로 히츠지가오카 전망대,さっぽろ羊ヶ丘展望台,Sapporo Hitsujigaoka Observation Hill,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,국영타키노스즈란 구릉공원,国営滝野すずらん丘陵公園,Takino Suzuran Hillside National Government Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,노던 호스파크,ノーザンホースパーク,Northern Horse Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,우토나이 호,ウトナイ湖,Lake Utonai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,upopoy (national ainu museum and park),民族共生象徴空間ウポポイ,Upopoy National Ainu Museum and Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,코탄 (전통적인 아이누 마을),ポロトコタン,Poroto Kotan,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,노보리베츠 곰 목장,のぼりべつクマ牧場,Noboribetsu Bear Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,道の駅 フォーレスト276大滝(跡地),道の駅 フォーレスト276大滝,Michi-no-Eki Forest 276 Otaki,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,시코쓰토야 국립공원,支笏洞爺国立公園,Shikotsu-Toya National Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,中央口広場,中央口広場,Chuoguchi Hiroba,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,후키아게 온천 백은장,吹上温泉保養センター白銀荘,Fukiage Onsen Hakuginso,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,하치만자카,八幡坂,Hachiman-zaka Slope,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,moss corridor,苔の回廊,Moss Corridor,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,대설산(다이세쯔잔) 아사히다케 로프웨이,旭岳ロープウェイ,Asahidake Ropeway,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,"유리 피라미드 ""hidamari""",ガラスのピラミッド HIDAMARI,Glass Pyramid HIDAMARI,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오비히로 동물원,おびひろ動物園,Obihiro Zoo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,statue of dr. william s. clark,クラーク像,Statue of Dr. William S. Clark,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,북쪽대지의 수족관,北の大地の水族館,Kitami Northern Land Aquarium,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,fukiage open-air onsen,吹上露天の湯,Fukiage Open-air Onsen,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,sensai no yu - en,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오토코야마 주조 자료관,男山酒造り資料館,Otokoyama Sake Brewing Museum,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,호헤이칸,豊平館,Hoheikan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,모이와산 로프웨이 산로쿠역,藻岩山ロープウェイ山麓駅,Mt. Moiwa Ropeway Sanroku Station,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,홋카이도립 근대미술관,北海道立近代美術館,Hokkaido Museum of Modern Art,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,슈지츠 언덕,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,아오노 도쿠츠,青の洞窟,Blue Cave,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,rokugo forest,六郷の森,Rokugo Forest,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,拾って来た家 やがて町,拾って来た家 やがて町,Hirottekita Ie Yagate Machi,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,haku sen no taki,白扇の滝,Hakusen Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,lourdes cave,ルルドの洞窟,Lourdes Cave,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,tokachi hill observatory,十勝が丘展望台,Tokachigaoka Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,shichijo waterfall,七条大滝,Shichijo Ohtaki Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오노이케,大野池,Ono Pond,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,kamuy kotan,神居古潭,Kamuikotan,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,파노라마 로드,パノラマロード,Panorama Road,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,なよろひまわり畑,なよろひまわり畑,Nayoro Sunflower Field,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,우바라나이 산호초 군락지,能取湖卯原内サンゴ草群落地,Notoro Lake Ubaranai Coral Grass Colony,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,제루부 언덕,ゼルブの丘,Zerubu no Oka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,bouyo no oka,望羊の丘,Boyo no Oka,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,마일드세븐 나무,マイルドセブンの丘,Mild Seven Hill,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,스코톤곶,スコトン岬,Cape Sukoton,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,滝瀬海岸シラフラ,滝瀬海岸シラフラ,Takise Coast Shirafura,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,ōtaki niagara falls,ナイアガラの滝,Niagara Falls (Otaki),medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,tarumae garo,樽前ガロー,Tarumae Garo,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,maruka highland observation deck,丸加高原展望台,Maruka Highland Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,いっぽんの道,いっぽんの道,Ippon no Michi,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,텟펜 돔,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,go-through rock,,,low
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,memorial place of hokkaido naming,北海道命名之地,Memorial Place of Hokkaido Naming,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,기타노카나리아 파크,北のカナリアパーク,Kita no Canary Park,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,アイヌ文化を発信する空間(ミナパ)minapa,アイヌ文化を発信する空間 ミナパ,Minapa,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,オヤコツ地獄,オヤコツ地獄,Oyakotsu Jigoku,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,orofure pass observatory,オロフレ峠展望台,Orofure Pass Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,모아이상,真駒内滝野霊園モアイ像,"Moai Statue, Makomanai Takino Cemetery",medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,왓카나이항 북방파제 돔,稚内港北防波堤ドーム,Wakkanai Port North Breakwater Dome,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,旭野やまびこ高地(かみふらの八景),旭野やまびこ高地,Asahino Yamabiko Highland,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,클라크 박사 동상,クラーク博士像,Statue of Dr. Clark,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,tokachi ranch white birch trees,十勝牧場の白樺並木,Tokachi Ranch White Birch Trees,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,후카야마 고개 전망대,深山峠展望台,Fukayama Pass Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,백금부동의 폭포,白金不動の滝,Shirogane Fudo Falls,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,키타미 카무이 곶,北見神威岬,Kitami Kamuimisaki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,도도지마 전망대,トド島展望台,Todojima Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,유히가오카 전망대,夕日ヶ丘展望台,Yuhigaoka Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,페시곶 정상,ペシ岬,Cape Peshi,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,오타토마리 늪,オタトマリ沼,Lake Otatomari,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,모모이와 전망대,桃岩展望台,Momoiwa Observatory,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,가네다노곶,金田ノ岬,Cape Kanedanomisaki,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,카무이해안공원 (카무이 카이간 파크),神居海岸パーク,Kamui Kaigan Park,medium
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,cape sukai,澄海岬,Cape Sukai,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,레분섬 개불알꽃 군생지,礼文島 レブンアツモリソウ群生地,Rebun Atsumorisou Habitat,high
+1EiQnB5tzN-QwCPq-X4FaB_MEifMj00c,홋카이도,리시리레분사로베쓰 국립공원,利尻礼文サロベツ国立公園,Rishiri-Rebun-Sarobetsu National Park,high
