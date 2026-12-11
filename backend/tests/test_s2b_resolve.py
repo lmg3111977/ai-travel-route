@@ -175,7 +175,7 @@ def test_judge_result_never_contains_display_name():
 # ---------- DB에 쓸 값 ----------
 
 ROW = {"map_id": "M", "layer": "간사이", "name_norm": "츠텐카쿠", "name": "츠텐카쿠",
-       "lat": PIN[0], "lng": PIN[1]}
+       "lat": PIN[0], "lng": PIN[1], "unit_code": "27100", "city": "osaka", "live": True, "ring": "core"}
 OUR = {"name_ja": "通天閣", "name_en": "Tsutenkaku Tower", "confidence": "high"}
 
 
@@ -527,33 +527,6 @@ def test_run_others_conflict_is_recorded(tmp_path, monkeypatch):
 TOKYO = {"min_lat": 35.53, "max_lat": 35.82, "min_lng": 139.56, "max_lng": 139.92}
 
 
-def test_seed_paths_are_per_city():
-    assert rg.NAMES_CSV == SEED and rg.MANUAL_CSV == BACKEND / "seed" / "mymaps_manual.csv"
-    a = rg.parse_args(["--phase", "gallery"])
-    assert a.city == "osaka" and a.manual_csv == rg.MANUAL_CSV
-    t = rg.parse_args(["--phase", "gallery", "--city", "tokyo"])
-    assert t.manual_csv == BACKEND / "seed" / "tokyo_mymaps_manual.csv"
-    with pytest.raises(SystemExit):
-        rg.parse_args(["--phase", "gallery", "--city", "seoul"])
-
-
-def test_gallery_sql_takes_city_bbox():
-    sql = " ".join(rg.GALLERY_SQL.split())
-    assert "lat BETWEEN %(min_lat)s AND %(max_lat)s AND lng BETWEEN %(min_lng)s AND %(max_lng)s" in sql
-    import re
-    assert set(re.findall(r"%\((\w+)\)s", rg.GALLERY_SQL)) == set(rg.get_city("tokyo").bbox)  # execute(SQL, bbox)
-    assert rg.get_city("tokyo").bbox == TOKYO
-
-
-def test_tokyo_offline_gallery_needs_its_own_names_csv(capsys):
-    if (BACKEND / "seed" / "tokyo_mymaps_names.csv").exists():
-        pytest.skip("도쿄 이름표가 이미 있음")
-    with pytest.raises(SystemExit, match="tokyo_mymaps_names.csv"):
-        rg.main(["--city", "tokyo", "--phase", "gallery", "--dry-run", "--offline"])
-    rg.main(["--phase", "gallery", "--dry-run", "--offline"])  # 오사카는 그대로
-    assert "mymaps_names.csv 1907곳" in capsys.readouterr().out
-
-
 def test_judge_other_uses_city_bbox():
     our = ["浅草寺", None]
     sensoji = [gplace("G1", 35.7148, 139.7967, "浅草寺")]
@@ -574,13 +547,16 @@ def test_run_others_tokyo_restricts_search_to_tokyo_bbox(tmp_path):
 
 
 def test_run_gallery_tokyo_without_pin_biases_to_tokyo_and_sets_city(tmp_path):
-    row = {"map_id": "M", "layer": "간토", "name_norm": "센소지", "name": "센소지", "lat": None, "lng": None}
+    # 도시는 이름표가 아니라 행의 city(DB: 단위 → 주 권역 → 거점)로 정한다(D-087)
+    row = {"map_id": "M", "layer": "간토", "name_norm": "센소지", "name": "센소지", "lat": None, "lng": None,
+           "unit_code": "13106", "city": "tokyo", "live": False, "ring": "core"}
     t = FakeTransport([{"places": [gplace("G1", 35.7148, 139.7967, "浅草寺")]}])
     conn = FakeConn()
-    rg.run_gallery(conn, rg.PlacesClient("K", transport=t), {}, [row], tmp_path / "m.csv", {}, "tokyo")
-    assert t.requests[0]["body"]["locationBias"] == rg.bbox_rect(TOKYO)
-    assert rg.gallery_place_row({}, {"google_place_id": "G1"}, "tokyo")["city"] == "tokyo"
-    assert rg.gallery_place_row({}, {"google_place_id": "G1"})["city"] == "osaka"
+    rg.run_gallery(conn, rg.PlacesClient("K", transport=t), {rg._key(row): {"name_ja": "浅草寺"}}, [row],
+                   tmp_path / "m.csv", {})
+    assert t.requests[0]["body"]["locationBias"] == rg.bbox_rect(TOKYO)   # 핀 없음 → 행 도시 bbox로 치우침
+    p = rg.gallery_place_row({}, {"google_place_id": "G1"}, row)             # 확정되면 장소 도시 = 행의 city
+    assert p["city"] == "tokyo" and p["unit_code"] == "13106"
 
 
 class ManualConn(FakeConn):
@@ -596,45 +572,40 @@ class ManualConn(FakeConn):
         return cur
 
 
-def test_apply_manual_only_touches_this_citys_names(tmp_path, capsys):
-    osaka_key, tokyo_key = ("M1", "간사이", "오사카성"), ("M2", "간토", "센소지")
-    conn = ManualConn([(*osaka_key, "오사카성"), (*tokyo_key, "센소지")])
-    manual = tmp_path / "tokyo_manual.csv"
-    rg.save_manual(manual, [
-        dict(zip(("map_id", "layer", "name_norm"), k), candidate_place_id="", reason="far", distance_m="",
-             decision="reject")
-        for k in (tokyo_key, osaka_key)  # osaka_key: 잘못 섞여 들어온 오사카 행
-    ])
-    names = {tokyo_key: {"name_ja": "浅草寺"}}  # 도쿄 이름표
-    stats = rg.apply_manual(conn, rg.PlacesClient("K", transport=FakeTransport([])), names, manual, "tokyo")
+def _mrow(key, city="osaka", live=True, ring="core", unit="27100"):
+    return (*key, key[2], unit, city, live, ring)   # MANUAL_COLS 순서
+
+
+def _manual_csv(path, keys, decision="reject", cand=""):
+    rg.save_manual(path, [dict(zip(("map_id", "layer", "name_norm"), k), candidate_place_id=cand, reason="far",
+                               distance_m="", decision=decision) for k in keys])
+
+
+def test_apply_manual_only_touches_manual_rows_from_db(tmp_path, capsys):
+    db_key, gone_key = ("M2", "간토", "센소지"), ("M1", "간사이", "오사카성")
+    conn = ManualConn([_mrow(db_key, "tokyo", False)])     # DB가 돌려준 manual 행(도시 거르기는 SQL 몫)
+    manual = tmp_path / "manual.csv"
+    _manual_csv(manual, [db_key, gone_key])               # gone_key: DB에서 이미 manual이 아닌 행
+    stats = rg.apply_manual(conn, rg.PlacesClient("K", transport=FakeTransport([])), {}, manual)
     assert stats == {"accepted": 0, "rejected": 1, "undecided": 0}
     ups = [p for s, p in conn.sql if s == rg.UPDATE_MYMAPS_SQL]
-    assert [u["name_norm"] for u in ups] == ["센소지"]  # 오사카 manual 행은 건드리지 않음
-    assert "DB의 manual" not in capsys.readouterr().out  # 오사카 행을 '도쿄 CSV에서 빠졌다'고 세지 않음
+    assert [u["name_norm"] for u in ups] == ["센소지"]
+    assert "DB의 manual" not in capsys.readouterr().out
 
 
-def test_gallery_rows_are_this_citys_names_only():
-    pin = {"map_id": "M", "layer": "L", "name_norm": "a", "name": "a", "lat": 35.7, "lng": 139.8}
-    expired = dict(pin, name_norm="b", lat=None, lng=None)   # 30일 만료·manual을 되돌린 행
-    not_listed = dict(pin, name_norm="c")                    # bbox 안이지만 names CSV에 없음
-    unknown = dict(pin, name_norm="d", lat=None, lng=None)   # 좌표 없고 names에도 없음(다른 도시일 수 있음)
-    names = {rg._key(pin): {}, rg._key(expired): {}}
-    assert rg.city_gallery_rows([pin, expired, not_listed, unknown], names) == ([pin, expired], 1, 1)
-    assert "(lat IS NULL AND lng IS NULL)" in rg.GALLERY_SQL
-
-
-def test_main_gallery_dry_run_plans_only_this_citys_names(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("city", ["tokyo", "all"])
+def test_main_gallery_dry_run_passes_city_to_gallery_sql(monkeypatch, tmp_path, capsys, city):
     import app.db
 
     names_csv = tmp_path / "names.csv"
     with names_csv.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["map_id", "layer", "name_norm", "name_ja", "name_en", "confidence"])
-        w.writerow(["M", "L", "listed", "", "", "high"])
-        w.writerow(["M", "L", "expired", "", "", "high"])
-    pending = [{"map_id": "M", "layer": "L", "name_norm": n, "name": n, "lat": lat, "lng": lng}
-               for n, lat, lng in [("listed", 35.7, 139.8), ("expired", None, None),
-                                   ("not_listed", 35.7, 139.8), ("unknown", None, None)]]
+        w.writerow(["M", "L", "listed", "浅草寺", "", "high"])
+        w.writerow(["M", "L", "expired", "東京タワー", "", "high"])
+    pending = [{"map_id": "M", "layer": "L", "name_norm": n, "name": n, "lat": lat, "lng": lng,
+                "unit_code": "13106", "city": "tokyo", "live": False, "ring": "a"}
+               for n, lat, lng in [("listed", 35.7, 139.8), ("expired", None, None), ("not_listed", 35.7, 139.8)]]
     seen = {}
 
     class Cur:
@@ -646,11 +617,15 @@ def test_main_gallery_dry_run_plans_only_this_citys_names(monkeypatch, tmp_path,
 
         def execute(self, sql, params=None):
             seen.setdefault(sql, params)
-            self.rows = pending if sql == rg.GALLERY_SQL else []
+            self.rows = (pending if sql == rg.GALLERY_SQL else
+                         [{"count": 4}] if sql == rg.NO_UNIT_SQL else [])
             return self
 
         def fetchall(self):
             return self.rows
+
+        def fetchone(self):
+            return self.rows[0]
 
         def __iter__(self):
             return iter(self.rows)
@@ -671,13 +646,14 @@ def test_main_gallery_dry_run_plans_only_this_citys_names(monkeypatch, tmp_path,
             pass
 
     monkeypatch.setattr(app.db, "connect", lambda: Conn())
-    monkeypatch.setattr(type(rg.get_city("tokyo")), "seed_path", lambda self, name: names_csv
-                        if name == "mymaps_names.csv" else tmp_path / name)
-    rg.main(["--city", "tokyo", "--phase", "gallery", "--dry-run"])
+    monkeypatch.setattr(rg, "NAMES_CSV", names_csv)
+    monkeypatch.setattr(rg, "PlacesClient", lambda *a, **k: pytest.fail("dry-run에서 구글을 부르면 안 됨"))
+    rg.main(["--city", city, "--phase", "gallery", "--dry-run", "--manual-csv", str(tmp_path / "m.csv")])
     out = capsys.readouterr().out
-    assert seen[rg.GALLERY_SQL] == rg.get_city("tokyo").bbox
-    assert "갤러리=2" in out  # listed + expired
-    assert "pending 핀 1건은 검색하지 않음" in out and "pending 핀 1건 건너뜀" in out
+    assert seen[rg.GALLERY_SQL] == {"city": city}
+    assert "갤러리=2" in out                                   # listed + expired
+    assert "이름표에 없는 pending 핀 1건" in out                # not_listed
+    assert "단위 없는 pending 핀 4건" in out                    # 검색하지 않음
 
 
 def test_main_others_dry_run_shows_pro_calls_and_skips_recorded(monkeypatch, tmp_path, capsys):
@@ -876,3 +852,160 @@ def test_run_gallery_row_error_goes_to_manual(tmp_path):
     rg.run_gallery(conn, rg.PlacesClient("K", transport=t), {rg._key(ROW): OUR}, [dict(ROW)], manual, stats)
     assert stats == {"manual": 1}
     assert [r["reason"] for r in rg.load_manual(manual)] == ["error"]
+
+
+# ---------- 전국(D-087) ----------
+
+def test_names_and_manual_csv_are_national():
+    assert rg.NAMES_CSV == SEED and rg.MANUAL_CSV == BACKEND / "seed" / "mymaps_manual.csv"
+    for city in ("osaka", "tokyo", "all"):
+        assert rg.parse_args(["--phase", "gallery", "--city", city]).manual_csv == rg.MANUAL_CSV
+    assert rg.parse_args(["--phase", "gallery"]).city == "osaka"
+    with pytest.raises(SystemExit):
+        rg.parse_args(["--phase", "gallery", "--city", "seoul"])
+
+
+def test_gallery_sql_joins_primary_region_and_live():
+    sql = " ".join(rg.GALLERY_SQL.split())
+    for part in ("is_primary", "ci.active AS live", "ru.ring", "%(city)s = 'all'", "m.unit_code",
+                 "match_status = 'pending'"):
+        assert part in sql
+    msql = " ".join(rg.MANUAL_ROWS_SQL.split())
+    for part in ("is_primary", "ci.active AS live", "ru.ring", "%(city)s = 'all'", "match_status = 'manual'"):
+        assert part in msql
+
+
+def test_city_all_only_for_gallery():
+    with pytest.raises(SystemExit):
+        rg.parse_args(["--phase", "others", "--city", "all"])
+    assert rg.parse_args(["--phase", "gallery", "--city", "all"]).details_limit == rg.DETAILS_LIMIT == 50
+
+
+def test_place_active_rule():
+    assert rg.place_active(True, "b") is False
+    assert rg.place_active(True, "a") and rg.place_active(True, "core") and rg.place_active(False, "b")
+
+
+def _gallery_once(tmp_path, row, holders=None):
+    t = FakeTransport([{"places": [gplace("G1", row["lat"] + 0.0002, row["lng"], "通天閣")]}])
+    conn = FakeConn(holders)
+    rg.run_gallery(conn, rg.PlacesClient("K", transport=t), {rg._key(row): OUR}, [row], tmp_path / "m.csv", {})
+    return conn
+
+
+def test_live_city_core_a_place_is_active_without_theme(tmp_path):
+    conn = _gallery_once(tmp_path, dict(ROW, ring="a"))
+    (ins,) = [p for s, p in conn.sql if s == rg.INSERT_GALLERY_SQL]
+    assert ins["city"] == "osaka" and ins["active"] is True and ins["unit_code"] == "27100"
+    assert "theme" not in rg.INSERT_GALLERY_SQL and "theme" not in ins     # 보강 전엔 추천에 안 나옴
+    assert rg.UPSERT_CACHE_SQL in [s for s, _ in conn.sql]
+
+
+def test_live_city_ring_b_place_is_inactive(tmp_path):
+    conn = _gallery_once(tmp_path, dict(ROW, ring="b", unit_code="28201"))
+    (ins,) = [p for s, p in conn.sql if s == rg.INSERT_GALLERY_SQL]
+    assert ins["active"] is False and ins["city"] == "osaka"
+
+
+def test_inactive_city_pin_creates_place_with_pin_city(tmp_path):
+    conn = _gallery_once(tmp_path, dict(ROW, city="kyoto", live=False, ring="b", unit_code="26100"))
+    (ins,) = [p for s, p in conn.sql if s == rg.INSERT_GALLERY_SQL]
+    assert ins["city"] == "kyoto" and ins["unit_code"] == "26100" and ins["active"] is True
+
+
+def test_holder_in_live_city_is_marked(tmp_path):
+    gid = "G1"
+    conn = _gallery_once(tmp_path, dict(ROW), holders={gid: "pl_wv_osaka_1"})
+    sqls = [s for s, _ in conn.sql]
+    assert rg.INSERT_GALLERY_SQL not in sqls and rg.UPSERT_CACHE_SQL in sqls
+    (mark,) = [p for s, p in conn.sql if s == rg.MARK_COMMUNITY_SQL]
+    assert mark["id"] == "pl_wv_osaka_1" and mark["unit_code"] == "27100"
+
+
+def test_places_sql_hides_unenriched_places():
+    from app import repo
+
+    # 보강 전 갤러리 장소가 추천에 안 나오는 관문(설계 14.4). 이 관문을 바꾸려면 설계를 먼저 고친다
+    assert "p.active AND p.theme IS NOT NULL" in " ".join(repo.PLACES_SQL.split())
+
+
+def test_mark_community_fills_missing_unit_code():
+    assert "unit_code = COALESCE(unit_code, %(unit_code)s)" in " ".join(rg.MARK_COMMUNITY_SQL.split())
+
+
+def test_apply_manual_respects_details_limit(tmp_path, capsys):
+    keys = [("M", "간사이", f"n{i}") for i in range(5)]
+    conn = ManualConn([_mrow(k) for k in keys])
+    manual = tmp_path / "manual.csv"
+    _manual_csv(manual, keys, decision="accept", cand="GCAND0000001")
+    t = FakeTransport([{"id": "GCAND0000001", "location": {"latitude": 34.7, "longitude": 135.5}}] * 2)
+    client = rg.PlacesClient("K", transport=t)
+    stats = rg.apply_manual(conn, client, {}, manual, details_limit=2)
+    assert client.calls == {"details_essentials": 2} and stats["accepted"] == 2
+    assert "남은 3건" in capsys.readouterr().out
+
+
+def test_apply_manual_uses_row_city_and_ring(tmp_path):
+    b_key, kyoto_key = ("M", "간사이", "고베"), ("M", "간사이", "기요미즈")
+    conn = ManualConn([_mrow(b_key, "osaka", True, "b", "28100"), _mrow(kyoto_key, "kyoto", False, "core", "26100")])
+    manual = tmp_path / "manual.csv"
+    _manual_csv(manual, [b_key, kyoto_key], decision="accept", cand="GCAND0000001")
+    t = FakeTransport([{"id": "x", "location": {"latitude": 34.7, "longitude": 135.2}},
+                       {"id": "y", "location": {"latitude": 35.0, "longitude": 135.8}}])
+    rg.apply_manual(conn, rg.PlacesClient("K", transport=t), {}, manual)
+    ins = [p for s, p in conn.sql if s == rg.INSERT_GALLERY_SQL]
+    assert [(p["city"], p["active"], p["unit_code"]) for p in ins] == [("osaka", False, "28100"),
+                                                                       ("kyoto", True, "26100")]
+
+
+def test_manual_rows_sql_gets_city_filter(tmp_path):
+    conn = ManualConn([])
+    rg.apply_manual(conn, rg.PlacesClient("K", transport=FakeTransport([])), {}, tmp_path / "m.csv", city="tokyo")
+    assert [p for s, p in conn.sql if s == rg.MANUAL_ROWS_SQL] == [{"city": "tokyo"}]
+
+
+def test_usage_recorded_as_all(monkeypatch, tmp_path):
+    import app.db
+
+    row = dict(ROW)
+
+    class GalleryConn(RunConn):
+        def cursor(self):
+            cur = super().cursor()
+            execute = cur.execute
+
+            def run(sql, params=None):
+                execute(sql, params)
+                cur.rows = [row] if sql == rg.GALLERY_SQL else [{"count": 0}] if sql == rg.NO_UNIT_SQL else []
+                return cur
+
+            cur.execute, cur.fetchone = run, lambda: cur.rows[0] if cur.rows else None
+            return cur
+
+    usage = tmp_path / "usage.csv"
+    t = FakeTransport([{"places": [gplace("G1", PIN[0] + 0.0002, PIN[1], "通天閣")]}])
+    monkeypatch.setattr(app.db, "connect", lambda: GalleryConn([]))
+    monkeypatch.setattr(rg, "NAMES_CSV", tmp_path / "names.csv")
+    with (tmp_path / "names.csv").open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["map_id", "layer", "name_norm", "name_ja", "name_en", "confidence"])
+        w.writerow([row["map_id"], row["layer"], row["name_norm"], "通天閣", "", "high"])
+    monkeypatch.setattr(rg, "USAGE_CSV", usage)
+    monkeypatch.setattr(rg, "billing_today", lambda: date(2026, 12, 11))
+    monkeypatch.setattr(rg, "env_value", lambda name: "K")
+    real = rg.PlacesClient
+    monkeypatch.setattr(rg, "PlacesClient", lambda key, **k: real(key, transport=t, **k))
+    rg.main(["--phase", "gallery", "--city", "all", "--manual-csv", str(tmp_path / "m.csv")])
+    assert [r["city"] for r in rg._load_usage(usage)] == ["all"]
+
+
+def test_pins_without_unit_are_counted_not_searched():
+    sql = " ".join(rg.NO_UNIT_SQL.split())
+    assert "unit_code IS NULL" in sql and "match_status = 'pending'" in sql
+    assert "JOIN region_unit" in rg.GALLERY_SQL   # 단위 없는 핀은 갤러리 목록에 안 들어감(검색 0)
+
+
+def test_offline_gallery_plans_all_national_names(capsys):
+    rg.main(["--phase", "gallery", "--city", "all", "--dry-run", "--offline"])
+    out = capsys.readouterr().out
+    assert "mymaps_names.csv 1907곳" in out and "Text Search Pro 590" in out
