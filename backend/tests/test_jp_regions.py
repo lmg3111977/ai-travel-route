@@ -478,3 +478,72 @@ def test_freeze_pinned_keeps_all_hubs(tmp_path, capsys):
     new = [m for m in _read(seed / "jp_region_units.csv") if m["unit"] == "27140" and m["is_primary"] == "true"][0]
     assert {k: new[k] for k in ("region", "ring", "minutes", "basis")} == {k: old[k] for k in ("region", "ring", "minutes", "basis")}
     assert "frozen-over90 27140: osaka 95" in capsys.readouterr().out
+
+
+# ---------- 작업 9: 새 거점 city 행·마이그레이션 ----------
+
+def test_hub_bbox_rule_and_clip():
+    g = load("gen_hub_cities")
+    wide = (134.0, 34.0, 136.0, 36.0)   # 단위 bbox(shapely 순서: min_lng, min_lat, max_lng, max_lat)
+    assert g.hub_bbox(35.0, 135.0, wide, False, []) == {"min_lat": 34.95, "max_lat": 35.05, "min_lng": 134.94, "max_lng": 135.06}
+    # 단위 bbox와 겹친 부분만, 0.01 경계 값은 그대로(부동소수 오차로 한 칸 더 나가지 않음)
+    assert g.hub_bbox(35.0, 135.0, (134.98, 34.99, 135.02, 35.01), False, []) == \
+        {"min_lat": 34.99, "max_lat": 35.01, "min_lng": 134.98, "max_lng": 135.02}
+    # 지정도시 ±10 km — D-085 삿포로 값과 같음
+    assert g.hub_bbox(43.0686, 141.3508, (140.0, 42.0, 142.0, 44.0), True, []) == \
+        {"min_lat": 42.97, "max_lat": 43.16, "min_lng": 141.22, "max_lng": 141.48}
+    # 앞 도시 bbox와 겹치면 새 도시 쪽 변을 앞 도시 변 바로 바깥(0.01)으로(앞 도시 행은 적용돼 못 고침), 거점점은 안에 남음
+    other = {"min_lat": 35.04, "max_lat": 35.2, "min_lng": 134.9, "max_lng": 135.1}
+    assert g.hub_bbox(35.0, 135.0, wide, False, [other]) == {"min_lat": 34.95, "max_lat": 35.03, "min_lng": 134.94, "max_lng": 135.06}
+    far = {"min_lat": 36.0, "max_lat": 36.1, "min_lng": 134.9, "max_lng": 135.1}
+    assert g.hub_bbox(35.0, 135.0, wide, False, [far])["max_lat"] == 35.05
+    with pytest.raises(SystemExit):   # 거점점이 앞 도시 bbox 안이면 자를 수 없음
+        g.hub_bbox(35.0, 135.0, wide, False, [{"min_lat": 34.9, "max_lat": 35.1, "min_lng": 134.9, "max_lng": 135.1}])
+
+
+def test_render_sql_matches_0009_format():
+    g = load("gen_hub_cities")
+    cities = _json.loads((SEED / "cities.json").read_text(encoding="utf-8"))["cities"]
+    sql = g.render_sql([("sapporo", cities["sapporo"]), ("hakodate", cities["hakodate"])], header="-- 머리말\n")
+    sql0009 = (MIGRATIONS / "0009_japan_nationwide_cities.sql").read_text(encoding="utf-8")
+    rows = sql.split("VALUES\n", 1)[1].split("\nON CONFLICT", 1)[0]
+    assert rows in sql0009   # 0009와 같은 줄 모양(삿포로·하코다테 두 행 그대로)
+    assert sql.startswith("-- 머리말\nSET LOCAL lock_timeout = '5s';\n\nINSERT INTO city (")
+    assert sql.rstrip().endswith("ON CONFLICT (code) DO NOTHING;") and "UPDATE" not in sql
+
+
+def test_city_entry_shape():
+    g = load("gen_hub_cities")
+    region = {"code": "sasebo", "hub_lat": "33.165432", "hub_lng": "129.724567", "hub_point_name_ja": "佐世保駅",
+              "hub_point_source": "s12", "unit_name_ja": "佐世保市", "radius_km": 5,
+              "bbox": {"min_lat": 33.12, "max_lat": 33.21, "min_lng": 129.67, "max_lng": 129.78}}
+    names = {"name_ko": "사세보", "wikivoyage_main": "Sasebo"}
+    e = g.city_entry(region, names)
+    assert list(e) == ["name_ko", "bbox", "start_points", "wikivoyage_main", "stations_fixture", "seed_prefix", "source"]
+    assert e["start_points"] == {"sasebo": {"lat": 33.1654, "lng": 129.7246}}
+    assert (e["stations_fixture"], e["seed_prefix"]) == ("sasebo_stations.json", "sasebo_")
+    assert "佐世保駅" in e["source"] and "https://en.wikivoyage.org/wiki/Sasebo" in e["source"]
+
+
+def test_0010_creates_tables_columns_and_rls():
+    sql = (MIGRATIONS / "0010_jp_regions.sql").read_text(encoding="utf-8")
+    for s in ("CREATE TABLE IF NOT EXISTS jp_unit", "CREATE TABLE IF NOT EXISTS region ", "CREATE TABLE IF NOT EXISTS region_unit",
+              "ON region_unit (unit) WHERE is_primary", "CHECK (code = hub_city)", "SET LOCAL lock_timeout",
+              "REVOKE ALL ON jp_unit, region, region_unit FROM anon, authenticated, service_role"):
+        assert s in sql
+    assert sql.count("ADD COLUMN IF NOT EXISTS unit_code") == 2 and sql.count("ENABLE ROW LEVEL SECURITY") == 3
+
+
+def test_new_hub_area_words_keep_osaka_brand_keys(monkeypatch):
+    """새 거점 출발 지점 이름이 recommend._AREA_WORDS(가게 이름 끝 지명 떼기)에 들어가도 오사카 후보의 brand_key는 그대로."""
+    sys.path.insert(0, str(BACKEND))
+    from app import note_parser, recommend
+    from app.repo import FIXTURE_PATH, FixtureRepository
+    with open(SEED / "jp_hub_names.csv", encoding="utf-8", newline="") as f:
+        new = {r["code"] for r in _csv.DictReader(f)}
+    assert new and new <= set(note_parser.NATIONWIDE_AREAS)
+    added = {a.casefold() for c in new for names in note_parser.NATIONWIDE_AREAS[c].values() for a in names}
+    rows = FixtureRepository(FIXTURE_PATH).places("osaka")
+    now = [recommend.brand_key(r) for r in rows]
+    monkeypatch.setattr(recommend, "_AREA_WORDS", recommend._AREA_WORDS - added)
+    assert [recommend.brand_key(r) for r in rows] == now
